@@ -62,7 +62,7 @@ jobs:
         make compliance
 
   docs:
-    name: Docs build (HTML, PDF)
+    name: Docs build (HTML)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -76,11 +76,6 @@ jobs:
       uses: astral-sh/setup-uv@v7
       with:
         enable-cache: true
-
-    - name: Install system dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install default-jre plantuml graphviz texlive-latex-extra texlive-xetex latexmk imagemagick librsvg2-bin -y
 
     - name: Build static site
       run: make doc-build

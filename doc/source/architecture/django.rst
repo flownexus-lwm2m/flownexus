@@ -51,13 +51,11 @@ linked in the event, together with a timestamp. The event itself is represented
 by the database model in a generic way, several custom event types can be
 created by the application logic.
 
-An Entity Relationship Diagram (ERD) is a visual representation of the database
-schema. It is automatically generated from the Django models. ``sensordata`` is
-the Django app that contains the application logic.
+The class diagram below shows the database schema of the ``sensordata`` Django
+app.
 
-.. figure:: ../images/erd.svg
-
-  Entity Relationship Diagram generated from Django models
+.. mgram:: ../diagrams/database_model.mgram
+   :caption: Database model of the sensordata Django app
 
 .. glossary::
 

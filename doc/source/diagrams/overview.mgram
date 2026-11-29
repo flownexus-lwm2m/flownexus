@@ -1,0 +1,23 @@
+component horizontal
+size large
+
+block devices col=0 row=0 : Devices | Zephyr
+block user col=0 row=1 : User | Web / API
+
+node server col=1 : FlowNexus Server {
+  component leshan col=0 row=0 : Leshan | Gateway
+  component nginx col=0 row=1 : nginx | Proxy & OTA
+  component queue col=1 row=0 : Task Queue | Celery & Redis
+  component django col=1 row=1 : Django | Web & API
+  component storage col=2 row=1 : Storage | SQLite & FW
+}
+
+uses devices -> leshan : LwM2M/UDP
+uses nginx.n -> devices.s : HTTPS (OTA)
+uses user -> nginx : HTTPS
+uses nginx -> django : HTTP
+uses leshan.s -> django.w : HTTP/JSON
+uses queue -> leshan : commands
+uses django -> queue : tasks
+uses django -> storage
+uses storage.s -> nginx.s : firmware

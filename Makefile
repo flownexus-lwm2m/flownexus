@@ -18,7 +18,7 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 
 .PHONY: test-all checks system-test \
-	test-django test-leshan test-unit compliance doc-build doc-html doc-pdf doc-generate deploy-test \
+	test-django test-leshan test-unit compliance doc-build doc-html doc-generate deploy-test \
 	checkpatch build-sim test-sim leshan-image django-image redis-image \
 	test-contract image-smoke-test test-e2e \
 	doc run-mock run-mock-multi-site server-build server-run deploy
@@ -61,19 +61,15 @@ compliance:
 	uv run --group dev ruff format --check .
 	uv run --group dev gitlint --commits "origin/HEAD..HEAD"
 
-# Build the documentation as HTML and PDF
-doc-build: doc-html doc-pdf
+# Build the documentation as HTML
+doc-build: doc-html
 
 doc-html: doc-generate
 	uv run --group docs sphinx-build -E -W --keep-going -b html doc/source doc/build/html
 
-doc-pdf: doc-generate
-	uv run --group docs sphinx-build -M latexpdf doc/source doc/build/pdf
-
-# Generate documentation artifacts (OpenAPI schema, ERD diagram)
+# Generate documentation artifacts (OpenAPI schema)
 doc-generate:
 	mkdir -p doc/build/generated
-	uv run --group docs python server/django/manage.py graph_models sensordata -o doc/source/images/erd.svg
 	uv run --group docs python server/django/manage.py generate_openapi -o doc/build/generated/openapi-schema.yaml
 
 # Lint the deployment and test the rendered nginx config in a container

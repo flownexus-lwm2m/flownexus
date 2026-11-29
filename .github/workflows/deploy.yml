@@ -93,27 +93,9 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install documentation dependencies
-        if: vars.FLOWNEXUS_DOCS_HOST != ''
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            default-jre \
-            plantuml \
-            graphviz \
-            texlive-latex-extra \
-            texlive-xetex \
-            latexmk \
-            imagemagick \
-            librsvg2-bin
-
       - name: Build documentation
         if: vars.FLOWNEXUS_DOCS_HOST != ''
-        run: |
-          make doc-html
-          make doc-pdf
-          mkdir -p doc/build/html/_downloads
-          cp doc/build/pdf/latex/*.pdf doc/build/html/_downloads/
+        run: make doc-html
 
       - name: Set up SSH
         env:

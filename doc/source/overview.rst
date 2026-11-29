@@ -24,7 +24,8 @@ Features
 * Receive logs from IoT Devices.
 
 
-.. figure:: _static/flownexus-architecture.png
+.. mgram:: diagrams/overview.mgram
+   :caption: FlowNexus system architecture
 
 Key Components
 --------------

@@ -5,11 +5,13 @@
 #
 
 import importlib
+import re
+from pathlib import Path
 
 import pytest
 from django.apps import apps as django_apps
 from django.contrib.auth.models import Permission
-from django.db import IntegrityError
+from django.db import IntegrityError, models
 
 from sensordata.factories import (
     EndpointFactory,
@@ -243,3 +245,34 @@ class TestLegacyMembershipBackfill:
         assert SiteMembership.objects.filter(user=plain_user).count() == 0
         assert SiteMembership.objects.filter(user=existing_user).count() == 1
         assert SiteMembership.objects.filter(user=new_user, site=only_site).count() == 1
+
+
+def test_database_model_diagram_matches_django_models():
+    """Ensure doc/source/diagrams/database_model.mgram stays in sync with sensordata models."""
+    repo_root = Path(__file__).resolve().parents[4]
+    diagram = (repo_root / "doc/source/diagrams/database_model.mgram").read_text(encoding="utf-8")
+
+    id_to_model = {
+        m.group(1): m.group(2)
+        for m in re.finditer(r"^class\s+(\w+)\b[^:\n]*:\s*(\w+)", diagram, re.MULTILINE)
+    }
+    diagram_edges = {
+        (id_to_model[m.group(1)], id_to_model[m.group(2)])
+        for m in re.finditer(
+            r"^directed\s+(\w+)(?:\.\w+)?\s*->\s*(\w+)(?:\.\w+)?\b", diagram, re.MULTILINE
+        )
+    }
+
+    sensordata_models = list(django_apps.get_app_config("sensordata").get_models())
+    expected_edges = {
+        (model.__name__, field.related_model.__name__)
+        for model in sensordata_models
+        for field in (*model._meta.local_fields, *model._meta.local_many_to_many)
+        if isinstance(field, (models.ForeignKey, models.ManyToManyField))
+    }
+    expected_models = {model.__name__ for model in sensordata_models} | {
+        dst for _, dst in expected_edges
+    }
+
+    assert set(id_to_model.values()) == expected_models
+    assert diagram_edges == expected_edges

@@ -109,6 +109,15 @@ the Zephyr ``lwm2m`` shell, see ``devtools/zephyr/client/README.rst``.
   host:~/flownexus$ devtools/zephyr/client/build/zephyr/zephyr.exe --uart_stdinout
   uart:~$ flownexus start my-device
 
+Documentation
+.............
+
+Build the HTML documentation with ``make doc-html`` (output in
+``doc/build/html/index.html``) or serve it with live reload on
+``http://localhost:8001``::
+
+  host:~/flownexus$ make doc
+
 External Resources
 ------------------
 

@@ -51,29 +51,18 @@ configured:
 Container Environment
 ---------------------
 
-Both components run in a container. The Leshan gateway (Leshan 2.0.0-M18)
-runs in an ``eclipse-temurin:25-jre`` container and the Django server runs in
-a ``python:3.14-slim`` container. This allows for an easy and reproducible setup
-of the server.
+The server stack runs as four containers defined in ``server/compose.yml``: the
+Leshan gateway (Leshan 2.0.0-M18, ``eclipse-temurin:25-jre``), the Django web
+server and Celery worker (``python:3.14-slim``), and Redis. Both Django
+containers mount host volumes for the SQLite database and firmware binaries.
 
-  .. uml::
-   :caption: Both components running in one machine using Podman Compose
+.. mgram:: diagrams/container_environment.mgram
+   :caption: Container environment defined by server/compose.yml
 
-   @startuml
-   package "Container Environment"  #DDDDDD {
-     [Leshan] as Leshan
-     [Django] as Django
-     database "Database" as DB
-     Leshan <-right-> Django : REST API
-     Django <-down-> DB
-   }
-   @enduml
-
-The following diagram shows the Container Environment. The file
-``compose.yml`` defines the services and their configuration. The file
-``leshan/Containerfile`` defines the Leshan container, ``Dockerfile.django``
-the Django container and ``Dockerfile.redis`` the Redis container. Compose runs
-the images without source mounts, as in production.
+``server/leshan/Containerfile`` defines the Leshan image,
+``server/django/Dockerfile.django`` the Django and Celery image, and
+``server/redis/Dockerfile.redis`` the Redis image. Compose runs the images
+without source mounts, as in production.
 
 The container can be built and started with the following commands:
 

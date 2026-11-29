@@ -1,13 +1,6 @@
 flownexus Documentation
 =======================
 
-.. only:: html
-
-   📥 Documentation as `PDF <./_static/flownexus.pdf>`_.
-
-.. Do not add a heading in this file. A heading would be placed at the upper
-   hierarchical level for the pdf document.
-
 **Introduction**
 
 Welcome to flownexus, your comprehensive solution for small to medium scale
@@ -38,7 +31,6 @@ sizes.
    application_guide/index
    deploy
    devtools
-   documentation
    glossary
 
 

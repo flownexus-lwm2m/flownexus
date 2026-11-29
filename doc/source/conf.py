@@ -1,28 +1,15 @@
 # Configuration file for the Sphinx documentation builder.
 #
-# This file only contains a selection of the most common options. For a full
-# list see the documentation:
+# For a full list of options see:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
-
-# -- Path setup --------------------------------------------------------------
-
-# If extensions (or modules to document with autodoc) are in another directory,
-# add these directories to sys.path here. If the directory is relative to the
-# documentation root, use os.path.abspath to make it absolute, like shown here.
 
 import json
 import os
 import subprocess
-import sys
 
 import yaml
 
-sys.path.insert(0, os.path.abspath("../../src/"))
-master_doc = "index"
-
 project = "flownexus"
-copyright = "2024, Individual contributors to flownexus"
-author = ""
 
 try:
     version = (
@@ -34,25 +21,21 @@ except subprocess.CalledProcessError as e:
 release = version
 
 extensions = [
-    "sphinx.ext.autodoc",
-    "sphinx.ext.viewcode",
-    "sphinx.ext.napoleon",
-    "sphinxcontrib.plantuml",
-    "sphinx.ext.imgconverter",
-    "sphinx.ext.todo",
+    "mgram.sphinx",
+    "sphinx_copybutton",
 ]
 
-exclude_patterns = []
+copybutton_prompt_text = r"(?:host|local|vserver|uart):[^$]*\$ "
+copybutton_prompt_is_regexp = True
 
 html_theme = "sphinx_book_theme"
+html_title = "flownexus"
 html_static_path = ["_static"]
 templates_path = ["_templates"]
 html_favicon = "_static/flownexus_favicon.svg"
-html_baseurl = "https://flownexus-lwm2m.github.io/flownexus/"
-
-
-# Single gray logo for both dark and light themes (not used)
-# html_logo = '_static/flownexus_logo_gray.svg'
+html_baseurl = "https://docs.flownexus.org/"
+html_show_copyright = False
+html_show_sphinx = False
 
 html_css_files = [
     "custom.css",
@@ -61,7 +44,7 @@ html_css_files = [
 # The HTML build replaces api_doc/api with a standalone ReDoc page that embeds
 # the generated OpenAPI schema. Other builders keep the placeholder text.
 openapi_spec = "../build/generated/openapi-schema.yaml"
-redoc_uri = "https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"
+redoc_uri = "https://cdn.jsdelivr.net/npm/redoc@2.5.0/bundles/redoc.standalone.js"
 
 
 def redoc_page(app):
@@ -82,33 +65,11 @@ html_theme_options = {
     "use_issues_button": True,
     "use_edit_page_button": True,
     "use_download_button": False,
-    "collapse_navbar": False,
-    "home_page_in_toc": False,
     "navigation_with_keys": False,
+    "navbar_persistent": [],
+    "footer_content_items": [],
     "logo": {
         "image_light": "_static/flownexus_logo_dark.svg",
         "image_dark": "_static/flownexus_logo_light.svg",
     },
 }
-
-latex_elements = {
-    "fontpkg": "\\usepackage{lmodern}",
-    "papersize": "a4paper",
-    "extraclassoptions": "oneside",
-    "pointsize": "10pt",
-    "preamble": r"""
-        \usepackage{microtype}
-        \setcounter{tocdepth}{2}
-        \usepackage{tocbibind} % Adds LoT and LoF to the ToC
-    """,
-}
-
-latex_documents = [
-    (
-        master_doc,
-        f"flownexus_{version}.tex",
-        "flownexus Documentation",
-        "Jonas Remmert, Akarshan Kapoor",
-        "manual",
-    ),
-]
