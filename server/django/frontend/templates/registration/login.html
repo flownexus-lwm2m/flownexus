@@ -1,3 +1,4 @@
+{% load static %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -8,12 +9,25 @@
     <!-- CSS files -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0-beta20/dist/css/tabler.min.css">
     <style>
-      @import url('https://rsms.me/inter/inter.css');
+      @font-face {
+        font-family: "Inter Variable";
+        font-style: normal;
+        font-weight: 100 900;
+        font-display: swap;
+        src: url("{% static 'fonts/inter-latin-wght-normal.woff2' %}") format("woff2-variations");
+      }
+      @font-face {
+        font-family: "Inter Variable";
+        font-style: italic;
+        font-weight: 100 900;
+        font-display: swap;
+        src: url("{% static 'fonts/inter-latin-wght-italic.woff2' %}") format("woff2-variations");
+      }
       :root {
-      	--tblr-font-sans-serif: 'Inter var', -apple-system, BlinkMacSystemFont, San Francisco, Segoe UI, Roboto, Helvetica Neue, sans-serif;
+        --tblr-font-sans-serif: "Inter Variable", -apple-system, BlinkMacSystemFont, San Francisco, Segoe UI, Roboto, Helvetica Neue, sans-serif;
       }
       body {
-      	font-feature-settings: "cv03", "cv04", "cv11";
+        font-feature-settings: "cv03", "cv04", "cv11";
       }
     </style>
   </head>
