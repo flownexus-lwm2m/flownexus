@@ -24,6 +24,26 @@ config LWM2M_APP_AUTOSTART
 	  Register with CONFIG_LWM2M_APP_ID at boot. When disabled, start the
 	  client with "flownexus start [endpoint]".
 
+config LWM2M_APP_FIRMWARE_VERSION
+	string "Reported LwM2M Firmware Version (3/0/3)"
+	default "1.0"
+	help
+	  Initial Firmware Version string reported in Device object 3/0/3.
+
+config LWM2M_APP_FOTA_AUTO
+	bool "Enable automatic HTTP FOTA mode at boot"
+	help
+	  Start in auto FOTA mode so writing 5/0/1 immediately downloads and
+	  stages the firmware image.
+
+config LWM2M_APP_FOTA_CONFIRM_IMAGE
+	bool "Confirm MCUboot image after LwM2M registration"
+	default y
+	depends on BOOTLOADER_MCUBOOT
+	help
+	  Call boot_write_img_confirmed() once registered. Disable to test
+	  MCUboot rollback on an unconfirmed test image.
+
 if LWM2M_DTLS_SUPPORT
 
 config LWM2M_APP_PSK

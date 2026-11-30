@@ -19,8 +19,8 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 
 .PHONY: test-all checks system-test \
 	test-django test-leshan test-unit compliance doc-build doc-html doc-generate deploy-test \
-	checkpatch build-sim test-sim leshan-image django-image redis-image \
-	test-contract image-smoke-test test-e2e \
+	checkpatch build-sim test-sim build-renode leshan-image django-image redis-image \
+	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site server-build server-run deploy
 
 # --- CI workflows ---
@@ -130,6 +130,29 @@ image-smoke-test:
 # Run the full-stack End-to-End scenarios
 test-e2e: $(SIM_BINARY)
 	$(SYSTEM_TEST) devtools.zephyr.e2e.test_scenarios
+
+# Build signed nucleo_h753zi MCUboot images (v1, v2, v2-unconfirmed) for Tier-2 Renode E2E
+RENODE_UV := $(ZEPHYR_UV) --with-requirements ../bootloader/mcuboot/scripts/requirements.txt
+RENODE_SYSBUILD := -DSB_CONF_FILE=$(CURDIR)/devtools/zephyr/client/boards/nucleo_h753zi_sysbuild.conf \
+	-Dmcuboot_DTC_OVERLAY_FILE=$(CURDIR)/devtools/zephyr/client/boards/nucleo_h753zi_mcuboot.overlay
+build-renode:
+	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
+		-d devtools/zephyr/client/build-renode-v1 -- $(RENODE_SYSBUILD) \
+		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"1.0.0\" \
+		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"1.0.0\"
+	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
+		-d devtools/zephyr/client/build-renode-v2 -- $(RENODE_SYSBUILD) \
+		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"2.0.0\" \
+		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\"
+	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
+		-d devtools/zephyr/client/build-renode-v2-unconfirmed -- $(RENODE_SYSBUILD) \
+		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"2.0.0\" \
+		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\" \
+		-DCONFIG_LWM2M_APP_FOTA_CONFIRM_IMAGE=n
+
+# Run the Tier-2 Renode + MCUboot FOTA E2E scenarios
+test-fota-renode:
+	FLOWNEXUS_RUN_RENODE=1 $(SYSTEM_TEST) devtools.zephyr.e2e.test_fota_renode
 
 # --- Development ---
 

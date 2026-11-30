@@ -18,7 +18,13 @@ from .harness import HarnessError, ManagedProcess, ProcessSupervisor, RunConfig,
 class LocalStack:
     """Run Django, Celery, Redis, and the Leshan image in isolation."""
 
-    def __init__(self, config: RunConfig, *, firmware_base_url: str | None = None) -> None:
+    def __init__(
+        self,
+        config: RunConfig,
+        *,
+        firmware_base_url: str | None = None,
+        coap_bind_host: str = "127.0.0.1",
+    ) -> None:
         self.config = config
         self.supervisor = ProcessSupervisor(config.artifact_dir)
         self._redis_container = f"flownexus-e2e-redis-{config.endpoint.rsplit('-', 1)[-1]}"
@@ -29,6 +35,7 @@ class LocalStack:
         self.db_path = config.artifact_dir / "db.sqlite3"
         self.media_path = config.artifact_dir / "media"
         self._firmware_base_url = firmware_base_url
+        self._coap_bind_host = coap_bind_host
 
     @property
     def django_url(self) -> str:
@@ -59,7 +66,7 @@ class LocalStack:
                 "MEDIA_ROOT": str(self.media_path),
                 "FIRMWARE_BASE_URL": self.firmware_base_url,
                 "DJANGO_ALLOWED_HOSTS": (
-                    "127.0.0.1,localhost,host.docker.internal,host.containers.internal"
+                    "127.0.0.1,localhost,192.0.2.2,host.docker.internal,host.containers.internal"
                 ),
                 "CELERY_BROKER_URL": self.redis_url,
                 "CELERY_RESULT_BACKEND": self.redis_url,
@@ -252,7 +259,7 @@ class LocalStack:
                 "-p",
                 f"127.0.0.1:{self.config.leshan_http_port}:8080",
                 "-p",
-                f"127.0.0.1:{self.config.leshan_coap_port}:5683/udp",
+                f"{self._coap_bind_host}:{self.config.leshan_coap_port}:5683/udp",
                 image,
             ],
             cwd=self.config.root,

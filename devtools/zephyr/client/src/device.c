@@ -28,7 +28,7 @@ static int pwr_ma = 900;
 static int mem_free = 15;
 static int mem_total = 25;
 static char utc_offset[16] = "+00:00";
-static char firmware_ver[32] = "1.0";
+static char firmware_ver[64] = CONFIG_LWM2M_APP_FIRMWARE_VERSION; /* matches FOTA_VER_MAX_LEN */
 
 static int reboot_cb(uint16_t obj_inst_id, uint8_t *args, uint16_t args_len)
 {
