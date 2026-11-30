@@ -38,11 +38,14 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         this.mapper = mapper;
     }
 
-    private void registrationEvent(String endpoint, String event, Instant time) {
+    private void registrationEvent(String endpoint, String event, Instant time, Boolean expired) {
         ObjectNode node = mapper.createObjectNode();
         node.put("ep", endpoint);
         node.put("event", event);
         node.put("time", time.toString());
+        if (expired != null) {
+            node.put("expired", expired);
+        }
         ingest.post(IngestClient.REGISTRATION, node);
     }
 
@@ -51,13 +54,13 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                            Collection<Observation> previousObservations) {
         log.trace("Registered: {}", registration.getEndpoint());
         registrationEvent(registration.getEndpoint(), "registered",
-                registration.getRegistrationDate().toInstant());
+                registration.getRegistrationDate().toInstant(), null);
     }
 
     @Override
     public void updated(RegistrationUpdate update, Registration updatedReg, Registration previousReg) {
         log.trace("Updated: {}", updatedReg.getEndpoint());
-        registrationEvent(updatedReg.getEndpoint(), "updated", updatedReg.getLastUpdate().toInstant());
+        registrationEvent(updatedReg.getEndpoint(), "updated", updatedReg.getLastUpdate().toInstant(), null);
     }
 
     @Override
@@ -69,7 +72,7 @@ public class IngestForwarder implements RegistrationListener, SendListener {
             return;
         }
         log.trace("Unregistered: {} (expired: {})", registration.getEndpoint(), expired);
-        registrationEvent(registration.getEndpoint(), "unregistered", Instant.now());
+        registrationEvent(registration.getEndpoint(), "unregistered", Instant.now(), expired);
     }
 
     @Override

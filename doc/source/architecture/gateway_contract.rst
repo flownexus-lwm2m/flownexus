@@ -54,7 +54,9 @@ The gateway posts each registration change to
      - Sends pending operations.
    * - ``unregistered``
      - LwM2M De-register or expired registration; gateway time of the event.
-       Not sent when a new registration replaces the old one (device reboot).
+       Includes ``"expired": true`` on lifetime expiry and ``"expired": false``
+       on explicit de-registration. Not sent when a new registration replaces
+       the old one (device reboot).
      - Sets the endpoint not registered.
 
 Django creates an unknown endpoint on the first event. It stores each event as
