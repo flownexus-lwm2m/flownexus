@@ -88,9 +88,53 @@ SCENARIOS = {
             ),
         ),
     ),
+    "send_fota_state": Scenario(
+        "LwM2M Send of Firmware Update state (5/0/3).",
+        steps=(("flownexus fota state 1",),),
+    ),
+    "send_fota_state_and_result": Scenario(
+        "LwM2M Send of Firmware Update state (5/0/3) and result (5/0/5) together, "
+        "first DOWNLOADING+DEFAULT and then IDLE+INTEGRITY_FAILED.",
+        steps=(
+            ("flownexus fota report 1 0",),
+            ("flownexus fota report 0 5",),
+        ),
+    ),
     "read_device_object": Scenario(
         "Read of the Device object, as Django requests it after a registration.",
         steps=((f"http GET {DEVICE}/3?timeout=5",),),
+        kind="command",
+    ),
+    "read_firmware_object": Scenario(
+        "Read of the Firmware Update object, as Django requests it to reconcile "
+        "an ambiguous FOTA command.",
+        steps=((f"http GET {DEVICE}/5?timeout=5",),),
+        kind="command",
+    ),
+    "write_package_uri": Scenario(
+        "Write of Firmware Update Package URI (5/0/1).",
+        steps=(
+            (
+                f"http PUT {DEVICE}/5/0/1{PARAMS} "
+                '{"id": 1, "kind": "singleResource", '
+                '"value": "https://fw.example.invalid/binaries/app.bin", "type": "STRING"}',
+            ),
+        ),
+        kind="command",
+    ),
+    "execute_fota_update": Scenario(
+        "Execute of Firmware Update (5/0/2) after the image is downloaded.",
+        steps=(("lwm2m write /5/0/3 -u8 2", f"http POST {DEVICE}/5/0/2{PARAMS}"),),
+        kind="command",
+    ),
+    "execute_timeout_504": Scenario(
+        "Execute of Firmware Update (5/0/2) while the device is offline; the gateway times out.",
+        steps=(
+            (
+                "lwm2m pause",
+                f"http POST {DEVICE}/5/0/2?timeout=2&format=CBOR",
+            ),
+        ),
         kind="command",
     ),
     "write_resource": Scenario(
@@ -183,30 +227,31 @@ def _record(config: RunConfig, sink: contract.RecordingSink, name: str, scenario
     server = f"coap://127.0.0.1:{config.leshan_coap_port}"
     gateway = f"http://127.0.0.1:{config.leshan_http_port}"
     supervisor = ProcessSupervisor(config.artifact_dir)
-    device = start_zephyr(supervisor, config, binary=_binary(), name=f"zephyr-{name}")
-
-    def run(commands: tuple[str, ...]) -> list[dict]:
-        responses = []
-        for command in commands:
-            command = command.replace("<endpoint>", endpoint).replace("<server>", server)
-            if command.startswith("sleep "):
-                time.sleep(float(command.split()[1]))
-            elif command.startswith("http "):
-                _, method, path, *body = command.split(" ", 3)
-                response = requests.request(
-                    method, gateway + path, data=body[0] if body else None, timeout=30
-                )
-                responses.append(
-                    {
-                        "status": response.status_code,
-                        "body": contract.normalize(response.json(), endpoint),
-                    }
-                )
-            else:
-                device.shell.command(command)
-        return responses
-
+    device = None
     try:
+        device = start_zephyr(supervisor, config, binary=_binary(), name=f"zephyr-{name}")
+
+        def run(commands: tuple[str, ...]) -> list[dict]:
+            responses = []
+            for command in commands:
+                command = command.replace("<endpoint>", endpoint).replace("<server>", server)
+                if command.startswith("sleep "):
+                    time.sleep(float(command.split()[1]))
+                elif command.startswith("http "):
+                    _, method, path, *body = command.split(" ", 3)
+                    response = requests.request(
+                        method, gateway + path, data=body[0] if body else None, timeout=30
+                    )
+                    responses.append(
+                        {
+                            "status": response.status_code,
+                            "body": contract.normalize(response.json(), endpoint),
+                        }
+                    )
+                else:
+                    device.shell.command(command)
+            return responses
+
         run(scenario.setup)
         if scenario.setup:
             sink.wait_settled(endpoint, known=0, timeout=config.timeout)
@@ -225,6 +270,8 @@ def _record(config: RunConfig, sink: contract.RecordingSink, name: str, scenario
                 step["responses"] = responses
             steps.append(step)
     finally:
+        if device is not None:
+            device.shell.close()
         supervisor.stop_all()
     return {
         "scenario": name,

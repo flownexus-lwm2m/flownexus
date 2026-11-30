@@ -1,0 +1,37 @@
+{
+  "scenario": "send_fota_state",
+  "description": "LwM2M Send of Firmware Update state (5/0/3).",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "flownexus fota state 1"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/resource/timestamped",
+          "body": {
+            "ep": "<endpoint>",
+            "val": [
+              {
+                "null": {
+                  "nodes": {
+                    "/5/0/3": {
+                      "kind": "singleResource",
+                      "id": 3,
+                      "type": "INTEGER",
+                      "value": "1"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

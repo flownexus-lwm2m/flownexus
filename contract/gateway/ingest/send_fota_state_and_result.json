@@ -1,0 +1,77 @@
+{
+  "scenario": "send_fota_state_and_result",
+  "description": "LwM2M Send of Firmware Update state (5/0/3) and result (5/0/5) together, first DOWNLOADING+DEFAULT and then IDLE+INTEGRITY_FAILED.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "flownexus fota report 1 0"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/resource/timestamped",
+          "body": {
+            "ep": "<endpoint>",
+            "val": [
+              {
+                "null": {
+                  "nodes": {
+                    "/5/0/5": {
+                      "kind": "singleResource",
+                      "id": 5,
+                      "type": "INTEGER",
+                      "value": "0"
+                    },
+                    "/5/0/3": {
+                      "kind": "singleResource",
+                      "id": 3,
+                      "type": "INTEGER",
+                      "value": "1"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "device": [
+        "flownexus fota report 0 5"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/resource/timestamped",
+          "body": {
+            "ep": "<endpoint>",
+            "val": [
+              {
+                "null": {
+                  "nodes": {
+                    "/5/0/5": {
+                      "kind": "singleResource",
+                      "id": 5,
+                      "type": "INTEGER",
+                      "value": "5"
+                    },
+                    "/5/0/3": {
+                      "kind": "singleResource",
+                      "id": 3,
+                      "type": "INTEGER",
+                      "value": "0"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

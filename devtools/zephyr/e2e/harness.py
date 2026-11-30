@@ -377,6 +377,14 @@ class ShellContract:
         return "lwm2m update"
 
     @staticmethod
+    def pause() -> str:
+        return "lwm2m pause"
+
+    @staticmethod
+    def resume() -> str:
+        return "lwm2m resume"
+
+    @staticmethod
     def stop() -> str:
         return "lwm2m stop"
 
