@@ -1,0 +1,24 @@
+{
+  "scenario": "write_package_uri",
+  "description": "Write of Firmware Update Package URI (5/0/1).",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http PUT /api/clients/<endpoint>/5/0/1?timeout=5&format=CBOR {\"id\": 1, \"kind\": \"singleResource\", \"value\": \"https://fw.example.invalid/binaries/app.bin\", \"type\": \"STRING\"}"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CHANGED",
+            "code": "2.04"
+          }
+        }
+      ]
+    }
+  ]
+}

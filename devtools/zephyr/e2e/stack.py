@@ -18,7 +18,7 @@ from .harness import HarnessError, ManagedProcess, ProcessSupervisor, RunConfig,
 class LocalStack:
     """Run Django, Celery, Redis, and the Leshan image in isolation."""
 
-    def __init__(self, config: RunConfig) -> None:
+    def __init__(self, config: RunConfig, *, firmware_base_url: str | None = None) -> None:
         self.config = config
         self.supervisor = ProcessSupervisor(config.artifact_dir)
         self._redis_container = f"flownexus-e2e-redis-{config.endpoint.rsplit('-', 1)[-1]}"
@@ -28,10 +28,15 @@ class LocalStack:
         self._runtime: str | None = None
         self.db_path = config.artifact_dir / "db.sqlite3"
         self.media_path = config.artifact_dir / "media"
+        self._firmware_base_url = firmware_base_url
 
     @property
     def django_url(self) -> str:
         return f"http://127.0.0.1:{self.config.django_port}"
+
+    @property
+    def firmware_base_url(self) -> str:
+        return self._firmware_base_url or self.django_url
 
     @property
     def ingest_url(self) -> str:
@@ -52,7 +57,7 @@ class LocalStack:
                 "DJANGO_SETTINGS_MODULE": "core.settings",
                 "DJANGO_DB_PATH": str(self.db_path),
                 "MEDIA_ROOT": str(self.media_path),
-                "FIRMWARE_BASE_URL": self.django_url,
+                "FIRMWARE_BASE_URL": self.firmware_base_url,
                 "DJANGO_ALLOWED_HOSTS": (
                     "127.0.0.1,localhost,host.docker.internal,host.containers.internal"
                 ),

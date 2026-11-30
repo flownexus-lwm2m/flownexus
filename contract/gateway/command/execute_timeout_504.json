@@ -1,0 +1,24 @@
+{
+  "scenario": "execute_timeout_504",
+  "description": "Execute of Firmware Update (5/0/2) while the device is offline; the gateway times out.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "lwm2m pause",
+        "http POST /api/clients/<endpoint>/5/0/2?timeout=2&format=CBOR"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 504,
+          "body": {
+            "error": "no device response within 2 s"
+          }
+        }
+      ]
+    }
+  ]
+}

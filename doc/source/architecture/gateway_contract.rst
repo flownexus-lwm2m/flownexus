@@ -94,6 +94,10 @@ time of reception. A node is the Leshan JSON form of an LwM2M node (``kind``,
      - Send of a whole object instance
    * - ``send_cached_timeseries.json``
      - Send of cached values, each with its own timestamp
+   * - ``send_fota_state.json``
+     - Send of Firmware Update state (``5/0/3``)
+   * - ``send_fota_state_and_result.json``
+     - Co-reported Firmware Update state (``5/0/3``) and result (``5/0/5``)
 
 Django creates an :term:`Event` when a Send contains more than one path or
 more than one timestamp. Django skips a resource that has no ``ResourceType``
@@ -211,14 +215,22 @@ The response body is JSON. If the device answers, the body contains
      - Case
    * - ``read_device_object.json``
      - Read of ``/3``, ``200``
+   * - ``read_firmware_object.json``
+     - Read of ``/5`` for FOTA reconciliation, ``200``
    * - ``write_resource.json``
      - Accepted write, ``200``
+   * - ``write_package_uri.json``
+     - Write of Firmware Update Package URI (``5/0/1``), ``200``
    * - ``execute_resource.json``
      - Execute without arguments, ``200``
+   * - ``execute_fota_update.json``
+     - Execute of Firmware Update (``5/0/2``), ``200``
    * - ``write_rejected.json``
      - Write of a read-only resource, ``502`` with code ``4.05``
    * - ``device_timeout.json``
      - Write to an offline device, ``504``
+   * - ``execute_timeout_504.json``
+     - Execute of ``5/0/2`` to an offline device, ``504``
    * - ``unknown_endpoint.json``
      - Command for an unregistered endpoint, ``404``
    * - ``invalid_request.json``

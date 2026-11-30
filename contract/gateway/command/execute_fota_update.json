@@ -1,0 +1,47 @@
+{
+  "scenario": "execute_fota_update",
+  "description": "Execute of Firmware Update (5/0/2) after the image is downloaded.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "lwm2m write /5/0/3 -u8 2",
+        "http POST /api/clients/<endpoint>/5/0/2?timeout=5&format=CBOR"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/resource/timestamped",
+          "body": {
+            "ep": "<endpoint>",
+            "val": [
+              {
+                "null": {
+                  "nodes": {
+                    "/5/0/3": {
+                      "kind": "singleResource",
+                      "id": 3,
+                      "type": "INTEGER",
+                      "value": "3"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CHANGED",
+            "code": "2.04"
+          }
+        }
+      ]
+    }
+  ]
+}

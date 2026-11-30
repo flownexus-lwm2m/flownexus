@@ -1,0 +1,72 @@
+{
+  "scenario": "read_firmware_object",
+  "description": "Read of the Firmware Update object, as Django requests it to reconcile an ambiguous FOTA command.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http GET /api/clients/<endpoint>/5?timeout=5"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CONTENT",
+            "code": "2.05",
+            "content": {
+              "instances": [
+                {
+                  "kind": "instance",
+                  "resources": [
+                    {
+                      "kind": "singleResource",
+                      "id": 1,
+                      "type": "STRING",
+                      "value": ""
+                    },
+                    {
+                      "kind": "singleResource",
+                      "id": 9,
+                      "type": "INTEGER",
+                      "value": "2"
+                    },
+                    {
+                      "kind": "singleResource",
+                      "id": 3,
+                      "type": "INTEGER",
+                      "value": "0"
+                    },
+                    {
+                      "kind": "singleResource",
+                      "id": 5,
+                      "type": "INTEGER",
+                      "value": "0"
+                    },
+                    {
+                      "kind": "singleResource",
+                      "id": 6,
+                      "type": "STRING",
+                      "value": ""
+                    },
+                    {
+                      "kind": "singleResource",
+                      "id": 7,
+                      "type": "STRING",
+                      "value": ""
+                    }
+                  ],
+                  "id": 0
+                }
+              ],
+              "kind": "obj",
+              "id": 5
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

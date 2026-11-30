@@ -13,15 +13,23 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import requests
 
 from .harness import (
     DjangoApi,
     ProcessSupervisor,
     RunConfig,
     ShellContract,
+    ZephyrDevice,
     matching_resource,
     named_operation,
     poll_until,
@@ -40,6 +48,156 @@ def _binary(root: Path) -> Path:
     return root / "devtools/zephyr/client/build/zephyr/zephyr.exe"
 
 
+class FirmwareFaultProxy:
+    """In-process HTTP proxy in front of Django /binaries/ for fault injection."""
+
+    def __init__(self, upstream_url: str) -> None:
+        self.upstream_url = upstream_url.rstrip("/")
+        self.mode = "pass"
+        proxy = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if proxy.mode == "http_500":
+                    self.send_response(500)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if proxy.mode == "drop_mid_stream":
+                    self.wfile.write(
+                        b"HTTP/1.1 200 OK\r\n"
+                        b"Content-Length: 1024\r\n"
+                        b"Connection: close\r\n\r\n"
+                        b"PARTIAL"
+                    )
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
+                upstream = requests.get(f"{proxy.upstream_url}{self.path}", timeout=10)
+                self.send_response(upstream.status_code)
+                self.send_header("Content-Length", str(len(upstream.content)))
+                self.end_headers()
+                self.wfile.write(upstream.content)
+
+            def log_message(self, format, *args) -> None:
+                return
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self._server.server_address[1]
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@dataclass(frozen=True)
+class E2EContext:
+    """Running native_sim Zephyr device paired with Django/Leshan test helpers."""
+
+    config: RunConfig
+    stack: LocalStack
+    supervisor: ProcessSupervisor
+    device: ZephyrDevice
+    api: DjangoApi
+    proxy: FirmwareFaultProxy
+
+    def version(self, prefix: str) -> str:
+        return f"{prefix}-{self.config.endpoint.rsplit('-', 1)[-1]}"
+
+    def wait_registered(self, expected: bool = True) -> dict:
+        return poll_until(
+            self.api.endpoint_data,
+            lambda value: value.get("registered") is expected,
+            timeout=self.config.timeout,
+            description=f"registered={expected} for {self.config.endpoint}",
+        )
+
+    def wait_operation(self, operation_id: int, statuses: set[str], description: str) -> dict:
+        rows = poll_until(
+            self.api.operations,
+            lambda rows: (
+                (row := named_operation(rows, operation_id)) is not None
+                and row.get("status") in statuses
+            ),
+            timeout=self.config.timeout,
+            description=description,
+        )
+        row = named_operation(rows, operation_id)
+        assert row is not None
+        return row
+
+    def wait_firmware_update(self, update_id: int, description: str, **expected: object) -> dict:
+        def update_row(rows: list[dict]) -> dict | None:
+            return next((row for row in rows if row["id"] == update_id), None)
+
+        rows = poll_until(
+            self.api.firmware_updates,
+            lambda rows: (
+                (row := update_row(rows)) is not None
+                and all(row[key] == value for key, value in expected.items())
+            ),
+            timeout=self.config.timeout,
+            interval=self.config.poll_interval,
+            description=description,
+        )
+        row = update_row(rows)
+        assert row is not None
+        return row
+
+    def seed_and_send(
+        self, object_id: int, resource_id: int, data_type: str, resource_name: str, value: str
+    ) -> dict:
+        """Seed a resource in Django, queue a send operation, and trigger registration update."""
+        self.api.seed_resource(object_id, resource_id, data_type, value)
+        resources = poll_until(
+            self.api.resources,
+            lambda rows: matching_resource(rows, resource_name, value),
+            timeout=self.config.timeout,
+            description=f"seeded {resource_name} resource",
+        )
+        resource = next(
+            row
+            for row in reversed(resources)
+            if row["resource_type"].endswith(f" - {resource_name}") and row["value"] == value
+        )
+        operation = self.api.create_operation(resource["resource_id"], "send")
+        self.device.shell.command(ShellContract.update())
+        return operation
+
+    def restart_client(self) -> None:
+        """Start the client again; ``start`` fails until the engine is idle after a stop."""
+        server = f"coap://127.0.0.1:{self.config.leshan_coap_port}"
+        poll_until(
+            lambda: self.device.shell.command(
+                ShellContract.start(self.config.endpoint, server), check=False
+            ),
+            lambda lines: not any("failed" in line for line in lines),
+            timeout=self.config.timeout,
+            interval=self.config.poll_interval,
+            description="client restart",
+        )
+
+    @contextmanager
+    def fota_auto(self, *, proxy_mode: str = "pass", pause: bool = False) -> Iterator[None]:
+        """Enable auto FOTA mode (with optional fault proxy / pause) and restore on exit."""
+        self.proxy.mode = proxy_mode
+        self.device.shell.command(ShellContract.fota_mode("auto"))
+        if pause:
+            self.device.shell.command(ShellContract.pause())
+        try:
+            yield
+        finally:
+            if pause:
+                self.device.shell.command(ShellContract.resume(), check=False)
+            self.proxy.mode = "pass"
+            self.device.shell.command(ShellContract.fota_mode("manual"))
+
+
 @pytest.fixture(scope="session")
 def e2e_context(tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest):
     if os.getenv("FLOWNEXUS_RUN_E2E") != "1":
@@ -49,7 +207,9 @@ def e2e_context(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixtur
     config = RunConfig.create(root, artifact_root)
     write_run_metadata(config)
     supervisor = ProcessSupervisor(config.artifact_dir)
-    stack = LocalStack(config)
+    proxy = FirmwareFaultProxy(f"http://127.0.0.1:{config.django_port}")
+    stack = LocalStack(config, firmware_base_url=proxy.base_url)
+    device = None
     try:
         stack.start()
         binary = _binary(root)
@@ -62,255 +222,215 @@ def e2e_context(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixtur
         server = f"coap://127.0.0.1:{config.leshan_coap_port}"
         device.shell.command(ShellContract.start(config.endpoint, server))
         api = DjangoApi(stack.ingest_url, config.endpoint, config.artifact_dir / "db.sqlite3")
-        yield config, stack, supervisor, device, api
+        yield E2EContext(config, stack, supervisor, device, api, proxy)
     finally:
+        if device is not None:
+            device.shell.close()
         supervisor.stop_all()
         stack.stop()
+        proxy.close()
         if not config.retain_artifacts and config.artifact_dir.exists():
-            for path in config.artifact_dir.iterdir():
-                path.unlink()
-            config.artifact_dir.rmdir()
+            shutil.rmtree(config.artifact_dir)
 
 
-def test_registration_is_for_the_current_endpoint(e2e_context) -> None:
-    config, stack, _, _, api = e2e_context
+def test_registration_is_for_the_current_endpoint(e2e_context: E2EContext) -> None:
     endpoint = poll_until(
-        api.endpoint_data,
-        lambda value: value.get("endpoint") == config.endpoint and value.get("registered") is True,
-        timeout=config.timeout,
-        description=f"registration of {config.endpoint}",
+        e2e_context.api.endpoint_data,
+        lambda value: (
+            value.get("endpoint") == e2e_context.config.endpoint and value.get("registered") is True
+        ),
+        timeout=e2e_context.config.timeout,
+        description=f"registration of {e2e_context.config.endpoint}",
     )
-    assert endpoint == {"endpoint": config.endpoint, "registered": True}
+    assert endpoint == {"endpoint": e2e_context.config.endpoint, "registered": True}
 
 
-def test_exact_telemetry_and_event_delivery(e2e_context) -> None:
-    config, _, _, device, api = e2e_context
+def test_exact_telemetry_and_event_delivery(e2e_context: E2EContext) -> None:
     value = 17.25
-    device.shell.command(ShellContract.write_float("/3303/0/5700", value))
-    initial_events = api.events()
-    device.shell.command(ShellContract.send("/3303/0/5700", "/3304/0/5700"))
+    e2e_context.device.shell.command(ShellContract.write_float("/3303/0/5700", value))
+    initial_events = e2e_context.api.events()
+    e2e_context.device.shell.command(ShellContract.send("/3303/0/5700", "/3304/0/5700"))
 
     resources = poll_until(
-        api.resources,
+        e2e_context.api.resources,
         lambda rows: matching_resource(rows, "temperature", value),
-        timeout=config.timeout,
+        timeout=e2e_context.config.timeout,
         description="exact temperature telemetry",
     )
     assert matching_resource(resources, "temperature", value)
     events = poll_until(
-        api.events,
+        e2e_context.api.events,
         lambda rows: len(rows) > len(initial_events),
-        timeout=config.timeout,
+        timeout=e2e_context.config.timeout,
         description="telemetry event",
     )
     assert any(event["event_type"] in {"3303", "3304"} for event in events[len(initial_events) :])
 
 
-def test_server_operation_is_received_by_device_and_confirmed(e2e_context) -> None:
+def test_server_operation_is_received_by_device_and_confirmed(e2e_context: E2EContext) -> None:
     """Queue a write of Device/UTC offset and deliver it on registration update."""
 
-    config, _, _, device, api = e2e_context
     value = "+02:00"
-    api.seed_resource(3, 14, "STRING", value)
-    resources = poll_until(
-        api.resources,
-        lambda rows: matching_resource(rows, "utc_offset", value),
-        timeout=config.timeout,
-        description="seeded utc_offset resource",
+    operation = e2e_context.seed_and_send(3, 14, "STRING", "utc_offset", value)
+    e2e_context.device.logs.wait_for(
+        re.escape(f"write 3/0/14={value}"), timeout=e2e_context.config.timeout
     )
-    resource = next(
-        row
-        for row in reversed(resources)
-        if row["resource_type"].endswith(" - utc_offset") and row["value"] == value
+    confirmed = e2e_context.wait_operation(
+        operation["id"], {"CONFIRMED"}, f"operation {operation['id']} confirmed"
     )
-    operation = api.create_operation(resource["resource_id"], "send")
-
-    device.shell.command(ShellContract.update())
-    device.logs.wait_for(re.escape(f"write 3/0/14={value}"), timeout=config.timeout)
-
-    def operation_confirmed(rows: list[dict]) -> bool:
-        row = named_operation(rows, operation["id"])
-        return row is not None and row.get("status") == "CONFIRMED"
-
-    confirmed = poll_until(
-        api.operations,
-        operation_confirmed,
-        timeout=config.timeout,
-        description=f"operation {operation['id']} confirmed",
-    )
-    assert named_operation(confirmed, operation["id"])["status"] == "CONFIRMED"
+    assert confirmed["status"] == "CONFIRMED"
 
 
-def _wait_firmware_update(config, api: DjangoApi, update_id: int, description: str, **expected):
-    def update_row(rows: list[dict]) -> dict | None:
-        return next((row for row in rows if row["id"] == update_id), None)
-
-    rows = poll_until(
-        api.firmware_updates,
-        lambda rows: (
-            (row := update_row(rows)) is not None
-            and all(row[key] == value for key, value in expected.items())
-        ),
-        timeout=config.timeout,
-        interval=config.poll_interval,
-        description=description,
-    )
-    return update_row(rows)
-
-
-def test_fota_through_firmware_object(e2e_context) -> None:
+def test_fota_through_firmware_object(e2e_context: E2EContext) -> None:
     """Run FOTA through Object 5 in manual mode and confirm via post-reboot 3/0/3 read."""
 
-    config, stack, _, device, api = e2e_context
-    version = f"2.0.0-{config.endpoint.rsplit('-', 1)[-1]}"
-    poll_until(
-        api.endpoint_data,
-        lambda value: value.get("registered") is True,
-        timeout=config.timeout,
-        description=f"registration of {config.endpoint}",
-    )
-    device.shell.command(ShellContract.fota_mode("manual"))
-    update = api.create_firmware_update(version, b"flownexus e2e firmware")
+    version = e2e_context.version("2.0.0")
+    e2e_context.wait_registered(True)
+    e2e_context.device.shell.command(ShellContract.fota_mode("manual"))
+    ops_before = len(e2e_context.api.operations())
+    update = e2e_context.api.create_firmware_update(version, b"flownexus e2e firmware")
 
     # Package URI is dispatched immediately on creation (no lwm2m update required).
-    uri = f"{stack.django_url}{update['firmware']['binary']}"
-    device.logs.wait_for(re.escape(f"write 5/0/1={uri}"), timeout=config.timeout)
+    uri = f"{e2e_context.stack.firmware_base_url}{update['firmware']['binary']}"
+    e2e_context.device.logs.wait_for(
+        re.escape(f"write 5/0/1={uri}"), timeout=e2e_context.config.timeout
+    )
 
     # Co-reporting 5/0/3=1 + 5/0/5=0 must NOT abort the update.
-    device.shell.command(ShellContract.fota_report(1, 0))
-    _wait_firmware_update(config, api, update["id"], "status DOWNLOADING", status="DOWNLOADING")
+    e2e_context.device.shell.command(ShellContract.fota_report(1, 0))
+    e2e_context.wait_firmware_update(update["id"], "status DOWNLOADING", status="DOWNLOADING")
 
     # Duplicate DOWNLOADED reports must only create one 5/0/2 execute operation.
-    device.shell.command(ShellContract.fota_state(2))
-    device.logs.wait_for(re.escape("execute 5/0/2 (update)"), timeout=config.timeout)
-    _wait_firmware_update(config, api, update["id"], "status UPDATING", status="UPDATING")
+    e2e_context.device.shell.command(ShellContract.fota_state(2))
+    e2e_context.device.shell.command(ShellContract.fota_state(2))
+    e2e_context.device.logs.wait_for(
+        re.escape("execute 5/0/2 (update)"), timeout=e2e_context.config.timeout
+    )
+    e2e_context.wait_firmware_update(update["id"], "status UPDATING", status="UPDATING")
 
     # Simulated reboot into the new image: Django reads /3 after re-registration.
-    device.shell.command(ShellContract.write_string("/3/0/3", version))
-    device.shell.command(ShellContract.stop())
-    device.logs.wait_for(r"Disconnected", timeout=config.timeout)
-    _restart_client(config, device)
+    e2e_context.device.shell.command(ShellContract.write_string("/3/0/3", version))
+    e2e_context.device.shell.command(ShellContract.stop())
+    e2e_context.device.logs.wait_for(r"Disconnected", timeout=e2e_context.config.timeout)
+    e2e_context.restart_client()
 
-    finished = _wait_firmware_update(config, api, update["id"], "FOTA success", status="SUCCEEDED")
+    finished = e2e_context.wait_firmware_update(update["id"], "FOTA success", status="SUCCEEDED")
     assert finished["firmware"]["version"] == version
-    operations = api.operations()
-    assert [row["status"] for row in operations[-2:]] == ["CONFIRMED", "CONFIRMED"]
+    new_operations = e2e_context.api.operations()[ops_before:]
+    assert [row["status"] for row in new_operations] == ["CONFIRMED", "CONFIRMED"]
 
 
-def test_fota_auto_real_http_download_and_apply(e2e_context) -> None:
+def test_fota_auto_real_http_download_and_apply(e2e_context: E2EContext) -> None:
     """Real HTTP pull from Django /binaries/ in auto mode, apply, and confirm via 5/0/5=1."""
 
-    config, stack, _, device, api = e2e_context
-    version = f"2.1.0-{config.endpoint.rsplit('-', 1)[-1]}"
-    device.shell.command(ShellContract.fota_mode("auto"))
-    try:
-        update = api.create_firmware_update(version, f"FW:{version}\nvalid-payload".encode())
-        uri = f"{stack.django_url}{update['firmware']['binary']}"
-        device.logs.wait_for(re.escape(f"write 5/0/1={uri}"), timeout=config.timeout)
+    version = e2e_context.version("2.1.0")
+    with e2e_context.fota_auto():
+        update = e2e_context.api.create_firmware_update(
+            version, f"FW:{version}\nvalid-payload".encode()
+        )
+        uri = f"{e2e_context.stack.firmware_base_url}{update['firmware']['binary']}"
+        e2e_context.device.logs.wait_for(
+            re.escape(f"write 5/0/1={uri}"), timeout=e2e_context.config.timeout
+        )
 
-        finished = _wait_firmware_update(
-            config, api, update["id"], "auto FOTA success", status="SUCCEEDED", result=1
+        finished = e2e_context.wait_firmware_update(
+            update["id"], "auto FOTA success", status="SUCCEEDED", result=1
         )
         assert finished["state"] == 0
-        operations = api.operations()
-        assert [row["status"] for row in operations[-2:]] == ["CONFIRMED", "CONFIRMED"]
-    finally:
-        device.shell.command(ShellContract.fota_mode("manual"))
+        assert [row["status"] for row in e2e_context.api.operations()[-2:]] == [
+            "CONFIRMED",
+            "CONFIRMED",
+        ]
 
 
-def test_fota_auto_corrupt_image_fails_integrity_without_execute(e2e_context) -> None:
+def test_fota_auto_corrupt_image_fails_integrity_without_execute(e2e_context: E2EContext) -> None:
     """Corrupt payload downloaded over HTTP fails with 5/0/5=5 and never executes 5/0/2."""
 
-    config, _, _, device, api = e2e_context
-    version = f"2.2.0-{config.endpoint.rsplit('-', 1)[-1]}"
-    device.shell.command(ShellContract.fota_mode("auto"))
-    try:
-        update = api.create_firmware_update(version, b"CORRUPT_IMAGE_DATA")
-        finished = _wait_firmware_update(
-            config, api, update["id"], "corrupt image failure", status="FAILED", result=5
+    with e2e_context.fota_auto():
+        update = e2e_context.api.create_firmware_update(
+            e2e_context.version("2.2.0"), b"CORRUPT_IMAGE_DATA"
+        )
+        finished = e2e_context.wait_firmware_update(
+            update["id"], "corrupt image failure", status="FAILED", result=5
         )
         assert finished["execute_operation"] is None
-    finally:
-        device.shell.command(ShellContract.fota_mode("manual"))
 
 
-def test_fota_auto_rollback_marks_update_failed(e2e_context) -> None:
+def test_fota_auto_rollback_marks_update_failed(e2e_context: E2EContext) -> None:
     """Simulated rollback after 5/0/2 execute reports 5/0/5=8 and marks update FAILED."""
 
-    config, _, _, device, api = e2e_context
-    version = f"2.3.0-{config.endpoint.rsplit('-', 1)[-1]}"
-    device.shell.command(ShellContract.fota_mode("auto"))
-    try:
-        update = api.create_firmware_update(version, b"FW:ROLLBACK\nbad-boot-image")
-        finished = _wait_firmware_update(
-            config, api, update["id"], "rollback failure", status="FAILED", result=8
+    with e2e_context.fota_auto():
+        update = e2e_context.api.create_firmware_update(
+            e2e_context.version("2.3.0"), b"FW:ROLLBACK\nbad-boot-image"
+        )
+        finished = e2e_context.wait_firmware_update(
+            update["id"], "rollback failure", status="FAILED", result=8
         )
         assert finished["execute_operation"] is not None
-    finally:
-        device.shell.command(ShellContract.fota_mode("manual"))
 
 
-def _restart_client(config, device) -> None:
-    """Start the client again; ``start`` fails until the engine is idle after a stop."""
+def test_fota_auto_http_500_fails_without_execute(e2e_context: E2EContext) -> None:
+    """HTTP 500 during firmware download fails with 5/0/5=8 and never executes 5/0/2."""
 
-    server = f"coap://127.0.0.1:{config.leshan_coap_port}"
-    poll_until(
-        lambda: device.shell.command(ShellContract.start(config.endpoint, server), check=False),
-        lambda lines: not any("failed" in line for line in lines),
-        timeout=config.timeout,
-        interval=config.poll_interval,
-        description="client restart",
-    )
+    version = e2e_context.version("2.4.0")
+    with e2e_context.fota_auto(proxy_mode="http_500"):
+        update = e2e_context.api.create_firmware_update(version, f"FW:{version}\nignored".encode())
+        finished = e2e_context.wait_firmware_update(
+            update["id"], "HTTP 500 failure", status="FAILED", result=8
+        )
+        assert finished["execute_operation"] is None
 
 
-def test_deregistration_marks_endpoint_unregistered(e2e_context) -> None:
-    config, _, _, device, api = e2e_context
+def test_fota_auto_mid_stream_tcp_drop_fails_connection_lost(e2e_context: E2EContext) -> None:
+    """Mid-stream TCP drop during download fails with 5/0/5=4 and never executes 5/0/2."""
 
-    def registered(expected: bool) -> dict:
-        return poll_until(
-            api.endpoint_data,
-            lambda value: value.get("registered") is expected,
-            timeout=config.timeout,
-            description=f"registered={expected} for {config.endpoint}",
+    version = e2e_context.version("2.5.0")
+    with e2e_context.fota_auto(proxy_mode="drop_mid_stream"):
+        update = e2e_context.api.create_firmware_update(version, f"FW:{version}\nignored".encode())
+        finished = e2e_context.wait_firmware_update(
+            update["id"], "mid-stream drop failure", status="FAILED", result=4
+        )
+        assert finished["execute_operation"] is None
+
+
+def test_fota_504_timeout_reconciles_on_reconnect(e2e_context: E2EContext) -> None:
+    """504 timeout on 5/0/1 marks op AMBIGUOUS and reconciles via GET /5 on reconnect."""
+
+    version = e2e_context.version("2.6.0")
+    with e2e_context.fota_auto(pause=True):
+        update = e2e_context.api.create_firmware_update(
+            version, f"FW:{version}\nreconciled".encode()
+        )
+        send_op_id = update["send_uri_operation"]
+        e2e_context.wait_operation(
+            send_op_id, {"AMBIGUOUS"}, f"operation {send_op_id} marked AMBIGUOUS after 504"
         )
 
-    registered(True)
-    device.shell.command(ShellContract.stop())
-    device.logs.wait_for(r"Disconnected", timeout=config.timeout)
-    registered(False)
+        # Resume device and trigger registration update so Django reconciles via GET /5.
+        e2e_context.device.shell.command(ShellContract.resume())
+        e2e_context.device.shell.command(ShellContract.update())
 
-    _restart_client(config, device)
-    registered(True)
+        finished = e2e_context.wait_firmware_update(
+            update["id"], "reconciled FOTA success", status="SUCCEEDED", result=1
+        )
+        assert finished["state"] == 0
 
 
-def test_write_rejected_by_device_fails_operation(e2e_context) -> None:
+def test_deregistration_marks_endpoint_unregistered(e2e_context: E2EContext) -> None:
+    e2e_context.wait_registered(True)
+    e2e_context.device.shell.command(ShellContract.stop())
+    e2e_context.device.logs.wait_for(r"Disconnected", timeout=e2e_context.config.timeout)
+    e2e_context.wait_registered(False)
+
+    e2e_context.restart_client()
+    e2e_context.wait_registered(True)
+
+
+def test_write_rejected_by_device_fails_operation(e2e_context: E2EContext) -> None:
     """Write the read-only Device/Manufacturer; the device answers 4.05."""
 
-    config, _, _, device, api = e2e_context
-    value = "Rejected"
-    api.seed_resource(3, 0, "STRING", value)
-    resources = poll_until(
-        api.resources,
-        lambda rows: matching_resource(rows, "manufacturer", value),
-        timeout=config.timeout,
-        description="seeded manufacturer resource",
+    operation = e2e_context.seed_and_send(3, 0, "STRING", "manufacturer", "Rejected")
+    finished = e2e_context.wait_operation(
+        operation["id"], {"CONFIRMED", "FAILED"}, f"operation {operation['id']} finished"
     )
-    resource = next(
-        row
-        for row in reversed(resources)
-        if row["resource_type"].endswith(" - manufacturer") and row["value"] == value
-    )
-    operation = api.create_operation(resource["resource_id"], "send")
-    device.shell.command(ShellContract.update())
-
-    def operation_done(rows: list[dict]) -> bool:
-        row = named_operation(rows, operation["id"])
-        return row is not None and row.get("status") in {"CONFIRMED", "FAILED"}
-
-    rows = poll_until(
-        api.operations,
-        operation_done,
-        timeout=config.timeout,
-        description=f"operation {operation['id']} finished",
-    )
-    assert named_operation(rows, operation["id"])["status"] == "FAILED"
+    assert finished["status"] == "FAILED"

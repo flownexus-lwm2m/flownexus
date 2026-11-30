@@ -18,10 +18,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 
-from sensordata.models import Endpoint, EndpointOperation, Event, Resource, ResourceType
-from sensordata.tasks import send_operation
+from sensordata.fota import start_firmware_update
+from sensordata.models import (
+    Endpoint,
+    EndpointOperation,
+    Event,
+    Firmware,
+    FirmwareUpdate,
+    Resource,
+    ResourceType,
+)
+from sensordata.tasks import read_firmware_object, send_operation
 
 GOLDEN_DIR = Path(__file__).resolve().parents[4] / "contract/gateway"
 ENDPOINT = "urn:imei:contract"
@@ -192,22 +202,46 @@ class TestSend:
             datetime.fromisoformat(ts).replace(tzinfo=UTC) for ts in TIMESTAMPS
         ]
 
+    def test_fota_state_and_result_transitions_active_update(self, client):
+        endpoint = Endpoint.objects.create(endpoint=ENDPOINT, registered=True)
+        firmware = Firmware.objects.create(
+            version="2.0.0",
+            binary=SimpleUploadedFile("app.bin", b"FW:2.0.0"),
+        )
+        update = start_firmware_update(endpoint, firmware)
+
+        replay(client, "send_fota_state_and_result", step=0)
+        update.refresh_from_db()
+        assert update.status == FirmwareUpdate.Status.DOWNLOADING
+        assert update.state == 1
+        assert update.result == 0
+
+        replay(client, "send_fota_state_and_result", step=1)
+        update.refresh_from_db()
+        assert update.status == FirmwareUpdate.Status.FAILED
+        assert update.state == 0
+        assert update.result == 5
+
 
 # Expected operation status for each response of each command golden file.
-# read_device_object answers the read of /3 (TestRegistrationLifecycle).
+# read_device_object answers the read of /3 (TestRegistrationLifecycle);
+# read_firmware_object answers the read of /5 (TestCommandResults).
 COMMAND_RESULTS = {
     "write_resource": ["CONFIRMED"],
+    "write_package_uri": ["CONFIRMED"],
     "execute_resource": ["CONFIRMED"],
+    "execute_fota_update": ["CONFIRMED"],
     "write_rejected": ["FAILED"],
     "invalid_request": ["FAILED", "FAILED"],
     "device_timeout": ["QUEUED"],
+    "execute_timeout_504": ["QUEUED"],
     "unknown_endpoint": ["QUEUED"],
 }
 
 
 def test_every_command_golden_file_is_covered():
     recorded = {path.stem for path in (GOLDEN_DIR / "command").glob("*.json")}
-    assert recorded == set(COMMAND_RESULTS) | {"read_device_object"}
+    assert recorded == set(COMMAND_RESULTS) | {"read_device_object", "read_firmware_object"}
     for name, statuses in COMMAND_RESULTS.items():
         assert len(golden("command", name)["steps"][0]["responses"]) == len(statuses), name
 
@@ -250,11 +284,29 @@ class TestCommandResults:
         assert operation.transmit_counter == expected_attempts
 
     def test_execute_timeout_is_marked_ambiguous(self):
-        operation = self.operation(3, 4)
-        self.send(operation, "device_timeout")
+        operation = self.operation(5, 2)
+        self.send(operation, "execute_timeout_504")
 
         assert operation.status == EndpointOperation.Status.AMBIGUOUS
         assert operation.transmit_counter == 1
+
+    def test_read_firmware_object_reconciles_ambiguous_uri_write(self):
+        endpoint = Endpoint.objects.create(endpoint=ENDPOINT, registered=True)
+        firmware = Firmware.objects.create(
+            version="2.0.1",
+            binary=SimpleUploadedFile("app.bin", b"FW:2.0.1"),
+        )
+        update = start_firmware_update(endpoint, firmware)
+        op = update.send_uri_operation
+        op.status = EndpointOperation.Status.AMBIGUOUS
+        op.save(update_fields=["status"])
+
+        with patch("sensordata.tasks.requests.get") as get:
+            get.return_value = command_response("read_firmware_object")
+            read_firmware_object(ENDPOINT)
+
+        op.refresh_from_db()
+        assert op.status == EndpointOperation.Status.QUEUED
 
     def test_execute_is_sent_as_post(self):
         operation = self.operation(3, 4)
