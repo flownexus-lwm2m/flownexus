@@ -230,7 +230,7 @@
       "object_id": 5,
       "resource_id": 0,
       "name": "package",
-      "data_type": "opaque"
+      "data_type": "OPAQUE"
     }
   },
   {
@@ -274,8 +274,35 @@
     "fields": {
       "object_id": 5,
       "resource_id": 6,
+      "name": "package_name",
+      "data_type": "STRING"
+    }
+  },
+  {
+    "model": "sensordata.resourcetype",
+    "fields": {
+      "object_id": 5,
+      "resource_id": 7,
       "name": "package_version",
       "data_type": "STRING"
+    }
+  },
+  {
+    "model": "sensordata.resourcetype",
+    "fields": {
+      "object_id": 5,
+      "resource_id": 8,
+      "name": "protocol_support",
+      "data_type": "INTEGER"
+    }
+  },
+  {
+    "model": "sensordata.resourcetype",
+    "fields": {
+      "object_id": 5,
+      "resource_id": 9,
+      "name": "delivery_method",
+      "data_type": "INTEGER"
     }
   },
   {

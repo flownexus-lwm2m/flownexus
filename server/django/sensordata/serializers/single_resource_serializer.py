@@ -27,4 +27,5 @@ class SingleResourceSerializer(HandleResourceMixin, serializers.Serializer):
             # Re-raise the validation error to be handled by Django's validation system
             raise e
 
+        self.flush_fota(endpoint, from_registration_read=False)
         return endpoint

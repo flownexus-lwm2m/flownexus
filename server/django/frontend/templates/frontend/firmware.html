@@ -75,7 +75,7 @@
               <td>{{ fw.version }}</td>
               <td>
                 {% if fw.file_exists %}
-                  <a href="{{ fw.binary.url }}">{{ fw.binary.name }}</a>
+                  <a href="{{ fw.get_package_uri }}">{{ fw.binary.name }}</a>
                 {% else %}
                   <span class="text-decoration-line-through">{{ fw.binary.name }}</span>
                 {% endif %}
@@ -115,6 +115,7 @@
 
 <h2 class="mb-3">Device Update</h2>
 <div class="row row-cards">
+  {% if can_perform_operations %}
   <div class="col-md-4">
     <div class="card">
       <div class="card-header">
@@ -124,6 +125,9 @@
         <form method="post">
           {% csrf_token %}
           <input type="hidden" name="start_update" value="1">
+          {% if update_form.non_field_errors %}
+          <div class="alert alert-danger">{{ update_form.non_field_errors }}</div>
+          {% endif %}
           <div class="mb-3">
             <label class="form-label">{{ update_form.endpoint.label }}</label>
             {{ update_form.endpoint }}
@@ -140,8 +144,9 @@
       </div>
     </div>
   </div>
+  {% endif %}
 
-  <div class="col-md-8">
+  <div class="{% if can_perform_operations %}col-md-8{% else %}col-md-12{% endif %}">
     <div class="card">
       <div class="card-header">
         <h3 class="card-title">Update Status</h3>
@@ -159,9 +164,10 @@
             <tr>
               <th class="sortable" onclick="sortTable('update-table', 0)">Device</th>
               <th class="sortable" onclick="sortTable('update-table', 1)">Version</th>
-              <th class="sortable" onclick="sortTable('update-table', 2)">State</th>
-              <th class="sortable" onclick="sortTable('update-table', 3)">Result</th>
+              <th class="sortable" onclick="sortTable('update-table', 2)">Status</th>
+              <th class="sortable" onclick="sortTable('update-table', 3)">Device Result</th>
               <th class="sortable" onclick="sortTable('update-table', 4)">Last Updated</th>
+              {% if can_perform_operations %}<th>Actions</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -172,31 +178,51 @@
                 {{ up.firmware.version }}
                 {% if up.firmware.is_deleted %} <span class="text-muted">(deleted)</span>{% endif %}
               </td>
-              <td data-value="{{ up.state }}">
-                {% if up.state == 0 %}
-                <span class="status status-grey">IDLE</span>
-                {% elif up.state == 1 %}
+              <td data-value="{{ up.status }}">
+                {% if up.status == "PENDING" %}
+                <span class="status status-secondary">PENDING</span>
+                {% elif up.status == "URI_SENT" %}
+                <span class="status status-cyan">URI SENT</span>
+                {% elif up.status == "DOWNLOADING" %}
                 <span class="status status-blue">DOWNLOADING</span>
-                {% elif up.state == 2 %}
+                {% elif up.status == "DOWNLOADED" %}
                 <span class="status status-azure">DOWNLOADED</span>
-                {% elif up.state == 3 %}
+                {% elif up.status == "UPDATING" %}
                 <span class="status status-orange">UPDATING</span>
+                {% elif up.status == "SUCCEEDED" %}
+                <span class="status status-success">SUCCEEDED</span>
+                {% elif up.status == "CANCELLED" %}
+                <span class="status status-grey" title="{{ up.failure_reason }}">CANCELLED</span>
+                {% else %}
+                <span class="status status-danger" title="{{ up.failure_reason }}">FAILED</span>
                 {% endif %}
               </td>
               <td data-value="{{ up.result }}">
                 {% if up.result == 0 %}
-                <span class="status status-secondary">PENDING</span>
+                <span class="text-muted">—</span>
                 {% elif up.result == 1 %}
                 <span class="status status-success">SUCCESS</span>
                 {% else %}
-                <span class="status status-danger" title="{{ up.get_result_display }}">FAILED</span>
+                <span class="status status-danger" title="{{ up.get_result_display }}">{{ up.get_result_display }}</span>
                 {% endif %}
               </td>
               <td>{{ up.timestamp_updated|date:"d.m.Y H:i:s" }}</td>
+              {% if can_perform_operations %}
+              <td>
+                {% if up.is_active %}
+                <form method="post" class="d-inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="cancel_update" value="1">
+                  <input type="hidden" name="update_id" value="{{ up.id }}">
+                  <button type="submit" class="btn btn-sm btn-ghost-danger" onclick="return confirm('Cancel this active firmware update?');">Cancel</button>
+                </form>
+                {% endif %}
+              </td>
+              {% endif %}
             </tr>
             {% empty %}
             <tr>
-              <td colspan="5" class="text-center text-muted">No updates recorded.</td>
+              <td colspan="{% if can_perform_operations %}6{% else %}5{% endif %}" class="text-center text-muted">No updates recorded.</td>
             </tr>
             {% endfor %}
           </tbody>

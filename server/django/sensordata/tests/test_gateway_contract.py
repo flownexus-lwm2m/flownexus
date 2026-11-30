@@ -125,21 +125,28 @@ class TestRegistrationLifecycle:
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
         assert values(10240, 0) == [TIME_MS]
 
-    def test_registration_reads_device_object(self, client, gateway_read):
-        replay(client, "registration_lifecycle", step=0)
+    def test_registration_reads_device_object(
+        self, client, gateway_read, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            replay(client, "registration_lifecycle", step=0)
 
         assert gateway_read.call_args.args[0].endswith(f"/api/clients/{ENDPOINT}/3")
         assert values(3, 0) == ["Zephyr"]
         assert values(3, 3) == ["1.0"]
         assert Event.objects.filter(endpoint_id=ENDPOINT, event_type="3").count() == 1
 
-    def test_update_and_deregistration(self, client, gateway_read):
-        replay(client, "registration_lifecycle", step=0)
-        replay(client, "registration_lifecycle", step=1)
+    def test_update_and_deregistration(
+        self, client, gateway_read, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            replay(client, "registration_lifecycle", step=0)
+            replay(client, "registration_lifecycle", step=1)
         assert values(10240, 2) == [TIME_MS]
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
 
-        replay(client, "registration_lifecycle", step=2)
+        with django_capture_on_commit_callbacks(execute=True):
+            replay(client, "registration_lifecycle", step=2)
         assert values(10240, 1) == [TIME_MS]
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is False
         assert gateway_read.call_count == 1
@@ -239,7 +246,15 @@ class TestCommandResults:
         self.send(operation, name, index)
 
         assert operation.status == status
-        assert operation.transmit_counter == (0 if status == "CONFIRMED" else 1)
+        expected_attempts = 0 if status == "CONFIRMED" or name == "unknown_endpoint" else 1
+        assert operation.transmit_counter == expected_attempts
+
+    def test_execute_timeout_is_marked_ambiguous(self):
+        operation = self.operation(3, 4)
+        self.send(operation, "device_timeout")
+
+        assert operation.status == EndpointOperation.Status.AMBIGUOUS
+        assert operation.transmit_counter == 1
 
     def test_execute_is_sent_as_post(self):
         operation = self.operation(3, 4)

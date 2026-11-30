@@ -175,6 +175,9 @@ TEMPLATES = [
 # Media files (Firmware binaries)
 MEDIA_URL = os.getenv("MEDIA_URL", "/binaries/")
 MEDIA_ROOT = os.getenv("MEDIA_ROOT", BASE_DIR / "media" / "binaries")
+# Base URL prepended to MEDIA_URL for LwM2M 5/0/1 Package URI (and prod UI links).
+# Empty string falls back to relative /binaries/<file> for legacy device firmware.
+FIRMWARE_BASE_URL = os.getenv("FIRMWARE_BASE_URL", "").rstrip("/")
 
 # Database
 # https://docs.djangoproject.com/en/5.0/ref/settings/#databases

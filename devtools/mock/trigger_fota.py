@@ -1,8 +1,8 @@
 #
 # Trigger a FOTA update for a mock device
 #
+from sensordata.fota import start_firmware_update
 from sensordata.models import Endpoint, Firmware, FirmwareUpdate
-from sensordata.tasks import process_pending_operations
 
 
 def trigger():
@@ -16,8 +16,7 @@ def trigger():
     FirmwareUpdate.objects.filter(endpoint=ep).delete()
 
     print(f"Triggering update for {ep} to version {fw.version}")
-    FirmwareUpdate.objects.create(endpoint=ep, firmware=fw)
-    process_pending_operations.delay(ep.endpoint)
+    start_firmware_update(ep, fw)
     print("Update triggered and task queued.")
 
 

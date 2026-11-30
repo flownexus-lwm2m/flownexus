@@ -74,4 +74,9 @@ class CompositeResourceSerializer(HandleResourceMixin, serializers.Serializer):
                         # Django's validation system
                         raise e
 
+        if not self.context.get("skip_fota", False):
+            self.flush_fota(
+                endpoint,
+                from_registration_read=bool(self.context.get("from_registration_read", False)),
+            )
         return endpoint

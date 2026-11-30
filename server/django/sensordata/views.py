@@ -6,6 +6,8 @@
 import logging
 import traceback
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
@@ -13,6 +15,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .fota import start_firmware_update
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
 from .serializers.composite_resource_serializer import CompositeResourceSerializer
 from .serializers.generic_serializer import (
@@ -40,7 +43,8 @@ class PostRegistrationEventView(APIView):
         if not serializer.is_valid():
             logger.error("Invalid registration event %s: %s", request.data, serializer.errors)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        serializer.save()
+        with transaction.atomic():
+            serializer.save()
         return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
 
 
@@ -53,7 +57,8 @@ class PostSingleResourceView(APIView):
         serializer = self.serializer_class(data=request.data)
         try:
             if serializer.is_valid(raise_exception=True):
-                serializer.save()
+                with transaction.atomic():
+                    serializer.save()
                 return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
         except ValidationError as e:
             logger.error("Validation error: %s", e)
@@ -71,7 +76,8 @@ class PostCompositeResourceView(APIView):
         serializer = self.serializer_class(data=request.data)
         try:
             if serializer.is_valid(raise_exception=True):
-                serializer.save()
+                with transaction.atomic():
+                    serializer.save()
                 return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
         except ValidationError as e:
             logger.error("Validation error: %s", e)
@@ -87,7 +93,8 @@ class PostTimestampedResourceView(APIView):
         serializer = TimestampedResourceSerializer(data=request.data, many=False)
         try:
             if serializer.is_valid(raise_exception=True):
-                serializer.save()
+                with transaction.atomic():
+                    serializer.save()
                 return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
         except ValidationError as e:
             logger.error("Validation error: %s", e)
@@ -204,8 +211,15 @@ class EndpointFirmwareView(APIView):
         endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
         firmware_serializer = FirmwareSerializer(data=request.data)
         if firmware_serializer.is_valid():
-            firmware = firmware_serializer.save()
-            firmware_update = FirmwareUpdate.objects.create(endpoint=endpoint, firmware=firmware)
+            firmware = None
+            try:
+                with transaction.atomic():
+                    firmware = firmware_serializer.save()
+                    firmware_update = start_firmware_update(endpoint, firmware)
+            except DjangoValidationError as e:
+                if firmware is not None and firmware.binary:
+                    firmware.binary.delete(save=False)
+                return Response({"detail": e.messages}, status=status.HTTP_400_BAD_REQUEST)
             update_serializer = FirmwareUpdateSerializer(firmware_update)
             return Response(update_serializer.data, status=status.HTTP_201_CREATED)
         return Response(firmware_serializer.errors, status=status.HTTP_400_BAD_REQUEST)

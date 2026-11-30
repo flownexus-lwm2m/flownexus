@@ -6,6 +6,7 @@
 
 import logging
 
+from django.db import transaction
 from django.db.models import Max
 from rest_framework import serializers
 
@@ -45,8 +46,9 @@ class RegistrationEventSerializer(serializers.Serializer):
 
         endpoint.registered = event != "unregistered"
         endpoint.save()
+        endpoint_id = endpoint.endpoint
         if event == "registered":
-            read_device_object.delay(endpoint.endpoint)
+            transaction.on_commit(lambda: read_device_object.delay(endpoint_id))
         if endpoint.registered:
-            process_pending_operations.delay(endpoint.endpoint)
+            transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
         return endpoint

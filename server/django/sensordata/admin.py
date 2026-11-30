@@ -10,6 +10,7 @@ from pathlib import Path
 from django.contrib import admin
 from django.utils import timezone
 
+from .fota import cancel_firmware_update, start_firmware_update
 from .models import (
     Endpoint,
     EndpointOperation,
@@ -158,6 +159,7 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
     list_display = (
         "endpoint",
         "display_firmware",
+        "status",
         "state",
         "result",
         "timestamp_created",
@@ -166,18 +168,31 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
     search_fields = (
         "endpoint__endpoint",
         "firmware__version",
+        "status",
         "state",
         "result",
     )
-    list_filter = ("state", "result", "timestamp_created", "timestamp_updated")
+    list_filter = ("status", "state", "result", "timestamp_created", "timestamp_updated")
     readonly_fields = (
         "timestamp_created",
         "timestamp_updated",
+        "completed_at",
+        "status",
         "result",
         "state",
+        "failure_reason",
         "send_uri_operation",
         "execute_operation",
     )
+    actions = ["cancel_selected_updates"]
+
+    @admin.action(description="Cancel selected active firmware updates")
+    def cancel_selected_updates(self, request, queryset):
+        cancelled = 0
+        for fw_update in queryset.filter(status__in=FirmwareUpdate.ACTIVE_STATUSES):
+            cancel_firmware_update(fw_update, reason=f"Cancelled by {request.user.username}")
+            cancelled += 1
+        self.message_user(request, f"Cancelled {cancelled} active firmware update(s).")
 
     def get_queryset(self, request):
         # Ensure all entries are shown
@@ -191,10 +206,13 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
     display_firmware.short_description = "Firmware"
 
     def save_model(self, request, obj, form, change):
-        super().save_model(request, obj, form, change)
-
-        # Trigger the async task to process the operation
-        process_pending_operations.delay(obj.endpoint.endpoint)
+        if not change:
+            created = start_firmware_update(obj.endpoint, obj.firmware)
+            obj.pk = created.pk
+            obj.send_uri_operation = created.send_uri_operation
+            obj.status = created.status
+        else:
+            super().save_model(request, obj, form, change)
 
 
 class SiteMembershipInline(admin.TabularInline):

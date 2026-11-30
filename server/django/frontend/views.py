@@ -349,8 +349,10 @@ def firmware_list(request):
     if not _check_site_permission(request, "can_view_firmware"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from sensordata.fota import cancel_firmware_update, start_firmware_update
     from sensordata.models import FirmwareUpdate
-    from sensordata.tasks import process_pending_operations
 
     can_manage_firmware = _check_site_permission(request, "can_manage_firmware")
     can_perform_operations = _check_site_permission(request, "can_perform_operations")
@@ -375,9 +377,28 @@ def firmware_list(request):
             update_form.fields["endpoint"].queryset = site_endpoints
 
             if update_form.is_valid():
-                fw_update = update_form.save()
-                process_pending_operations.delay(fw_update.endpoint.endpoint)
-                return redirect("frontend:firmware_list")
+                try:
+                    start_firmware_update(
+                        update_form.cleaned_data["endpoint"],
+                        update_form.cleaned_data["firmware"],
+                    )
+                    return redirect("frontend:firmware_list")
+                except DjangoValidationError as exc:
+                    update_form.add_error(None, exc)
+        elif "cancel_update" in request.POST:
+            if not can_perform_operations:
+                return HttpResponseForbidden("You don't have permission to perform operations.")
+            update_id = request.POST.get("update_id")
+            if update_id:
+                site_endpoints = get_site_filtered_endpoints(request, "can_perform_operations")
+                fw_update = FirmwareUpdate.objects.filter(
+                    pk=update_id, endpoint__in=site_endpoints
+                ).first()
+                if fw_update is not None:
+                    cancel_firmware_update(
+                        fw_update, reason=f"Cancelled by {request.user.username}"
+                    )
+            return redirect("frontend:firmware_list")
         elif "delete_fw" in request.POST:
             if not can_manage_firmware:
                 return HttpResponseForbidden("You don't have permission to manage firmware.")
@@ -385,9 +406,13 @@ def firmware_list(request):
             if firmware_id:
                 try:
                     firmware = Firmware.objects.get(pk=firmware_id)
-                    # Soft delete: just mark as deleted
-                    firmware.is_deleted = True
-                    firmware.save()
+                    has_active = FirmwareUpdate.objects.filter(
+                        firmware=firmware, status__in=FirmwareUpdate.ACTIVE_STATUSES
+                    ).exists()
+                    if not has_active:
+                        # Soft delete: just mark as deleted
+                        firmware.is_deleted = True
+                        firmware.save()
                 except Firmware.DoesNotExist:
                     pass
             return redirect("frontend:firmware_list")
@@ -410,9 +435,14 @@ def firmware_list(request):
                 update_form.fields["endpoint"].queryset = site_endpoints
 
                 if update_form.is_valid():
-                    fw_update = update_form.save()
-                    process_pending_operations.delay(fw_update.endpoint.endpoint)
-                    return redirect("frontend:firmware_list")
+                    try:
+                        start_firmware_update(
+                            update_form.cleaned_data["endpoint"],
+                            update_form.cleaned_data["firmware"],
+                        )
+                        return redirect("frontend:firmware_list")
+                    except DjangoValidationError as exc:
+                        update_form.add_error(None, exc)
 
     # Filter out soft-deleted firmwares for the frontend list
     firmwares = Firmware.objects.filter(is_deleted=False).order_by("-created_at")
@@ -446,6 +476,7 @@ def firmware_list(request):
             "firmwares": firmwares,
             "updates": updates,
             "can_manage_firmware": can_manage_firmware,
+            "can_perform_operations": can_perform_operations,
         },
     )
 

@@ -9,7 +9,7 @@ from typing import Any
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import models
 from django.utils import timezone
 
 
@@ -231,6 +231,8 @@ class EndpointOperation(models.Model):
         QUEUED = "QUEUED"
         CONFIRMED = "CONFIRMED"
         FAILED = "FAILED"
+        AMBIGUOUS = "AMBIGUOUS"
+        CANCELLED = "CANCELLED"
 
     resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
     operation_type = models.CharField(max_length=100)  # e.g., 'send', 'update'
@@ -267,12 +269,45 @@ class Firmware(models.Model):
         if self.binary and self.binary.size > max_size:
             raise ValidationError("The file size must be under 1 MB.")
 
+    def get_package_uri(self) -> str:
+        """Build the LwM2M 5/0/1 Package URI using FIRMWARE_BASE_URL if set."""
+        rel_url = self.binary.url
+        base = getattr(settings, "FIRMWARE_BASE_URL", "").rstrip("/")
+        if not base:
+            return rel_url
+        if not rel_url.startswith("/"):
+            rel_url = f"/{rel_url}"
+        return f"{base}{rel_url}"
+
     def __str__(self):
         return Path(self.version).name
 
 
 class FirmwareUpdate(models.Model):
     """Represents a firmware update operation for an endpoint."""
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        URI_SENT = "URI_SENT", "URI Sent"
+        DOWNLOADING = "DOWNLOADING", "Downloading"
+        DOWNLOADED = "DOWNLOADED", "Downloaded"
+        UPDATING = "UPDATING", "Updating"
+        SUCCEEDED = "SUCCEEDED", "Succeeded"
+        FAILED = "FAILED", "Failed"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    ACTIVE_STATUSES = (
+        Status.PENDING,
+        Status.URI_SENT,
+        Status.DOWNLOADING,
+        Status.DOWNLOADED,
+        Status.UPDATING,
+    )
+    TERMINAL_STATUSES = (
+        Status.SUCCEEDED,
+        Status.FAILED,
+        Status.CANCELLED,
+    )
 
     class State(models.IntegerChoices):
         STATE_IDLE = 0, "IDLE"
@@ -294,53 +329,72 @@ class FirmwareUpdate(models.Model):
 
     endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT)
     firmware = models.ForeignKey(Firmware, on_delete=models.PROTECT)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
     state = models.IntegerField(choices=State.choices, default=State.STATE_IDLE)
     result = models.IntegerField(choices=Result.choices, default=Result.RESULT_DEFAULT)
+    failure_reason = models.TextField(blank=True, default="")
+    completed_at = models.DateTimeField(null=True, blank=True)
     timestamp_created = models.DateTimeField(auto_now_add=True, blank=True)
     timestamp_updated = models.DateTimeField(auto_now=True, blank=True)
     # The update is initiated with this resource (send URI)
     send_uri_operation = models.ForeignKey(
-        EndpointOperation, null=True, on_delete=models.PROTECT, related_name="send_uri_operation"
+        EndpointOperation,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="send_uri_operation",
     )
     # Once the firmware is downloaded, the update is initiated with this resource
     execute_operation = models.ForeignKey(
-        EndpointOperation, null=True, on_delete=models.PROTECT, related_name="execute_operation"
+        EndpointOperation,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="execute_operation",
     )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["endpoint"],
+                condition=models.Q(
+                    status__in=[
+                        "PENDING",
+                        "URI_SENT",
+                        "DOWNLOADING",
+                        "DOWNLOADED",
+                        "UPDATING",
+                    ]
+                ),
+                name="unique_active_firmware_update_per_endpoint",
+            )
+        ]
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in self.ACTIVE_STATUSES
 
     def clean(self):
         super().clean()
-        try:
-            if self.endpoint:
-                existing_nodes = FirmwareUpdate.objects.filter(
-                    endpoint=self.endpoint, result=self.Result.RESULT_DEFAULT
+        if self.firmware_id:
+            if self.firmware.is_deleted:
+                raise ValidationError("Cannot start an update with a deleted firmware.")
+            if self.firmware.binary and len(self.firmware.get_package_uri()) > 255:
+                raise ValidationError(
+                    "Package URI length exceeds LwM2M 5/0/1 limit of 255 characters."
                 )
-                # If we are editing an existing instance, exclude it
-                if self.pk:
-                    existing_nodes = existing_nodes.exclude(pk=self.pk)
-
-                if existing_nodes.exists():
-                    raise ValidationError("An active update with this endpoint already exists.")
-        except Endpoint.DoesNotExist:
-            pass
-        except Exception:
-            # Handle cases where endpoint might not be set yet during form validation
-            pass
-
-    # Avoid having multiple ongoing updates for the same endpoint
-    def save(self, *args, **kwargs):
-        # Check if the instance is being created for the first time
-        is_new = self.pk is None
-        with transaction.atomic():
-            if is_new:
-                # Create the send Resource instance if send_uri is provided
-                send_resource = Resource(
-                    endpoint=self.endpoint,
-                    # Assign "Package URI" resource type
-                    resource_type=ResourceType.objects.get(object_id=5, resource_id=1),
-                    str_value=self.firmware.binary.url,
-                )
-                send_resource.save()
-
-                self.send_uri_operation = EndpointOperation(resource=send_resource)
-                self.send_uri_operation.save()
-            super().save(*args, **kwargs)
+        if not self.endpoint_id:
+            return
+        if self.status in self.ACTIVE_STATUSES:
+            existing = FirmwareUpdate.objects.filter(
+                endpoint_id=self.endpoint_id,
+                status__in=self.ACTIVE_STATUSES,
+            )
+            if self.pk:
+                existing = existing.exclude(pk=self.pk)
+            if existing.exists():
+                raise ValidationError("An active update with this endpoint already exists.")

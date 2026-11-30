@@ -44,6 +44,7 @@ services:
       - DJANGO_SETTINGS_MODULE=core.settings
       - DJANGO_DB_PATH=/data/db.sqlite3
       - MEDIA_ROOT=/var/www/flownexus/binaries
+      - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/admin/login/')"]
       interval: 30s
@@ -73,6 +74,7 @@ services:
       - DJANGO_SETTINGS_MODULE=core.settings
       - DJANGO_DB_PATH=/data/db.sqlite3
       - MEDIA_ROOT=/var/www/flownexus/binaries
+      - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
     restart: unless-stopped
     depends_on:
       - django
