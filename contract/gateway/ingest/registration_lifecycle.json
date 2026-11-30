@@ -46,7 +46,8 @@
           "body": {
             "ep": "<endpoint>",
             "event": "unregistered",
-            "time": "<timestamp>"
+            "time": "<timestamp>",
+            "expired": false
           }
         }
       ]
