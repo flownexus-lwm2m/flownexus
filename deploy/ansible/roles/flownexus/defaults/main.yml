@@ -50,6 +50,8 @@ flownexus_manage_firewall: true
 # Empty: generate a key on the server once and keep it
 flownexus_django_secret_key: ""
 flownexus_django_workers: 2
+# True: send relative /binaries/... 5/0/1 Package URIs for legacy firmware
+flownexus_firmware_relative_uri: false
 
 # Registry login for private images; empty for public images
 flownexus_registry_username: ""

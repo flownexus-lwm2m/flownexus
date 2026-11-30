@@ -119,6 +119,7 @@ jobs:
           REVISION: ${{ steps.image.outputs.sha }}
           TLS_CERT_NAME: ${{ vars.FLOWNEXUS_TLS_CERT_NAME }}
           LETSENCRYPT_EMAIL: ${{ vars.LETSENCRYPT_EMAIL }}
+          FW_RELATIVE_URI: ${{ vars.FLOWNEXUS_FIRMWARE_RELATIVE_URI == 'true' }}
           DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
@@ -142,9 +143,11 @@ jobs:
             --arg registry_password "$REGISTRY_PASSWORD" \
             --arg landing "${GITHUB_WORKSPACE}/utils/landing_page" \
             --arg docs "${GITHUB_WORKSPACE}/doc/build/html" \
+            --argjson fw_relative_uri "$FW_RELATIVE_URI" \
             '{
               flownexus_dashboard_host: $dashboard,
               flownexus_fw_host: $fw,
+              flownexus_firmware_relative_uri: $fw_relative_uri,
               flownexus_landing_host: $landing_host,
               flownexus_docs_host: $docs_host,
               flownexus_tls_cert_name: $cert_name,
