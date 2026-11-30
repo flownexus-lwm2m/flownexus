@@ -20,6 +20,15 @@
 
 {% block content %}
 
+{% if messages %}
+  {% for message in messages %}
+    <div class="alert alert-warning alert-dismissible" role="alert">
+      {{ message }}
+      <a class="btn-close" data-bs-dismiss="alert" aria-label="close"></a>
+    </div>
+  {% endfor %}
+{% endif %}
+
 <div class="row row-cards mb-4">
   {% if can_manage_firmware %}
   <div class="col-md-4">

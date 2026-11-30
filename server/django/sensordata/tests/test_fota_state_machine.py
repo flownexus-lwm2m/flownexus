@@ -20,6 +20,42 @@ from sensordata.fota import (
 from sensordata.models import EndpointOperation, FirmwareUpdate, Resource
 
 
+def _obj5_node(res_id: int, value: str, data_type: str = "INTEGER") -> dict:
+    return {"kind": "singleResource", "id": res_id, "type": data_type, "value": value}
+
+
+def _advance_update(
+    ep,
+    fw,
+    to_status: FirmwareUpdate.Status = FirmwareUpdate.Status.PENDING,
+) -> FirmwareUpdate:
+    fw_update = start_firmware_update(ep, fw)
+    if to_status == FirmwareUpdate.Status.PENDING:
+        return fw_update
+
+    on_operation_confirmed(fw_update.send_uri_operation)
+    if to_status == FirmwareUpdate.Status.URI_SENT:
+        fw_update.refresh_from_db()
+        return fw_update
+
+    if to_status == FirmwareUpdate.Status.DOWNLOADING:
+        on_object5_report(ep, {3: "1", 5: "0"})
+        fw_update.refresh_from_db()
+        return fw_update
+
+    on_object5_report(ep, {3: "2", 5: "0"})
+    fw_update.refresh_from_db()
+    if to_status == FirmwareUpdate.Status.DOWNLOADED:
+        return fw_update
+
+    if to_status == FirmwareUpdate.Status.UPDATING:
+        on_operation_confirmed(fw_update.execute_operation)
+        fw_update.refresh_from_db()
+        return fw_update
+
+    raise ValueError(f"Unsupported target status: {to_status}")
+
+
 @pytest.mark.django_db
 class TestFotaStateMachine:
     @pytest.fixture(autouse=True)
@@ -27,20 +63,15 @@ class TestFotaStateMachine:
         call_command("load_initial_resource_types")
 
     def _post_timestamped(self, client, ep: str, nodes: dict):
-        payload = {
-            "ep": ep,
-            "val": [{"null": {"nodes": nodes}}],
-        }
         return client.post(
             reverse("post-timestamped-resource"),
-            payload,
+            {"ep": ep, "val": [{"null": {"nodes": nodes}}]},
             content_type="application/json",
         )
 
     def test_happy_path_via_5_0_5_success(self, client):
         ep = EndpointFactory(endpoint="urn:fota:happy505")
-        fw = FirmwareFactory(version="v2.0.0")
-        fw_update = start_firmware_update(ep, fw)
+        fw_update = _advance_update(ep, FirmwareFactory(version="v2.0.0"))
         assert fw_update.status == FirmwareUpdate.Status.PENDING
 
         on_operation_confirmed(fw_update.send_uri_operation)
@@ -51,10 +82,7 @@ class TestFotaStateMachine:
         resp = self._post_timestamped(
             client,
             ep.endpoint,
-            {
-                "/5/0/3": {"kind": "singleResource", "id": 3, "type": "INTEGER", "value": "1"},
-                "/5/0/5": {"kind": "singleResource", "id": 5, "type": "INTEGER", "value": "0"},
-            },
+            {"/5/0/3": _obj5_node(3, "1"), "/5/0/5": _obj5_node(5, "0")},
         )
         assert resp.status_code == 201
         fw_update.refresh_from_db()
@@ -63,11 +91,7 @@ class TestFotaStateMachine:
         assert fw_update.result == FirmwareUpdate.Result.RESULT_DEFAULT
 
         # 5/0/3=2 (DOWNLOADED) creates exactly one execute op
-        resp = self._post_timestamped(
-            client,
-            ep.endpoint,
-            {"/5/0/3": {"kind": "singleResource", "id": 3, "type": "INTEGER", "value": "2"}},
-        )
+        resp = self._post_timestamped(client, ep.endpoint, {"/5/0/3": _obj5_node(3, "2")})
         assert resp.status_code == 201
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADED
@@ -75,11 +99,7 @@ class TestFotaStateMachine:
         first_exec_id = fw_update.execute_operation_id
 
         # Repeated 5/0/3=2 does NOT create a second execute op
-        resp = self._post_timestamped(
-            client,
-            ep.endpoint,
-            {"/5/0/3": {"kind": "singleResource", "id": 3, "type": "INTEGER", "value": "2"}},
-        )
+        resp = self._post_timestamped(client, ep.endpoint, {"/5/0/3": _obj5_node(3, "2")})
         assert resp.status_code == 201
         fw_update.refresh_from_db()
         assert fw_update.execute_operation_id == first_exec_id
@@ -97,14 +117,11 @@ class TestFotaStateMachine:
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.UPDATING
 
-        # Co-reported 5/0/5=1 + 5/0/3=0 in either order returns 201 and SUCCEEDS
+        # Co-reported 5/0/5=1 + 5/0/3=0 returns 201 and SUCCEEDS
         resp = self._post_timestamped(
             client,
             ep.endpoint,
-            {
-                "/5/0/5": {"kind": "singleResource", "id": 5, "type": "INTEGER", "value": "1"},
-                "/5/0/3": {"kind": "singleResource", "id": 3, "type": "INTEGER", "value": "0"},
-            },
+            {"/5/0/5": _obj5_node(5, "1"), "/5/0/3": _obj5_node(3, "0")},
         )
         assert resp.status_code == 201
         fw_update.refresh_from_db()
@@ -113,25 +130,15 @@ class TestFotaStateMachine:
         assert fw_update.result == FirmwareUpdate.Result.RESULT_SUCCESS
         assert fw_update.completed_at is not None
 
-    @pytest.mark.parametrize(
-        "order",
-        [
-            ("/5/0/3", "/5/0/5"),
-            ("/5/0/5", "/5/0/3"),
-        ],
-    )
+    @pytest.mark.parametrize("order", [("/5/0/3", "/5/0/5"), ("/5/0/5", "/5/0/3")])
     def test_co_reported_downloading_and_default_result_order_independent(self, client, order):
         ep = EndpointFactory(endpoint=f"urn:fota:order-{order[0][-1]}")
-        fw = FirmwareFactory(version=f"v2.1.{order[0][-1]}")
-        fw_update = start_firmware_update(ep, fw)
-        on_operation_confirmed(fw_update.send_uri_operation)
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version=f"v2.1.{order[0][-1]}"), FirmwareUpdate.Status.URI_SENT
+        )
 
-        raw = {
-            "/5/0/3": {"kind": "singleResource", "id": 3, "type": "INTEGER", "value": "1"},
-            "/5/0/5": {"kind": "singleResource", "id": 5, "type": "INTEGER", "value": "0"},
-        }
-        nodes = {k: raw[k] for k in order}
-        resp = self._post_timestamped(client, ep.endpoint, nodes)
+        raw = {"/5/0/3": _obj5_node(3, "1"), "/5/0/5": _obj5_node(5, "0")}
+        resp = self._post_timestamped(client, ep.endpoint, {k: raw[k] for k in order})
         assert resp.status_code == 201
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
@@ -140,9 +147,9 @@ class TestFotaStateMachine:
     @pytest.mark.parametrize("result_code", list(range(2, 10)))
     def test_all_device_failure_result_codes_fail_update(self, result_code):
         ep = EndpointFactory(endpoint=f"urn:fota:err-{result_code}")
-        fw = FirmwareFactory(version=f"v3.0.{result_code}")
-        fw_update = start_firmware_update(ep, fw)
-        on_operation_confirmed(fw_update.send_uri_operation)
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version=f"v3.0.{result_code}"), FirmwareUpdate.Status.URI_SENT
+        )
 
         on_object5_report(ep, {3: "0", 5: str(result_code)})
         fw_update.refresh_from_db()
@@ -150,6 +157,18 @@ class TestFotaStateMachine:
         assert fw_update.result == result_code
         assert fw_update.completed_at is not None
         assert str(result_code) in fw_update.failure_reason
+
+    def test_fast_device_failure_while_uri_in_flight_fails_pending_update(self):
+        ep = EndpointFactory(endpoint="urn:fota:fast-fail")
+        fw_update = _advance_update(ep, FirmwareFactory(version="v3.1.0"))
+        op = fw_update.send_uri_operation
+        op.status = EndpointOperation.Status.SENDING
+        op.save(update_fields=["status"])
+
+        on_object5_report(ep, {3: "0", 5: "7"})
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.FAILED
+        assert fw_update.result == FirmwareUpdate.Result.RESULT_INVALID_URI
 
     def test_out_of_band_object5_report_without_active_update_is_stored_and_returns_201(
         self, client
@@ -159,11 +178,11 @@ class TestFotaStateMachine:
             client,
             ep.endpoint,
             {
-                "/5/0/3": {"kind": "singleResource", "id": 3, "type": "INTEGER", "value": "0"},
-                "/5/0/5": {"kind": "singleResource", "id": 5, "type": "INTEGER", "value": "0"},
-                "/5/0/6": {"kind": "singleResource", "id": 6, "type": "STRING", "value": "app"},
-                "/5/0/7": {"kind": "singleResource", "id": 7, "type": "STRING", "value": "1.0.0"},
-                "/5/0/9": {"kind": "singleResource", "id": 9, "type": "INTEGER", "value": "0"},
+                "/5/0/3": _obj5_node(3, "0"),
+                "/5/0/5": _obj5_node(5, "0"),
+                "/5/0/6": _obj5_node(6, "app", "STRING"),
+                "/5/0/7": _obj5_node(7, "1.0.0", "STRING"),
+                "/5/0/9": _obj5_node(9, "0"),
             },
         )
         assert resp.status_code == 201
@@ -171,8 +190,7 @@ class TestFotaStateMachine:
 
     def test_invalid_non_integer_object5_value_does_not_crash(self):
         ep = EndpointFactory(endpoint="urn:fota:badint")
-        fw = FirmwareFactory(version="v2.2.0")
-        fw_update = start_firmware_update(ep, fw)
+        fw_update = _advance_update(ep, FirmwareFactory(version="v2.2.0"))
 
         on_object5_report(ep, {3: "not-an-int", 5: "99"})
         fw_update.refresh_from_db()
@@ -181,21 +199,25 @@ class TestFotaStateMachine:
 
     def test_stale_5_0_5_in_pending_is_ignored(self):
         ep = EndpointFactory(endpoint="urn:fota:stale")
-        fw = FirmwareFactory(version="v2.3.0")
-        fw_update = start_firmware_update(ep, fw)
+        fw_update = _advance_update(ep, FirmwareFactory(version="v2.3.0"))
 
-        for stale_code in ("1", "8"):
-            on_object5_report(ep, {5: stale_code})
-            fw_update.refresh_from_db()
-            assert fw_update.status == FirmwareUpdate.Status.PENDING
-            assert fw_update.is_active is True
+        for op_status in (
+            EndpointOperation.Status.QUEUED,
+            EndpointOperation.Status.AMBIGUOUS,
+        ):
+            fw_update.send_uri_operation.status = op_status
+            fw_update.send_uri_operation.save(update_fields=["status"])
+            for stale_code in ("1", "4", "8"):
+                on_object5_report(ep, {3: "0", 5: stale_code})
+                fw_update.refresh_from_db()
+                assert fw_update.status == FirmwareUpdate.Status.PENDING
+                assert fw_update.is_active is True
 
     def test_3_0_3_ignored_mid_download_even_for_same_version_reflash(self):
         ep = EndpointFactory(endpoint="urn:fota:reflash")
-        fw = FirmwareFactory(version="v1.0.0")
-        fw_update = start_firmware_update(ep, fw)
-        on_operation_confirmed(fw_update.send_uri_operation)
-        on_object5_report(ep, {3: "1"})
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version="v1.0.0"), FirmwareUpdate.Status.DOWNLOADING
+        )
 
         # Non-registration and registration 3/0/3 reads mid-download both ignored
         on_device_firmware_version(ep, "v1.0.0", from_registration_read=False)
@@ -203,31 +225,38 @@ class TestFotaStateMachine:
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
 
-    def test_3_0_3_mismatch_after_updating_fails_update(self):
-        ep = EndpointFactory(endpoint="urn:fota:rollback")
-        fw = FirmwareFactory(version="v2.0.0")
-        fw_update = start_firmware_update(ep, fw)
-        on_operation_confirmed(fw_update.send_uri_operation)
-        on_object5_report(ep, {3: "2"})
-        fw_update.refresh_from_db()
-        on_operation_confirmed(fw_update.execute_operation)
-        assert FirmwareUpdate.objects.get(pk=fw_update.pk).status == FirmwareUpdate.Status.UPDATING
+    @pytest.mark.parametrize(
+        ("reported_version", "expected_status", "expect_mismatch_reason"),
+        [
+            ("v2.0.0", FirmwareUpdate.Status.SUCCEEDED, False),
+            ("v1.0.0", FirmwareUpdate.Status.FAILED, True),
+        ],
+    )
+    def test_3_0_3_after_updating_resolves_update(
+        self, reported_version, expected_status, expect_mismatch_reason
+    ):
+        ep = EndpointFactory(endpoint=f"urn:fota:ver-{reported_version}")
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version="v2.0.0"), FirmwareUpdate.Status.UPDATING
+        )
 
-        # Non-registration read ignored
-        on_device_firmware_version(ep, "v1.0.0", from_registration_read=False)
+        # Non-registration 3/0/3 read ignored
+        on_device_firmware_version(ep, reported_version, from_registration_read=False)
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.UPDATING
 
-        # Post-reboot registration read mismatch fails update
-        on_device_firmware_version(ep, "v1.0.0", from_registration_read=True)
+        # Post-reboot registration 3/0/3 read resolves update
+        on_device_firmware_version(ep, reported_version, from_registration_read=True)
         fw_update.refresh_from_db()
-        assert fw_update.status == FirmwareUpdate.Status.FAILED
-        assert "mismatch" in fw_update.failure_reason.lower()
+        assert fw_update.status == expected_status
+        assert fw_update.completed_at is not None
+        if expect_mismatch_reason:
+            assert "mismatch" in fw_update.failure_reason.lower()
 
     def test_cancel_firmware_update_aborts_pending_ops_and_allows_retry(self):
         ep = EndpointFactory(endpoint="urn:fota:cancel")
         fw = FirmwareFactory(version="v2.4.0")
-        fw_update = start_firmware_update(ep, fw)
+        fw_update = _advance_update(ep, fw)
 
         # Second active update rejected
         with pytest.raises(ValidationError):
@@ -260,3 +289,84 @@ class TestFotaStateMachine:
         settings.FIRMWARE_BASE_URL = "https://" + "a" * 250 + ".example.com"
         with pytest.raises(ValidationError, match="255"):
             start_firmware_update(ep, fw)
+
+    @pytest.mark.parametrize(
+        "target_status",
+        [FirmwareUpdate.Status.DOWNLOADING, FirmwareUpdate.Status.DOWNLOADED],
+    )
+    def test_idle_with_default_result_during_download_fails_update(self, target_status):
+        ep = EndpointFactory(endpoint=f"urn:fota:idle-{target_status}")
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version=f"v2.6.{target_status}"), target_status
+        )
+        assert fw_update.status == target_status
+
+        on_object5_report(ep, {3: "0", 5: "0"})
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.FAILED
+        assert fw_update.completed_at is not None
+        assert "idle" in fw_update.failure_reason.lower()
+        if fw_update.execute_operation is not None:
+            fw_update.execute_operation.refresh_from_db()
+            assert fw_update.execute_operation.status == EndpointOperation.Status.CANCELLED
+
+    def test_downloaded_ambiguous_execute_idle_then_3_0_3_match_succeeds(self):
+        ep = EndpointFactory(endpoint="urn:fota:ambiguous-exec-idle")
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version="v2.6.9"), FirmwareUpdate.Status.DOWNLOADED
+        )
+
+        exec_op = fw_update.execute_operation
+        exec_op.status = EndpointOperation.Status.AMBIGUOUS
+        exec_op.save(update_fields=["status"])
+
+        # After an MCUboot swap reboot, Object 5 resets to {3: 0, 5: 0} before /3 is read.
+        on_object5_report(ep, {3: "0", 5: "0"})
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.DOWNLOADED
+        assert fw_update.completed_at is None
+
+        # The subsequent post-reboot /3 read resolves the update to SUCCEEDED.
+        on_device_firmware_version(ep, "v2.6.9", from_registration_read=True)
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.SUCCEEDED
+        assert fw_update.completed_at is not None
+        exec_op.refresh_from_db()
+        assert exec_op.status == EndpointOperation.Status.CONFIRMED
+
+    def test_5_0_5_success_ignored_during_downloading(self):
+        ep = EndpointFactory(endpoint="urn:fota:stale-success-dl")
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version="v2.7.0"), FirmwareUpdate.Status.URI_SENT
+        )
+
+        # Co-reported 5/0/3=1 + stale 5/0/5=1 while URI_SENT must move to DOWNLOADING, not SUCCEEDED
+        on_object5_report(ep, {3: "1", 5: "1"})
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
+        assert fw_update.completed_at is None
+
+        # Standalone 5/0/5=1 while DOWNLOADING must also be ignored
+        on_object5_report(ep, {5: "1"})
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
+        assert fw_update.completed_at is None
+
+    def test_co_reported_success_and_idle_in_reverse_key_order(self, client):
+        ep = EndpointFactory(endpoint="urn:fota:rev-order")
+        fw_update = _advance_update(
+            ep, FirmwareFactory(version="v2.9.0"), FirmwareUpdate.Status.UPDATING
+        )
+
+        # Key 3 (IDLE) appears before key 5 (SUCCESS)
+        resp = self._post_timestamped(
+            client,
+            ep.endpoint,
+            {"/5/0/3": _obj5_node(3, "0"), "/5/0/5": _obj5_node(5, "1")},
+        )
+        assert resp.status_code == 201
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.SUCCEEDED
+        assert fw_update.state == FirmwareUpdate.State.STATE_IDLE
+        assert fw_update.result == FirmwareUpdate.Result.RESULT_SUCCESS
+        assert fw_update.completed_at is not None

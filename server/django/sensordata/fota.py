@@ -9,6 +9,7 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, Resource, ResourceType
@@ -17,6 +18,36 @@ logger = logging.getLogger(__name__)
 
 MAX_PACKAGE_URI_LENGTH = 255
 MAX_WRITE_RETRIES = 3
+
+_VALID_STATES = {choice.value for choice in FirmwareUpdate.State}
+_VALID_RESULTS = {choice.value for choice in FirmwareUpdate.Result}
+_CANCELLABLE_OP_STATUSES = (
+    EndpointOperation.Status.QUEUED,
+    EndpointOperation.Status.SENDING,
+    EndpointOperation.Status.AMBIGUOUS,
+)
+_TERMINAL_UPDATE_FIELDS = ["status", "failure_reason", "completed_at", "timestamp_updated"]
+
+
+def _schedule_dispatch(endpoint_id: str) -> None:
+    from .tasks import process_pending_operations
+
+    transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
+
+
+def _mark_succeeded(fw_update: FirmwareUpdate) -> None:
+    fw_update.status = FirmwareUpdate.Status.SUCCEEDED
+    fw_update.completed_at = timezone.now()
+    abort_pending_operations(fw_update)
+
+
+def _mark_failed(fw_update: FirmwareUpdate, reason: str, *, save: bool = False) -> None:
+    fw_update.status = FirmwareUpdate.Status.FAILED
+    fw_update.failure_reason = reason
+    fw_update.completed_at = timezone.now()
+    if save:
+        fw_update.save(update_fields=_TERMINAL_UPDATE_FIELDS)
+    abort_pending_operations(fw_update)
 
 
 def normalize_version(version: str) -> str:
@@ -34,27 +65,23 @@ def get_active_update(endpoint: Endpoint) -> FirmwareUpdate | None:
         "firmware", "send_uri_operation", "execute_operation"
     ).filter(endpoint=endpoint, status__in=FirmwareUpdate.ACTIVE_STATUSES)
     if transaction.get_connection().in_atomic_block:
-        qs = qs.select_for_update()
+        qs = qs.select_for_update(of=("self",))
     return qs.first()
 
 
 def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
     """Cancel any non-terminal operations owned by a FirmwareUpdate."""
-    cancellable = (
-        EndpointOperation.Status.QUEUED,
-        EndpointOperation.Status.SENDING,
-        EndpointOperation.Status.AMBIGUOUS,
-    )
     for op in (fw_update.send_uri_operation, fw_update.execute_operation):
-        if op is not None and op.status in cancellable:
-            op.status = EndpointOperation.Status.CANCELLED
-            op.save(update_fields=["status"])
+        if op is not None:
+            updated = EndpointOperation.objects.filter(
+                id=op.id, status__in=_CANCELLABLE_OP_STATUSES
+            ).update(status=EndpointOperation.Status.CANCELLED)
+            if updated:
+                op.status = EndpointOperation.Status.CANCELLED
 
 
 def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpdate:
     """Atomically create an active FirmwareUpdate and schedule Package URI dispatch."""
-    from .tasks import process_pending_operations
-
     if firmware.is_deleted:
         raise ValidationError("Cannot start an update with a deleted firmware.")
 
@@ -88,8 +115,7 @@ def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpd
                 status=FirmwareUpdate.Status.PENDING,
                 send_uri_operation=send_op,
             )
-            endpoint_id = endpoint.endpoint
-            transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
+            _schedule_dispatch(endpoint.endpoint)
     except IntegrityError as exc:
         raise ValidationError("An active update with this endpoint already exists.") from exc
 
@@ -110,9 +136,7 @@ def cancel_firmware_update(
         fw_update.status = FirmwareUpdate.Status.CANCELLED
         fw_update.failure_reason = reason
         fw_update.completed_at = timezone.now()
-        fw_update.save(
-            update_fields=["status", "failure_reason", "completed_at", "timestamp_updated"]
-        )
+        fw_update.save(update_fields=_TERMINAL_UPDATE_FIELDS)
         abort_pending_operations(fw_update)
 
     return fw_update
@@ -122,11 +146,7 @@ def _find_active_update_for_operation(op: EndpointOperation) -> FirmwareUpdate |
     return (
         FirmwareUpdate.objects.select_related("send_uri_operation", "execute_operation")
         .filter(status__in=FirmwareUpdate.ACTIVE_STATUSES)
-        .filter(send_uri_operation=op)
-        .first()
-        or FirmwareUpdate.objects.select_related("send_uri_operation", "execute_operation")
-        .filter(status__in=FirmwareUpdate.ACTIVE_STATUSES)
-        .filter(execute_operation=op)
+        .filter(Q(send_uri_operation=op) | Q(execute_operation=op))
         .first()
     )
 
@@ -160,11 +180,7 @@ def on_operation_failed(op: EndpointOperation, reason: str = "") -> None:
     logger.warning(
         "Operation %s failed -- marking FirmwareUpdate %s as FAILED.", op.id, fw_update.id
     )
-    fw_update.status = FirmwareUpdate.Status.FAILED
-    fw_update.failure_reason = reason or f"Operation {op.id} failed"
-    fw_update.completed_at = timezone.now()
-    fw_update.save(update_fields=["status", "failure_reason", "completed_at", "timestamp_updated"])
-    abort_pending_operations(fw_update)
+    _mark_failed(fw_update, reason or f"Operation {op.id} failed", save=True)
 
 
 def _parse_int(value: Any, valid_values: set[int], label: str, endpoint: Endpoint) -> int | None:
@@ -189,17 +205,12 @@ def _confirm_if_ambiguous(op: EndpointOperation | None) -> None:
 
 def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> FirmwareUpdate | None:
     """Process all Object 5 resources from a single ingest message as one batch."""
-    from .tasks import process_pending_operations
-
     fw_update = get_active_update(endpoint)
     if fw_update is None:
         return None
 
-    valid_states = {choice.value for choice in FirmwareUpdate.State}
-    valid_results = {choice.value for choice in FirmwareUpdate.Result}
-
-    state_val = _parse_int(resources_by_id.get(3), valid_states, "5/0/3", endpoint)
-    result_val = _parse_int(resources_by_id.get(5), valid_results, "5/0/5", endpoint)
+    state_val = _parse_int(resources_by_id.get(3), _VALID_STATES, "5/0/3", endpoint)
+    result_val = _parse_int(resources_by_id.get(5), _VALID_RESULTS, "5/0/5", endpoint)
 
     if state_val is None and result_val is None:
         return fw_update
@@ -213,7 +224,18 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
 
     # 1. Process Update Result (5/0/5) first so co-reported 5/0/3 + 5/0/5 is order-independent.
     if result_val is not None and result_val != FirmwareUpdate.Result.RESULT_DEFAULT:
-        if fw_update.status == FirmwareUpdate.Status.PENDING:
+        # While PENDING, ignore 5/0/5 if 5/0/1 was never confirmed/sent (QUEUED or
+        # AMBIGUOUS after a 504 timeout), because GET /5 reconciliation can read a
+        # stale result code from a previous update. Fast failures reported while
+        # 5/0/1 is actively SENDING are still accepted.
+        uri_not_delivered = (
+            fw_update.send_uri_operation is None
+            or fw_update.send_uri_operation.status
+            in (EndpointOperation.Status.QUEUED, EndpointOperation.Status.AMBIGUOUS)
+        )
+        if fw_update.status == FirmwareUpdate.Status.PENDING and (
+            result_val == FirmwareUpdate.Result.RESULT_SUCCESS or uri_not_delivered
+        ):
             logger.debug(
                 "Ignoring stale 5/0/5=%s for %s while FirmwareUpdate %s is still PENDING",
                 result_val,
@@ -221,12 +243,26 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
                 fw_update.id,
             )
         elif result_val == FirmwareUpdate.Result.RESULT_SUCCESS:
-            logger.info("FOTA Success (5/0/5=1) for %s (update %s)", endpoint, fw_update.id)
-            _confirm_if_ambiguous(fw_update.send_uri_operation)
-            _confirm_if_ambiguous(fw_update.execute_operation)
-            fw_update.status = FirmwareUpdate.Status.SUCCEEDED
-            fw_update.completed_at = timezone.now()
-            abort_pending_operations(fw_update)
+            if (
+                fw_update.status
+                in (
+                    FirmwareUpdate.Status.URI_SENT,
+                    FirmwareUpdate.Status.DOWNLOADED,
+                    FirmwareUpdate.Status.UPDATING,
+                )
+                and state_val != FirmwareUpdate.State.STATE_DOWNLOADING
+            ):
+                logger.info("FOTA Success (5/0/5=1) for %s (update %s)", endpoint, fw_update.id)
+                _confirm_if_ambiguous(fw_update.send_uri_operation)
+                _confirm_if_ambiguous(fw_update.execute_operation)
+                _mark_succeeded(fw_update)
+            else:
+                logger.debug(
+                    "Ignoring 5/0/5=1 for %s while FirmwareUpdate %s is %s",
+                    endpoint,
+                    fw_update.id,
+                    fw_update.status,
+                )
         else:
             label = FirmwareUpdate.Result(result_val).label
             logger.error(
@@ -236,10 +272,7 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
                 endpoint,
                 fw_update.id,
             )
-            fw_update.status = FirmwareUpdate.Status.FAILED
-            fw_update.failure_reason = f"Device reported update result {result_val} ({label})"
-            fw_update.completed_at = timezone.now()
-            abort_pending_operations(fw_update)
+            _mark_failed(fw_update, f"Device reported update result {result_val} ({label})")
 
     # 2. Process State (5/0/3) if update is still active.
     if fw_update.is_active and state_val is not None:
@@ -273,13 +306,35 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
             fw_update.status = FirmwareUpdate.Status.UPDATING
         elif state_val == FirmwareUpdate.State.STATE_IDLE:
             # IDLE in PENDING/URI_SENT is normal before download starts.
-            # IDLE in DOWNLOADING/DOWNLOADED/UPDATING without a 5/0/5 code is logged
-            # and left for subsequent 5/0/5 or registration /3 read to resolve.
-            if fw_update.status in (
-                FirmwareUpdate.Status.DOWNLOADING,
+            # IDLE in DOWNLOADING, or in DOWNLOADED before 5/0/2 has ever been
+            # sent (execute_operation is None or QUEUED), without a non-zero
+            # 5/0/5 code indicates an unexpected abort (e.g. mid-download
+            # reboot or power-cut). Once 5/0/2 is SENDING/AMBIGUOUS/CONFIRMED,
+            # IDLE/0 may come from a successful MCUboot reboot before /3 is read.
+            execute_not_sent = (
+                fw_update.execute_operation is None
+                or fw_update.execute_operation.status == EndpointOperation.Status.QUEUED
+            )
+            aborted_before_execute = fw_update.status == FirmwareUpdate.Status.DOWNLOADING or (
+                fw_update.status == FirmwareUpdate.Status.DOWNLOADED and execute_not_sent
+            )
+            if aborted_before_execute and result_val in (
+                None,
+                FirmwareUpdate.Result.RESULT_DEFAULT,
+            ):
+                logger.warning(
+                    "Endpoint %s returned to 5/0/3=IDLE while FirmwareUpdate %s was %s",
+                    endpoint,
+                    fw_update.id,
+                    fw_update.status,
+                )
+                _mark_failed(fw_update, "Device returned to IDLE during download")
+            elif fw_update.status in (
                 FirmwareUpdate.Status.DOWNLOADED,
                 FirmwareUpdate.Status.UPDATING,
             ):
+                # IDLE while execute is in flight/ambiguous or UPDATING is left
+                # for subsequent 5/0/5 or registration /3 read to resolve.
                 logger.info(
                     "Endpoint %s reported 5/0/3=IDLE while FirmwareUpdate %s is %s",
                     endpoint,
@@ -290,8 +345,7 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
     fw_update.save()
 
     if should_dispatch_execute:
-        endpoint_id = endpoint.endpoint
-        transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
+        _schedule_dispatch(endpoint.endpoint)
 
     return fw_update
 
@@ -323,9 +377,7 @@ def on_device_firmware_version(
     if expected == reported:
         logger.info("FOTA Success (3/0/3 version match) for %s: %s", endpoint, version)
         _confirm_if_ambiguous(fw_update.execute_operation)
-        fw_update.status = FirmwareUpdate.Status.SUCCEEDED
-        fw_update.completed_at = timezone.now()
-        abort_pending_operations(fw_update)
+        _mark_succeeded(fw_update)
     else:
         logger.error(
             "FOTA Failed (3/0/3 version mismatch) for %s: expected '%s', reported '%s'",
@@ -333,12 +385,9 @@ def on_device_firmware_version(
             expected,
             reported,
         )
-        fw_update.status = FirmwareUpdate.Status.FAILED
-        fw_update.failure_reason = (
-            f"Version mismatch after reboot: expected '{expected}', got '{reported}'"
+        _mark_failed(
+            fw_update, f"Version mismatch after reboot: expected '{expected}', got '{reported}'"
         )
-        fw_update.completed_at = timezone.now()
-        abort_pending_operations(fw_update)
 
     fw_update.save()
     return fw_update
@@ -351,8 +400,6 @@ def _reconcile_ambiguous_op(
     endpoint_id: str,
     max_retries_reason: str,
 ) -> None:
-    from .tasks import process_pending_operations
-
     if op is None or op.status != EndpointOperation.Status.AMBIGUOUS or not device_unchanged:
         return
     if op.transmit_counter >= MAX_WRITE_RETRIES:
@@ -362,7 +409,7 @@ def _reconcile_ambiguous_op(
     else:
         op.status = EndpointOperation.Status.QUEUED
         op.save(update_fields=["status"])
-        transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
+        _schedule_dispatch(endpoint_id)
 
 
 def reconcile_object5_from_read(
@@ -375,14 +422,18 @@ def reconcile_object5_from_read(
 
     _reconcile_ambiguous_op(
         fw_update.send_uri_operation,
-        device_unchanged=(fw_update.state == FirmwareUpdate.State.STATE_IDLE),
+        device_unchanged=(
+            3 in resources_by_id and fw_update.state == FirmwareUpdate.State.STATE_IDLE
+        ),
         endpoint_id=endpoint.endpoint,
         max_retries_reason="Package URI write timed out and device remained IDLE after max retries",
     )
     _reconcile_ambiguous_op(
         fw_update.execute_operation,
         device_unchanged=(
-            fw_update.state == FirmwareUpdate.State.STATE_DOWNLOADED
+            3 in resources_by_id
+            and 5 in resources_by_id
+            and fw_update.state == FirmwareUpdate.State.STATE_DOWNLOADED
             and fw_update.result == FirmwareUpdate.Result.RESULT_DEFAULT
         ),
         endpoint_id=endpoint.endpoint,
