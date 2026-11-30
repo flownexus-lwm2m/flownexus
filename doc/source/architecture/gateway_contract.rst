@@ -227,22 +227,30 @@ The response body is JSON. If the device answers, the body contains
 Use of the Command API in Django
 ................................
 
-The Celery task ``send_operation`` sends an ``EndpointOperation`` to
-``{object}/{instance_id}/{resource}``. ``instance_id`` defaults to ``0``.
+The Celery task ``send_operation`` atomically claims a ``QUEUED``
+``EndpointOperation`` as ``SENDING`` and sends it to
+``{object}/{instance_id}/{resource}`` (``instance_id`` defaults to ``0``).
 Django sends a resource of data type ``NONE`` as execute without body, and
-each other resource as write with ``format=CBOR``. The task maps the response
-to the operation status:
+each other resource as write with ``format=CBOR``. The task writes the outcome
+only if the operation is still ``SENDING`` (preserving mid-flight
+cancellations) and maps the response as follows:
 
 - ``2xx``: ``CONFIRMED``.
 - ``502`` with ``code``: ``FAILED`` at once, without retry.
 - ``400``: ``FAILED`` at once, without retry. The request is invalid.
-- Each other status or a connection error: ``QUEUED`` for a retry, and
-  ``FAILED`` after 3 attempts. Django sends a queued operation again the next
-  time it processes the pending operations of the endpoint, for example after a
-  registration update.
+- ``404`` or ``503``: ``QUEUED`` without incrementing ``transmit_counter``.
+  The device is unregistered or sleeping; Django dispatches the operation again
+  on the next registration or registration update.
+- ``504`` or a client read timeout on an execute (``NONE``) or FOTA Package URI
+  write (``5/0/1``): ``AMBIGUOUS`` without blind retry. For Object 5
+  operations, Django reads ``GET /api/clients/{ep}/5`` (and retries only if the
+  device state confirms the command was not applied).
+- Each other ``5xx`` or connection error: ``QUEUED`` for a retry, and
+  ``FAILED`` after 3 attempts.
 
-A ``504`` does not prove that the device did not apply the operation, so a
-retry can apply a write or an execute a second time.
+All four ingest endpoints run inside a single database transaction and schedule
+Celery tasks via ``transaction.on_commit``, so a ``500`` rolls back cleanly
+before the gateway retries.
 
 Timeouts
 --------

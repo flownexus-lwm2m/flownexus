@@ -52,6 +52,7 @@ class LocalStack:
                 "DJANGO_SETTINGS_MODULE": "core.settings",
                 "DJANGO_DB_PATH": str(self.db_path),
                 "MEDIA_ROOT": str(self.media_path),
+                "FIRMWARE_BASE_URL": self.django_url,
                 "DJANGO_ALLOWED_HOSTS": (
                     "127.0.0.1,localhost,host.docker.internal,host.containers.internal"
                 ),
