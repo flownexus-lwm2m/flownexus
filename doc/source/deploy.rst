@@ -31,8 +31,8 @@ of the developers uses the following `devcontainer.json` build environment:
 Before you we start with any development here are a few things you should get
 configured:
 
-* Get the Zephyr SDK downloaded and configured in your root directory. You can
-  find the instructions `here
+* Get the Zephyr Software Development Kit (SDK) downloaded and configured in
+  your root directory. You can find the instructions `here
   <https://docs.zephyrproject.org/latest/develop/toolchains/zephyr_sdk.html>`_.
 
 * Setup a virtual environment for the project.
@@ -119,12 +119,19 @@ variable is empty, the playbook does not render their nginx site, and the
 workflow does not build the documentation.
 
 Devices download firmware from ``https://<FLOWNEXUS_FW_HOST>/binaries/...``.
-By default (``FIRMWARE_BASE_URL`` empty), the server sends only the relative
-path ``/binaries/...`` for legacy device firmware that hardcodes the host name.
-Set ``FIRMWARE_BASE_URL=https://<FLOWNEXUS_FW_HOST>`` to send absolute Package
-URIs (``5/0/1``) per the OMA LwM2M specification.
+By default, the Ansible deployment sets
+``FIRMWARE_BASE_URL=https://{{ flownexus_fw_host }}`` in ``django.env``, so
+Django sends absolute Package Uniform Resource Identifiers (URIs) (``5/0/1``)
+per the Open Mobile Alliance (OMA) Lightweight M2M (LwM2M) specification and
+renders working download links on the dashboard. For legacy device firmware
+that hardcodes the host name and expects only a relative ``/binaries/...``
+path, set ``FLOWNEXUS_FIRMWARE_RELATIVE_URI=true`` (which leaves
+``FIRMWARE_BASE_URL`` empty, matching the default in Django and
+``server/compose.yml``). Because ``FIRMWARE_BASE_URL`` is deployment-wide, all
+devices on one server must use the same URI format.
 
-LwM2M CoAP (5683/udp) goes directly to the Leshan container and bypasses nginx.
+LwM2M Constrained Application Protocol (CoAP) (5683/udp) goes directly to the
+Leshan container and bypasses nginx.
 
 .. code-block:: text
 
@@ -163,7 +170,7 @@ Release Flow
 
 #. A push to ``main`` runs "System Tests". It builds the Django, Redis and
    Leshan images, runs the gateway contract check, the image smoke test and
-   the E2E scenarios, and pushes the images as
+   the end-to-end (E2E) scenarios, and pushes the images as
    ``ghcr.io/<owner>/flownexus-<service>:sha-<short sha>``.
 #. When that run succeeds, the "Deploy" workflow starts for the same commit.
    It skips the deployment if ``FLOWNEXUS_DASHBOARD_HOST`` is not set, so forks
@@ -209,7 +216,7 @@ Actions*. The variables must be repository variables, because the workflow
 reads ``FLOWNEXUS_DASHBOARD_HOST`` before it selects the ``production``
 environment. Secrets can be repository or ``production`` environment secrets.
 
-.. list-table::
+.. list-table:: Required settings
    :widths: 30 12 58
    :header-rows: 1
 
@@ -218,37 +225,49 @@ environment. Secrets can be repository or ``production`` environment secrets.
      - Purpose
    * - ``FLOWNEXUS_DASHBOARD_HOST``
      - variable
-     - Required. Enables deployment.
+     - Dashboard host name; enables deployment.
    * - ``FLOWNEXUS_FW_HOST``
      - variable
-     - Required.
+     - Firmware download host name.
+   * - ``SSH_KNOWN_HOSTS``
+     - variable
+     - Host key lines for ``DEPLOY_HOST``.
+   * - ``SSH_PRIVATE_KEY``
+     - secret
+     - Private key of the deploy user.
+
+.. list-table:: Optional settings
+   :widths: 30 12 58
+   :header-rows: 1
+
+   * - Name
+     - Kind
+     - Purpose
+   * - ``FLOWNEXUS_FIRMWARE_RELATIVE_URI``
+     - variable
+     - Set to ``true`` to leave ``FIRMWARE_BASE_URL`` empty and send relative
+       ``/binaries/...`` Package URIs for legacy firmware. Default: ``false``.
    * - ``FLOWNEXUS_LANDING_HOST``
      - variable
-     - Optional site; empty is off.
+     - Landing page host name; empty disables the site.
    * - ``FLOWNEXUS_DOCS_HOST``
      - variable
-     - Optional site; empty is off.
+     - Documentation host name; empty disables the site.
    * - ``DEPLOY_HOST``
      - variable
      - SSH host. Default: ``FLOWNEXUS_DASHBOARD_HOST``.
    * - ``DEPLOY_USER``
      - variable
      - SSH user. Default: ``flownexus``.
-   * - ``SSH_KNOWN_HOSTS``
-     - variable
-     - Required. Host key lines for ``DEPLOY_HOST``.
    * - ``FLOWNEXUS_TLS_CERT_NAME``
      - variable
      - Let's Encrypt lineage name. Default: ``FLOWNEXUS_DASHBOARD_HOST``.
    * - ``LETSENCRYPT_EMAIL``
      - variable
-     - Optional contact for Let's Encrypt.
-   * - ``SSH_PRIVATE_KEY``
-     - secret
-     - Required. Private key of the deploy user.
+     - Contact email for Let's Encrypt.
    * - ``DJANGO_SECRET_KEY``
      - secret
-     - Optional. If not set, the first deployment generates a key on the
+     - Django secret key. If unset, the first deployment generates a key on the
        server and keeps it.
 
 The workflow pulls the images with its own ``GITHUB_TOKEN``, so the GHCR
