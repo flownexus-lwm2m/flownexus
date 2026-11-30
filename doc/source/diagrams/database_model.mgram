@@ -27,6 +27,7 @@ class endpoint col=2 row=2 : Endpoint
   | registered: bool
 
 class fw_update col=2 row=3 : FirmwareUpdate
+  | status: Status
   | state: State
   | result: Result
 

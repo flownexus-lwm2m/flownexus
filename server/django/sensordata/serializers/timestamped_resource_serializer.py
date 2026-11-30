@@ -54,4 +54,5 @@ class TimestampedResourceSerializer(HandleResourceMixin, serializers.Serializer)
                         timestamp = datetime.fromisoformat(ts)
                         self.handle_resource(endpoint, obj_id, resource, timestamp)
 
+        self.flush_fota(endpoint, from_registration_read=False)
         return endpoint

@@ -1,0 +1,356 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+from datetime import timedelta
+from unittest.mock import MagicMock, patch
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.urls import reverse
+from django.utils import timezone
+
+from sensordata.factories import EndpointFactory, FirmwareFactory
+from sensordata.fota import on_object5_report, on_operation_confirmed, start_firmware_update
+from sensordata.models import EndpointOperation, FirmwareUpdate, Resource
+from sensordata.tasks import (
+    STALE_SENDING_SECONDS,
+    process_pending_operations,
+    read_device_object,
+    read_firmware_object,
+    send_operation,
+)
+
+
+def _obj5_read_response(state: int, result: int = 0):
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        "status": "CONTENT",
+        "code": "2.05",
+        "content": {
+            "kind": "obj",
+            "id": 5,
+            "instances": [
+                {
+                    "kind": "instance",
+                    "id": 0,
+                    "resources": [
+                        {
+                            "kind": "singleResource",
+                            "id": 3,
+                            "type": "INTEGER",
+                            "value": str(state),
+                        },
+                        {
+                            "kind": "singleResource",
+                            "id": 5,
+                            "type": "INTEGER",
+                            "value": str(result),
+                        },
+                    ],
+                }
+            ],
+        },
+    }
+    return resp
+
+
+@pytest.mark.django_db
+class TestFotaDispatchAndReliability:
+    @pytest.fixture(autouse=True)
+    def load_resource_types(self):
+        call_command("load_initial_resource_types")
+
+    def test_api_firmware_creation_schedules_process_pending_operations_on_commit(
+        self, client, django_capture_on_commit_callbacks
+    ):
+        ep = EndpointFactory(endpoint="urn:fota:api-dispatch")
+        binary = SimpleUploadedFile("fw.bin", b"\x01\x02\x03\x04")
+
+        with (
+            patch("sensordata.tasks.process_pending_operations.delay") as mock_delay,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            resp = client.post(
+                reverse("endpoint-firmware", kwargs={"endpoint_id": ep.endpoint}),
+                {"version": "v9.0.0", "binary": binary},
+            )
+            assert resp.status_code == 201
+
+        mock_delay.assert_called_once_with(ep.endpoint)
+
+    def test_atomic_claim_prevents_double_send(self):
+        ep = EndpointFactory(endpoint="urn:fota:claim")
+        fw = FirmwareFactory(version="v4.0.0")
+        fw_update = start_firmware_update(ep, fw)
+        op = fw_update.send_uri_operation
+
+        # Simulate another worker already claiming the op
+        op.status = EndpointOperation.Status.SENDING
+        op.save(update_fields=["status"])
+
+        with patch("sensordata.tasks.requests.put") as mock_put:
+            send_operation(op.id)
+            mock_put.assert_not_called()
+
+    def test_404_and_503_keep_queued_without_incrementing_retries(self):
+        ep = EndpointFactory(endpoint="urn:fota:offline")
+        fw = FirmwareFactory(version="v4.1.0")
+        fw_update = start_firmware_update(ep, fw)
+        op = fw_update.send_uri_operation
+
+        for code in (404, 503, 404, 503):
+            with patch("sensordata.tasks.requests.put") as mock_put:
+                mock_put.return_value.status_code = code
+                send_operation(op.id)
+            op.refresh_from_db()
+            assert op.status == EndpointOperation.Status.QUEUED
+            assert op.transmit_counter == 0
+
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.PENDING
+
+    def test_502_device_rejection_fails_immediately_without_fabricating_device_result(self):
+        ep = EndpointFactory(endpoint="urn:fota:502")
+        fw = FirmwareFactory(version="v4.2.0")
+        fw_update = start_firmware_update(ep, fw)
+        op = fw_update.send_uri_operation
+
+        with patch("sensordata.tasks.requests.put") as mock_put:
+            mock_put.return_value.status_code = 502
+            mock_put.return_value.json.return_value = {"code": "4.05"}
+            send_operation(op.id)
+
+        op.refresh_from_db()
+        fw_update.refresh_from_db()
+        assert op.status == EndpointOperation.Status.FAILED
+        assert fw_update.status == FirmwareUpdate.Status.FAILED
+        assert "4.05" in fw_update.failure_reason
+        assert fw_update.result == FirmwareUpdate.Result.RESULT_DEFAULT
+
+    def test_504_on_execute_marks_ambiguous_without_retry_and_reconciles_on_reboot_read(self):
+        ep = EndpointFactory(endpoint="urn:fota:504-exec")
+        fw = FirmwareFactory(version="v4.3.0")
+        fw_update = start_firmware_update(ep, fw)
+        fw_update.send_uri_operation.status = EndpointOperation.Status.CONFIRMED
+        fw_update.send_uri_operation.save(update_fields=["status"])
+        on_operation_confirmed(fw_update.send_uri_operation)
+        on_object5_report(ep, {3: "2"})
+        fw_update.refresh_from_db()
+        exec_op = fw_update.execute_operation
+
+        # 504 on POST /5/0/2 -> AMBIGUOUS, triggers /5 read (which fails while rebooting)
+        with (
+            patch("sensordata.tasks.requests.post") as mock_post,
+            patch("sensordata.tasks.read_firmware_object.delay") as mock_read5,
+        ):
+            mock_post.return_value.status_code = 504
+            send_operation(exec_op.id)
+
+        exec_op.refresh_from_db()
+        fw_update.refresh_from_db()
+        assert exec_op.status == EndpointOperation.Status.AMBIGUOUS
+        assert fw_update.status == FirmwareUpdate.Status.DOWNLOADED
+        mock_read5.assert_called_once_with(ep.endpoint)
+
+        # Calling process_pending_operations must NOT blindly re-send the AMBIGUOUS execute
+        with (
+            patch("sensordata.tasks.send_operation.delay") as mock_send,
+            patch("sensordata.tasks.read_firmware_object.delay") as mock_read5,
+        ):
+            process_pending_operations(ep.endpoint)
+            mock_send.assert_not_called()
+            mock_read5.assert_called_once_with(ep.endpoint)
+
+        # Device finishes rebooting and /3 registration read reports new version -> SUCCEEDED
+        with patch("sensordata.tasks.requests.get") as mock_get:
+            mock_get.return_value.status_code = 200
+            mock_get.return_value.json.return_value = {
+                "status": "CONTENT",
+                "code": "2.05",
+                "content": {
+                    "kind": "obj",
+                    "id": 3,
+                    "instances": [
+                        {
+                            "kind": "instance",
+                            "id": 0,
+                            "resources": [
+                                {
+                                    "kind": "singleResource",
+                                    "id": 3,
+                                    "type": "STRING",
+                                    "value": "v4.3.0",
+                                }
+                            ],
+                        }
+                    ],
+                },
+            }
+            read_device_object(ep.endpoint)
+
+        fw_update.refresh_from_db()
+        exec_op.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.SUCCEEDED
+        assert exec_op.status == EndpointOperation.Status.CONFIRMED
+
+    def test_504_on_package_uri_write_reconciles_via_object5_read(
+        self, django_capture_on_commit_callbacks
+    ):
+        ep = EndpointFactory(endpoint="urn:fota:504-uri")
+        fw = FirmwareFactory(version="v4.4.0")
+        fw_update = start_firmware_update(ep, fw)
+        op = fw_update.send_uri_operation
+
+        # 504 on PUT /5/0/1 -> AMBIGUOUS
+        with (
+            patch("sensordata.tasks.requests.put") as mock_put,
+            patch("sensordata.tasks.read_firmware_object.delay") as mock_read5,
+        ):
+            mock_put.return_value.status_code = 504
+            send_operation(op.id)
+        op.refresh_from_db()
+        assert op.status == EndpointOperation.Status.AMBIGUOUS
+        mock_read5.assert_called_once_with(ep.endpoint)
+
+        # Case A: GET /5 shows 5/0/3=0 (IDLE) -> re-queues 5/0/1 for retry
+        with (
+            patch("sensordata.tasks.requests.get", return_value=_obj5_read_response(state=0)),
+            patch("sensordata.tasks.process_pending_operations.delay") as mock_proc,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            read_firmware_object(ep.endpoint)
+        op.refresh_from_db()
+        assert op.status == EndpointOperation.Status.QUEUED
+        mock_proc.assert_called_once_with(ep.endpoint)
+
+        # Case B: Next 504, but GET /5 shows 5/0/3=1 (DOWNLOADING) -> confirms op without retry
+        op.status = EndpointOperation.Status.AMBIGUOUS
+        op.save(update_fields=["status"])
+        with (
+            patch("sensordata.tasks.requests.get", return_value=_obj5_read_response(state=1)),
+            patch("sensordata.tasks.process_pending_operations.delay") as mock_proc,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            read_firmware_object(ep.endpoint)
+        op.refresh_from_db()
+        fw_update.refresh_from_db()
+        assert op.status == EndpointOperation.Status.CONFIRMED
+        assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
+        mock_proc.assert_not_called()
+
+    def test_stale_sending_recovery_marks_fota_op_ambiguous(self):
+        ep = EndpointFactory(endpoint="urn:fota:stale-sending")
+        fw = FirmwareFactory(version="v4.5.0")
+        fw_update = start_firmware_update(ep, fw)
+        op = fw_update.send_uri_operation
+        op.status = EndpointOperation.Status.SENDING
+        op.last_attempt = timezone.now() - timedelta(seconds=STALE_SENDING_SECONDS + 10)
+        op.save(update_fields=["status", "last_attempt"])
+
+        with (
+            patch("sensordata.tasks.send_operation.delay") as mock_send,
+            patch("sensordata.tasks.read_firmware_object.delay") as mock_read5,
+        ):
+            process_pending_operations(ep.endpoint)
+
+        op.refresh_from_db()
+        assert op.status == EndpointOperation.Status.AMBIGUOUS
+        mock_send.assert_not_called()
+        mock_read5.assert_called_once_with(ep.endpoint)
+
+    def test_atomic_ingest_rolls_back_on_mid_batch_error(self, client):
+        ep = EndpointFactory(endpoint="urn:fota:atomic")
+        # First node is valid (3303/0/5700 FLOAT), second has mismatched type (STRING for FLOAT)
+        payload = {
+            "ep": ep.endpoint,
+            "val": [
+                {
+                    "null": {
+                        "nodes": {
+                            "/3303/0/5700": {
+                                "kind": "singleResource",
+                                "id": 5700,
+                                "type": "FLOAT",
+                                "value": "21.5",
+                            },
+                            "/3304/0/5700": {
+                                "kind": "singleResource",
+                                "id": 5700,
+                                "type": "STRING",
+                                "value": "invalid-for-float",
+                            },
+                        }
+                    }
+                }
+            ],
+        }
+        resp = client.post(
+            reverse("post-timestamped-resource"),
+            payload,
+            content_type="application/json",
+        )
+        assert resp.status_code == 400
+        # The first valid resource must have been rolled back cleanly
+        assert Resource.objects.filter(endpoint=ep).count() == 0
+
+    def test_mid_send_cancel_is_not_overwritten_by_in_flight_response(self):
+        ep = EndpointFactory(endpoint="urn:fota:mid-cancel")
+        fw = FirmwareFactory(version="v4.6.0")
+        fw_update = start_firmware_update(ep, fw)
+        op = fw_update.send_uri_operation
+
+        def cancel_while_in_flight(*args, **kwargs):
+            EndpointOperation.objects.filter(pk=op.pk).update(
+                status=EndpointOperation.Status.CANCELLED
+            )
+            resp = MagicMock()
+            resp.status_code = 500
+            return resp
+
+        with patch("sensordata.tasks.requests.put", side_effect=cancel_while_in_flight):
+            send_operation(op.id)
+
+        op.refresh_from_db()
+        assert op.status == EndpointOperation.Status.CANCELLED
+
+    def test_client_timeout_on_execute_marks_ambiguous_and_reconciles_when_still_downloaded(
+        self, django_capture_on_commit_callbacks
+    ):
+        import requests as req_lib
+
+        ep = EndpointFactory(endpoint="urn:fota:client-timeout")
+        fw = FirmwareFactory(version="v4.7.0")
+        fw_update = start_firmware_update(ep, fw)
+        fw_update.send_uri_operation.status = EndpointOperation.Status.CONFIRMED
+        fw_update.send_uri_operation.save(update_fields=["status"])
+        on_operation_confirmed(fw_update.send_uri_operation)
+        on_object5_report(ep, {3: "2"})
+        fw_update.refresh_from_db()
+        exec_op = fw_update.execute_operation
+
+        with (
+            patch("sensordata.tasks.requests.post", side_effect=req_lib.ReadTimeout("timed out")),
+            patch("sensordata.tasks.read_firmware_object.delay") as mock_read5,
+        ):
+            send_operation(exec_op.id)
+
+        exec_op.refresh_from_db()
+        assert exec_op.status == EndpointOperation.Status.AMBIGUOUS
+        mock_read5.assert_called_once_with(ep.endpoint)
+
+        # GET /5 confirms device is still DOWNLOADED with result=0 -> safe to re-queue
+        with (
+            patch("sensordata.tasks.requests.get", return_value=_obj5_read_response(state=2)),
+            patch("sensordata.tasks.process_pending_operations.delay") as mock_proc,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            read_firmware_object(ep.endpoint)
+
+        exec_op.refresh_from_db()
+        assert exec_op.status == EndpointOperation.Status.QUEUED
+        mock_proc.assert_called_once_with(ep.endpoint)

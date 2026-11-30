@@ -5,11 +5,12 @@
 #
 
 import logging
+from typing import Any
 
 from rest_framework import serializers
 
-from ..models import EndpointOperation, Event, EventResource, FirmwareUpdate, Resource, ResourceType
-from ..tasks import process_pending_operations
+from ..fota import on_device_firmware_version, on_object5_report
+from ..models import Event, EventResource, Resource, ResourceType
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,8 @@ class HandleResourceMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.event = None
+        self._pending_object5: dict[int, Any] = {}
+        self._pending_fw_version: str | None = None
 
     def create_event(self, ep, event_type):
         """
@@ -103,115 +106,23 @@ class HandleResourceMixin:
             EventResource.objects.create(event=self.event, resource=created_res)
             logger.debug(f"Added Resource to event: {self.event.event_type}")
 
-        # Cond 1: Check for fota update after ep registration.
-        # "Firmware Version - 3/0/3" Resource.
-        #
-        # Cond 2: Handle FOTA Update
-        if (res_type.object_id == 3 and res_type.resource_id == 3) or res_type.object_id == 5:
-            self.handle_fota(ep, res_type, res["value"])
-            return
+        # Buffer Object 5 and 3/0/3 updates so an entire ingest payload is processed
+        # as one order-independent batch via flush_fota().
+        if res_type.object_id == 5:
+            self._pending_object5[res_type.resource_id] = res["value"]
+        elif res_type.object_id == 3 and res_type.resource_id == 3:
+            self._pending_fw_version = res["value"]
 
-    def handle_fota(self, ep, res_type, value):
-        # There must be exactly one FirmwareUpdate object with
-        # result = 0 (RESULT_DEFAULT).
-        fw_query = FirmwareUpdate.objects.filter(
-            endpoint=ep, result=FirmwareUpdate.Result.RESULT_DEFAULT
-        )
+    def flush_fota(self, ep, *, from_registration_read: bool = False):
+        """Process buffered Object 5 and 3/0/3 resources for this ingest batch."""
+        object5_batch = self._pending_object5
+        fw_version = self._pending_fw_version
+        self._pending_object5 = {}
+        self._pending_fw_version = None
 
-        # Check for active FirmwareUpdate objects
-        count = fw_query.count()
-        if count == 0:
-            if res_type.object_id == 3 and res_type.resource_id == 3:
-                # Just a regular reboot, no FOTA update
-                return
-            raise serializers.ValidationError("No FirmwareUpdate object found for endpoint")
-        if count > 1:
-            # Multiple active updates found -- keep the most recent one and
-            # mark older duplicates as failed so the device can proceed.
-            logger.warning(
-                f"Found {count} active FirmwareUpdate objects for {ep}. "
-                f"Marking older duplicates as failed."
+        if object5_batch:
+            on_object5_report(ep, object5_batch)
+        if fw_version is not None:
+            on_device_firmware_version(
+                ep, fw_version, from_registration_read=from_registration_read
             )
-            latest = fw_query.order_by("-timestamp_created").first()
-            for stale_fw in fw_query.exclude(pk=latest.pk):
-                stale_fw.result = FirmwareUpdate.Result.RESULT_UPDATE_FAILED
-                stale_fw.state = FirmwareUpdate.State.STATE_IDLE
-                self.abort_pending_fota_comms(stale_fw)
-                stale_fw.save()
-
-        # Exactly one active FirmwareUpdate object remains
-        fw_obj = fw_query.get()
-
-        # Device rebooted -- check firmware version (Object 3, Resource 3)
-        if res_type.object_id == 3 and res_type.resource_id == 3:
-            if (
-                fw_obj.state == FirmwareUpdate.State.STATE_IDLE
-                and fw_obj.result == FirmwareUpdate.Result.RESULT_DEFAULT
-            ):
-                # Update hasn't been started yet (Package URI not sent or still queued)
-                return
-
-            expected_version = self._normalize_version(fw_obj.firmware.version)
-            reported_version = self._normalize_version(value)
-            if expected_version == reported_version:
-                logger.info(f"FOTA Success: Version match for {ep}: {value}")
-                fw_obj.result = FirmwareUpdate.Result.RESULT_SUCCESS
-            else:
-                # Version mismatch after reboot -- update failed regardless of
-                # whether the device was mid-download or post-update.
-                logger.error(
-                    f"FOTA Failed: Version mismatch for {ep}. "
-                    f"Expected: '{expected_version}', Reported: '{reported_version}'"
-                )
-                fw_obj.result = FirmwareUpdate.Result.RESULT_UPDATE_FAILED
-
-            fw_obj.state = FirmwareUpdate.State.STATE_IDLE
-            self.abort_pending_fota_comms(fw_obj)
-            fw_obj.save()
-            return
-
-        # Update state changed (Object 5, Resource 3)
-        if res_type.resource_id == 3:
-            fw_obj.state = value
-            if int(value) == FirmwareUpdate.State.STATE_DOWNLOADED:
-                # Create "Update" resource to execute the update, no payload
-                exec_update = ResourceType.objects.get(object_id=5, resource_id=2)
-                exec_res = Resource.objects.create(endpoint=ep, resource_type=exec_update)
-                exec_operation = EndpointOperation.objects.create(resource=exec_res)
-                fw_obj.execute_operation = exec_operation
-                process_pending_operations.delay(ep.endpoint)
-        # Update Result changed (Object 5, Resource 5)
-        elif res_type.resource_id == 5:
-            fw_obj.result = value
-            fw_obj.state = FirmwareUpdate.State.STATE_IDLE
-            self.abort_pending_fota_comms(fw_obj)
-        else:
-            return
-        fw_obj.save()
-
-    @staticmethod
-    def _normalize_version(version: str) -> str:
-        """Normalize firmware version string for comparison.
-
-        Zephyr firmware may report versions with underscores where the server
-        stores them with hyphens (e.g. 'v0.9.13_dev1' vs 'v0.9.13-dev1').
-        Normalize both to a canonical form for reliable comparison.
-        """
-        return version.strip().replace("_", "-").lower()
-
-    # In case an update is finished (success/failure), abort any pending
-    # operations (send URI, execute update). All communications should usually
-    # be closed already.
-    def abort_pending_fota_comms(self, fw_obj):
-        # Abort all open operations
-        if fw_obj.execute_operation:
-            status = fw_obj.execute_operation.status
-            if status in (EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING):
-                fw_obj.execute_operation.status = EndpointOperation.Status.FAILED
-                fw_obj.execute_operation.save()
-
-        if fw_obj.send_uri_operation:
-            status = fw_obj.send_uri_operation.status
-            if status in (EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING):
-                fw_obj.send_uri_operation.status = EndpointOperation.Status.FAILED
-                fw_obj.send_uri_operation.save()

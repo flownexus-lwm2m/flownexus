@@ -119,7 +119,7 @@ class TestFrontendViews:
         )
         client.force_login(user)
 
-        FirmwareFactory.create_batch(3)
+        firmwares = FirmwareFactory.create_batch(3)
 
         url = reverse("frontend:firmware_list")
         response = client.get(url)
@@ -127,7 +127,7 @@ class TestFrontendViews:
         assert response.status_code == 200
         assert len(response.context["firmwares"]) == 3
         assert b"Firmware Management" in response.content
-        assert b"v1.0.0" in response.content
+        assert firmwares[0].version.encode() in response.content
 
     def test_firmware_upload(self, client):
         user = UserFactory()
