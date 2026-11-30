@@ -8,6 +8,7 @@ from datetime import timedelta
 from io import BytesIO
 from typing import Any
 
+from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -390,14 +391,19 @@ def firmware_list(request):
                 return HttpResponseForbidden("You don't have permission to perform operations.")
             update_id = request.POST.get("update_id")
             if update_id:
-                site_endpoints = get_site_filtered_endpoints(request, "can_perform_operations")
-                fw_update = FirmwareUpdate.objects.filter(
-                    pk=update_id, endpoint__in=site_endpoints
-                ).first()
-                if fw_update is not None:
-                    cancel_firmware_update(
-                        fw_update, reason=f"Cancelled by {request.user.username}"
-                    )
+                try:
+                    update_pk = int(update_id)
+                except ValueError, TypeError:
+                    update_pk = None
+                if update_pk is not None:
+                    site_endpoints = get_site_filtered_endpoints(request, "can_perform_operations")
+                    fw_update = FirmwareUpdate.objects.filter(
+                        pk=update_pk, endpoint__in=site_endpoints
+                    ).first()
+                    if fw_update is not None:
+                        cancel_firmware_update(
+                            fw_update, reason=f"Cancelled by {request.user.username}"
+                        )
             return redirect("frontend:firmware_list")
         elif "delete_fw" in request.POST:
             if not can_manage_firmware:
@@ -405,15 +411,21 @@ def firmware_list(request):
             firmware_id = request.POST.get("firmware_id")
             if firmware_id:
                 try:
-                    firmware = Firmware.objects.get(pk=firmware_id)
+                    firmware = Firmware.objects.get(pk=int(firmware_id))
                     has_active = FirmwareUpdate.objects.filter(
                         firmware=firmware, status__in=FirmwareUpdate.ACTIVE_STATUSES
                     ).exists()
-                    if not has_active:
+                    if has_active:
+                        messages.warning(
+                            request,
+                            f"Cannot delete firmware '{firmware.version}' "
+                            "while an update is active.",
+                        )
+                    else:
                         # Soft delete: just mark as deleted
                         firmware.is_deleted = True
                         firmware.save()
-                except Firmware.DoesNotExist:
+                except Firmware.DoesNotExist, ValueError, TypeError:
                     pass
             return redirect("frontend:firmware_list")
         else:

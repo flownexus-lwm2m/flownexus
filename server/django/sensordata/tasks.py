@@ -7,6 +7,7 @@
 import logging
 import os
 from datetime import timedelta
+from urllib.parse import quote
 
 import requests
 from celery import shared_task
@@ -32,6 +33,15 @@ logger = logging.getLogger(__name__)
 DEVICE_TIMEOUT = 5
 STALE_SENDING_SECONDS = DEVICE_TIMEOUT + 30
 MAX_ATTEMPTS = 3
+
+
+def _client_url(endpoint_id: str, path: str) -> str:
+    """Build a Leshan command API URL for an endpoint resource or object path.
+
+    Preserve ':' (valid RFC 3986 pchar used in LwM2M URN endpoint names such as
+    ``urn:imei:...``) while percent-encoding path separators and special chars.
+    """
+    return f"{LESHAN_URI}/clients/{quote(endpoint_id, safe=':')}/{path}"
 
 
 def _device_rejection(response) -> str | None:
@@ -77,7 +87,7 @@ def send_operation(endpointOperation_id: int) -> None:
     logger.debug("Sending operation %s to endpoint %s", e_ops.id, ep)
 
     path = f"{resource_type.object_id}/{e_ops.instance_id}/{resource_type.resource_id}"
-    url = f"{LESHAN_URI}/clients/{ep}/{path}"
+    url = _client_url(ep, path)
     params = {"timeout": DEVICE_TIMEOUT, "format": "CBOR"}
     headers = {"Content-Type": "application/json"}
     data = {
@@ -184,7 +194,7 @@ def read_device_object(endpoint_id: str) -> None:
 
     from .serializers.composite_resource_serializer import CompositeResourceSerializer
 
-    url = f"{LESHAN_URI}/clients/{endpoint_id}/3"
+    url = _client_url(endpoint_id, "3")
     try:
         response = requests.get(url, params={"timeout": DEVICE_TIMEOUT}, timeout=DEVICE_TIMEOUT + 5)
     except RequestException as e:
@@ -213,7 +223,7 @@ def read_firmware_object(endpoint_id: str) -> None:
 
     from .serializers.composite_resource_serializer import CompositeResourceSerializer
 
-    url = f"{LESHAN_URI}/clients/{endpoint_id}/5"
+    url = _client_url(endpoint_id, "5")
     try:
         response = requests.get(url, params={"timeout": DEVICE_TIMEOUT}, timeout=DEVICE_TIMEOUT + 5)
     except RequestException as e:
@@ -263,6 +273,7 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
     )
     for op in stale_ops:
         rt = op.resource.resource_type
+        new_counter = op.transmit_counter + 1
         if rt.data_type == "NONE" or _is_fota_package_uri_write(rt):
             logger.warning(
                 "Recovering stale SENDING operation %s (%s/%s) as AMBIGUOUS",
@@ -270,14 +281,14 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
                 rt.object_id,
                 rt.resource_id,
             )
-            op.status = EndpointOperation.Status.AMBIGUOUS
-        elif op.transmit_counter + 1 >= MAX_ATTEMPTS:
-            op.transmit_counter += 1
-            op.status = EndpointOperation.Status.FAILED
+            new_status = EndpointOperation.Status.AMBIGUOUS
+        elif new_counter >= MAX_ATTEMPTS:
+            new_status = EndpointOperation.Status.FAILED
         else:
-            op.transmit_counter += 1
-            op.status = EndpointOperation.Status.QUEUED
-        op.save(update_fields=["status", "transmit_counter"])
+            new_status = EndpointOperation.Status.QUEUED
+        EndpointOperation.objects.filter(id=op.id, status=EndpointOperation.Status.SENDING).update(
+            status=new_status, transmit_counter=new_counter
+        )
 
 
 @shared_task

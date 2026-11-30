@@ -7,7 +7,10 @@
 import logging
 from pathlib import Path
 
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.core.exceptions import ValidationError
+from django.http import HttpResponseRedirect
+from django.urls import reverse
 from django.utils import timezone
 
 from .fota import cancel_firmware_update, start_firmware_update
@@ -207,12 +210,26 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         if not change:
-            created = start_firmware_update(obj.endpoint, obj.firmware)
+            try:
+                created = start_firmware_update(obj.endpoint, obj.firmware)
+            except ValidationError as exc:
+                messages.error(request, "; ".join(exc.messages))
+                return
             obj.pk = created.pk
             obj.send_uri_operation = created.send_uri_operation
             obj.status = created.status
         else:
             super().save_model(request, obj, form, change)
+
+    def log_addition(self, request, obj, message):
+        if obj.pk is None:
+            return None
+        return super().log_addition(request, obj, message)
+
+    def response_add(self, request, obj, post_url_continue=None):
+        if obj.pk is None:
+            return HttpResponseRedirect(reverse("admin:sensordata_firmwareupdate_changelist"))
+        return super().response_add(request, obj, post_url_continue=post_url_continue)
 
 
 class SiteMembershipInline(admin.TabularInline):

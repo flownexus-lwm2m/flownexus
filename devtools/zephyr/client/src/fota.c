@@ -241,6 +241,11 @@ static void download_work_handler(struct k_work *work)
 		fota_report_state_result(STATE_IDLE, RESULT_UPDATE_FAILED);
 		return;
 	}
+	if (dl_ctx.truncated) {
+		LOG_ERR("FOTA payload exceeded buffer (%zu bytes)", sizeof(dl_ctx.payload));
+		fota_report_state_result(STATE_IDLE, RESULT_OUT_OF_MEM);
+		return;
+	}
 	if (dl_ctx.payload_len == 0 ||
 	    (dl_ctx.payload_len >= 7 && memcmp(dl_ctx.payload, "CORRUPT", 7) == 0)) {
 		LOG_ERR("FOTA integrity check failed (len=%zu)", dl_ctx.payload_len);
