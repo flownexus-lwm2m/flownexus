@@ -58,7 +58,7 @@ static int fota_cmd(const struct shell *sh, const char *arg, unsigned long max,
 	unsigned long value = strtoul(arg, &end, 10);
 	int ret;
 
-	if (*end != '\0' || value > max) {
+	if (end == arg || *end != '\0' || value > max) {
 		shell_error(sh, "invalid value: %s", arg);
 		return -EINVAL;
 	}
@@ -88,8 +88,8 @@ static int cmd_fota_report(const struct shell *sh, size_t argc, char **argv)
 	unsigned long result = strtoul(argv[2], &end_r, 10);
 	int ret;
 
-	if (*end_s != '\0' || state > STATE_UPDATING ||
-	    *end_r != '\0' || result > RESULT_UNSUP_PROTO) {
+	if (end_s == argv[1] || *end_s != '\0' || state > STATE_UPDATING ||
+	    end_r == argv[2] || *end_r != '\0' || result > RESULT_UNSUP_PROTO) {
 		shell_error(sh, "invalid state/result: %s %s", argv[1], argv[2]);
 		return -EINVAL;
 	}

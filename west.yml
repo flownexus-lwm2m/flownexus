@@ -16,6 +16,9 @@ manifest:
       revision: main
       import:
         name-allowlist:
+          - cmsis_6
+          - hal_stm32
           - mbedtls
+          - mcuboot
           - tf-psa-crypto
           - zcbor

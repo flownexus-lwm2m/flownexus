@@ -8,10 +8,14 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#if defined(CONFIG_BOOTLOADER_MCUBOOT)
+#include <zephyr/dfu/mcuboot.h>
+#endif
 #include <zephyr/net/conn_mgr_connectivity.h>
 #include <zephyr/net/conn_mgr_monitor.h>
 #include <zephyr/net/lwm2m.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/random/random.h>
 #include <zephyr/sys/util.h>
 
 #include "app.h"
@@ -28,6 +32,17 @@ static void rd_client_event(struct lwm2m_ctx *client, enum lwm2m_rd_client_event
 	switch (event) {
 	case LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE:
 		LOG_INF("Registration complete");
+#if defined(CONFIG_BOOTLOADER_MCUBOOT)
+		if (IS_ENABLED(CONFIG_LWM2M_APP_FOTA_CONFIRM_IMAGE) && !boot_is_img_confirmed()) {
+			int ret = boot_write_img_confirmed();
+
+			if (ret < 0) {
+				LOG_ERR("Failed to confirm MCUboot image (%d)", ret);
+			} else {
+				LOG_INF("MCUboot image confirmed");
+			}
+		}
+#endif
 		break;
 	case LWM2M_RD_CLIENT_EVENT_REG_UPDATE_COMPLETE:
 		LOG_INF("Registration update complete");
@@ -90,6 +105,11 @@ int app_lwm2m_start(const char *endpoint)
 				 ? LWM2M_RD_CLIENT_FLAG_BOOTSTRAP
 				 : 0;
 
+	/* Vary PRNG state by uptime so reboots do not reuse CoAP MID/port. */
+	for (uint32_t i = 0; i < (k_uptime_get_32() & 0x3FU); i++) {
+		(void)sys_rand32_get();
+	}
+
 	return lwm2m_rd_client_start(&client_ctx, endpoint, flags, rd_client_event, observe_cb);
 }
 
@@ -137,7 +157,11 @@ static int network_init(void)
 		return ret;
 	}
 
-	return conn_mgr_if_connect(iface);
+	ret = conn_mgr_if_connect(iface);
+	if (ret == -ENOTSUP || ret == -EALREADY) {
+		return 0;
+	}
+	return ret;
 }
 
 int main(void)

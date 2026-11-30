@@ -23,8 +23,8 @@ CI Targets
 tests, compliance, the documentation build and the deployment lint.
 ``make system-test`` runs what ``system_test.yml`` runs: checkpatch, the
 native_sim build and twister tests, the container images, the gateway
-contract check, the image smoke test and the E2E scenarios. ``make test-all``
-runs both.
+contract check, the image smoke test and the end-to-end (E2E) scenarios.
+``make test-all`` runs both.
 
 Unit Tests
 ..........
@@ -68,13 +68,21 @@ server stack::
 
   host:~/flownexus$ make test-sim
 
+Run the Tier-2 Renode + MCUboot Firmware Over-the-Air (FOTA) E2E tests on an
+emulated ``nucleo_h753zi`` (requires ``antmicro/renode:latest``,
+``/dev/net/tun``, and the Zephyr Advanced RISC Machine (ARM) Software
+Development Kit (SDK))::
+
+  host:~/flownexus$ make build-renode
+  host:~/flownexus$ make test-fota-renode
+
 Development Tools
 -----------------
 
 Mock Simulation
 ...............
 
-Lightweight Python-based device simulator for development and testing.
+Python-based device simulator for development and testing.
 
 Run integrated development environment::
 
@@ -96,9 +104,10 @@ Scenario files are in ``devtools/mock/scenarios/``.
 Zephyr Simulation
 ..................
 
-The LwM2M client in ``devtools/zephyr/client`` runs as a ``native_sim``
-binary with host sockets, so no TAP setup is required. It is driven through
-the Zephyr ``lwm2m`` shell, see ``devtools/zephyr/client/README.rst``.
+The Lightweight M2M (LwM2M) client in ``devtools/zephyr/client`` runs as a
+``native_sim`` binary with host sockets, so no TAP setup is required. It is
+driven through the Zephyr ``lwm2m`` shell, see
+``devtools/zephyr/client/README.rst``.
 
 .. code-block:: console
 
