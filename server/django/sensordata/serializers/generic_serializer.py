@@ -66,8 +66,13 @@ class FirmwareUpdateSerializer(serializers.ModelSerializer):
             "id",
             "endpoint",
             "firmware",
+            "status",
             "state",
             "result",
+            "failure_reason",
+            "completed_at",
+            "send_uri_operation",
+            "execute_operation",
             "timestamp_created",
             "timestamp_updated",
         ]
