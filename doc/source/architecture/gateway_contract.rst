@@ -11,7 +11,7 @@ their format and how to re-record them.
    :widths: 20 40 40
 
    * - API
-     - Direction and base URI
+     - Direction and base Uniform Resource Identifier (URI)
      - Configuration
    * - Ingest API
      - Gateway to Django, ``/flownexus/ingest/``
@@ -28,7 +28,8 @@ Ingest API
 
 The gateway sends only two types of requests. Both are ``POST`` requests with
 a JSON body. The gateway does not observe resources, so device values reach
-Django only with an LwM2M Send or a read through the command API.
+Django only with a Lightweight M2M (LwM2M) Send or a read through the command
+API.
 
 Registration Events
 ...................
@@ -135,8 +136,13 @@ The gateway handles the result as follows:
   the request.
 
 Each attempt has an HTTP timeout of 10 s. The gateway keeps pending retries in
-memory only, at most 10000 at a time, so a gateway restart loses them. The order of requests is not
-guaranteed: a retried request can arrive after later requests.
+memory only, at most 10000 at a time, so a gateway restart loses them. The
+order of requests is not guaranteed: a retried request can arrive after later
+requests.
+
+All four ingest endpoints run inside a single database transaction and schedule
+Celery tasks with ``transaction.on_commit``, so a ``500`` rolls back without
+partial writes before the gateway retries.
 
 Command API
 -----------
@@ -165,20 +171,22 @@ Django sends commands to ``/api/clients/{endpoint}/{path}`` on the gateway.
      - Execute
      - Resource path. An optional plain text body holds the execute arguments.
 
-Query parameters:
+The command API accepts two query parameters:
 
 - ``timeout``: seconds the gateway waits for the device response, a positive
   integer. The default is 5 s.
 - ``format``: content format name for the downlink request, for example
-  ``CBOR``. Without it, Leshan selects the content format.
+  Concise Binary Object Representation (``CBOR``). Without it, Leshan selects
+  the content format.
 
 An invalid ``timeout``, an unknown ``format``, or a written resource whose
 ``id`` differs from the resource ID in the path is answered with ``400``.
 
 The response body is JSON. If the device answers, the body contains
-``status`` (Leshan response code name), ``code`` (CoAP code, for example
-``2.05``), ``content`` (the read node, for a successful read only) and
-``error`` (the device error message, if the device sent one).
+``status`` (Leshan response code name), ``code`` (Constrained Application
+Protocol (CoAP) code, for example ``2.05``), ``content`` (the read node, for a
+successful read only) and ``error`` (the device error message, if the device
+sent one).
 
 .. list-table::
    :header-rows: 1
@@ -218,7 +226,7 @@ The response body is JSON. If the device answers, the body contains
    * - ``read_device_object.json``
      - Read of ``/3``, ``200``
    * - ``read_firmware_object.json``
-     - Read of ``/5`` for FOTA reconciliation, ``200``
+     - Read of ``/5`` for Firmware Over-the-Air (FOTA) reconciliation, ``200``
    * - ``write_resource.json``
      - Accepted write, ``200``
    * - ``write_package_uri.json``
@@ -261,10 +269,6 @@ cancellations) and maps the response as follows:
   device state confirms the command was not applied).
 - Each other ``5xx`` or connection error: ``QUEUED`` for a retry, and
   ``FAILED`` after 3 attempts.
-
-All four ingest endpoints run inside a single database transaction and schedule
-Celery tasks via ``transaction.on_commit``, so a ``500`` rolls back cleanly
-before the gateway retries.
 
 Timeouts
 --------

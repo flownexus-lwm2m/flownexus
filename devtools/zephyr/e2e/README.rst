@@ -1,14 +1,15 @@
 Local Zephyr E2E tests
 ======================
 
-The E2E tests run a native_sim binary against a local Django, Redis, Celery,
-and Leshan stack. Each pytest session gets a temporary SQLite database, a
-unique endpoint, dynamically selected host ports, and an artifact directory.
-The harness stops only processes and containers created by that session.
+The end-to-end (E2E) tests run a native_sim binary against a local Django,
+Redis, Celery, and Leshan stack. Each pytest session gets a temporary SQLite
+database, a unique endpoint, dynamically selected host ports, and an artifact
+directory. The harness stops only processes and containers created by that
+session.
 
 .. note::
 
-   This harness is temporary. Flownexus has no public device API yet, so
+   This harness is temporary. flownexus has no public device API yet, so
    the tests read SQLite and post to the ingest API directly. When the API
    exists, replace ``stack.py`` with ``server/compose.yml`` and the PTY
    transport with ``pytest-twister-harness``, and use only the API in the
@@ -86,22 +87,35 @@ sends queued operations on registration update. The test then waits for the
 device log ``write 3/0/14=<value>`` and for the operation status
 ``CONFIRMED``.
 
-The FOTA scenario uploads a firmware for the endpoint, which queues a write
-of Firmware Update ``5/0/1`` (Package URI). The client only logs the URI and
-does not download it. The test sets the update state with ``flownexus fota
-state <n>``, which sends ``5/0/3`` to the server. On state ``DOWNLOADED``
-Django executes ``5/0/2``, and the client sends state ``UPDATING``. The test
-then simulates a reboot into the new image: it writes the version to
-``3/0/3``, stops the client, and starts it again. Django reads ``/3`` after
-the new registration, compares the version and sets the result
-``SUCCESS``::
+The Firmware Over-the-Air (FOTA) scenarios upload a firmware binary for the
+endpoint, which queues a write of Firmware Update ``5/0/1`` (Package Uniform
+Resource Identifier (URI)) and dispatches it immediately. The client supports
+two FOTA modes via ``flownexus fota mode auto|manual``:
 
-    flownexus fota state 1
-    lwm2m write /3/0/3 -s 2.0.0-<run-id>
-    lwm2m stop
+- **Manual mode:** the client logs the URI without downloading it. The test
+  drives Object 5 transitions with ``flownexus fota state <n>``,
+  ``flownexus fota result <n>``, and ``flownexus fota report <state> <result>``
+  (for co-reported ``5/0/3`` and ``5/0/5``). On ``DOWNLOADED`` (``2``), Django
+  executes ``5/0/2`` and the client reports ``UPDATING`` (``3``). Writing the
+  target version to ``3/0/3`` and re-registering triggers Django's ``/3`` read,
+  which marks the update ``SUCCEEDED``::
 
-``flownexus fota result <n>`` sends ``5/0/3`` and ``5/0/5`` to report a
-failed update.
+      flownexus fota mode manual
+      flownexus fota report 1 0
+      flownexus fota state 2
+      lwm2m write /3/0/3 -s 2.0.0-<run-id>
+      lwm2m stop
+
+- **Auto mode:** the client performs an HTTP ``GET`` from Django's
+  ``/binaries/`` endpoint when ``5/0/1`` is written (routed through an
+  in-process ``FirmwareFaultProxy`` that can inject HTTP 500 or mid-stream TCP
+  drops), validates the payload, and applies the image or reports ``5/0/5``
+  errors.
+
+Tier-2 Renode + MCUboot FOTA tests live in ``test_fota_renode.py`` and run real
+MCUboot RSA-2048 swap, signature rejection, and unconfirmed-image rollback on
+an emulated ``nucleo_h753zi`` inside ``antmicro/renode:latest`` via
+``make build-renode`` and ``make test-fota-renode``.
 
 Fixture evaluation
 ------------------
