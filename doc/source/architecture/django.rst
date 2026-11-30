@@ -40,9 +40,9 @@ Database Model
 --------------
 
 The database model is the core of the Django server. It aims to store
-information according to the LwM2M resource model. The advantage is that data
-can be stored in a generic way and the server can be extended with new
-resources without changing the database schema.
+information according to the Lightweight M2M (LwM2M) resource model. The
+advantage is that data can be stored in a generic way and the server can be
+extended with new resources without changing the database schema.
 
 The server application logic only has to handle higher level events. Those
 events are situations where multiple resources are associated (e.g.
@@ -98,11 +98,15 @@ app.
     timestamps for tracking when each firmware record was created and last
     updated.
 
-   FirmwareUpdate
-     keeps track of the execution of firmware updates for each endpoint. It adds
-     references to the two required resources from server to endpoint (Send URI,
-     execute Update). Furthermore it adds a field for the State and the Result
-     of an update.
+  FirmwareUpdate
+    Tracks the lifecycle of a firmware update for an endpoint. A database
+    partial unique constraint allows at most one active update per endpoint.
+    Each record stores:
+
+    - Server-owned ``status`` (see :doc:`ota` for the lifecycle states),
+      ``failure_reason``, and ``completed_at``.
+    - Raw device-reported ``state`` (``5/0/3``) and ``result`` (``5/0/5``).
+    - References to the ``5/0/1`` write and ``5/0/2`` execute operations.
 
    Site
      Represents an organizational unit for grouping devices within a single deployment.

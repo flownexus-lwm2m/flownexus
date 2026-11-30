@@ -1,8 +1,8 @@
 Communication, Interfaces
 ==========================
 
-The communication between IoT devices and Leshan is specified by the OMA LwM2M
-standard:
+The communication between IoT devices and Leshan is specified by the Open
+Mobile Alliance (OMA) Lightweight M2M (LwM2M) standard:
 
 - `LwM2M core specification v1.1.1`_
 - `LwM2M transport binding v1.1.1`_
@@ -88,25 +88,35 @@ responsive and scalable.
 Before the backend executes the API call, it updates the endpointOperation
 status to ``SENDING``, indicating an ongoing operation.
 
-Once the API call is complete the database will be updated with the result
-(e.g. ``CONFIRMED``, ``FAILED``, ``QUEUED``) depending on the result of the
-request. The ``FAILED`` status is assigned at once if the endpoint rejects the
-operation, else after 3 attempts. Retransmissions are triggered when the
-endpoint updates it's registration the next time.
+Once the API call completes, the backend updates the operation status only if it
+is still ``SENDING`` (preserving mid-flight cancellations):
+
+- ``CONFIRMED`` on ``2xx``.
+- ``FAILED`` at once on ``400`` or device rejection (``502`` with a
+  Constrained Application Protocol (CoAP) code).
+- ``QUEUED`` without incrementing the retry counter on ``404`` or ``503``
+  (offline or sleeping).
+- ``AMBIGUOUS`` without blind retry on ``504`` or client read timeout for
+  execute commands and Firmware Over-the-Air (FOTA) ``5/0/1`` writes
+  (reconciled with ``GET /5`` for Object 5).
+- ``QUEUED`` up to 3 attempts on other transient errors.
 
 Example Communication
 .....................
 
-The following example shows how the backend server can send a firmware download
-link resource ``Package URI 5/0/1`` to an endpoint:
+The following example shows how the backend server sends a firmware download
+link resource ``Package Uniform Resource Identifier (URI) 5/0/1`` to an
+endpoint:
 
-#. User creates new ``EndpointOperation``: resource path ``5/0/1``, value
-   ``https://url.com/fw.bin``.
-#. Backend checks endpoint online status.
-#. If endpoint is offline, no further action is taken right away.
-#. Endoint comes online, Leshan sends update to the backend.
-#. Backend checks ``EndpointOperation`` table for pending operations for the
-   endpoint.
-#. Finds pending operation, send resource to endpoint via the Leshan ReST API.
-#. Pending operation is marked ``CONFIRMED`` if the endpoint acknowledges the
-   operation.
+#. The user starts a firmware update for the endpoint, which creates a
+   ``FirmwareUpdate`` and queues an ``EndpointOperation`` for ``5/0/1`` with
+   value ``https://fw.flownexus.org/binaries/fw.bin`` (or ``/binaries/fw.bin``
+   when ``FIRMWARE_BASE_URL`` is empty).
+#. After the database transaction commits, Django schedules
+   ``process_pending_operations`` immediately.
+#. If the endpoint is online, Celery sends ``PUT /5/0/1`` through the command
+   API; if the endpoint is unregistered (``404``) or sleeping (``503``), the
+   operation stays ``QUEUED`` without incrementing the retry counter and is
+   dispatched on the next registration or registration update.
+#. Celery marks the pending operation ``CONFIRMED`` if the endpoint
+   acknowledges the operation.
