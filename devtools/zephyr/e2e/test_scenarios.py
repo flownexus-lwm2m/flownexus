@@ -141,10 +141,27 @@ def test_server_operation_is_received_by_device_and_confirmed(e2e_context) -> No
     assert named_operation(confirmed, operation["id"])["status"] == "CONFIRMED"
 
 
-def test_fota_through_firmware_object(e2e_context) -> None:
-    """Run FOTA through Object 5 and confirm the new version after a re-registration."""
+def _wait_firmware_update(config, api: DjangoApi, update_id: int, description: str, **expected):
+    def update_row(rows: list[dict]) -> dict | None:
+        return next((row for row in rows if row["id"] == update_id), None)
 
-    config, _, _, device, api = e2e_context
+    rows = poll_until(
+        api.firmware_updates,
+        lambda rows: (
+            (row := update_row(rows)) is not None
+            and all(row[key] == value for key, value in expected.items())
+        ),
+        timeout=config.timeout,
+        interval=config.poll_interval,
+        description=description,
+    )
+    return update_row(rows)
+
+
+def test_fota_through_firmware_object(e2e_context) -> None:
+    """Run FOTA through Object 5 in manual mode and confirm via post-reboot 3/0/3 read."""
+
+    config, stack, _, device, api = e2e_context
     version = f"2.0.0-{config.endpoint.rsplit('-', 1)[-1]}"
     poll_until(
         api.endpoint_data,
@@ -152,46 +169,85 @@ def test_fota_through_firmware_object(e2e_context) -> None:
         timeout=config.timeout,
         description=f"registration of {config.endpoint}",
     )
+    device.shell.command(ShellContract.fota_mode("manual"))
     update = api.create_firmware_update(version, b"flownexus e2e firmware")
 
-    def update_row(rows: list[dict]) -> dict | None:
-        return next((row for row in rows if row["id"] == update["id"]), None)
-
-    def wait_update(description: str, **expected: int) -> dict:
-        rows = poll_until(
-            api.firmware_updates,
-            lambda rows: (
-                (row := update_row(rows)) is not None
-                and all(row[key] == value for key, value in expected.items())
-            ),
-            timeout=config.timeout,
-            interval=config.poll_interval,
-            description=description,
-        )
-        return update_row(rows)
-
-    # Django sends queued operations, here the Package URI, on registration update.
-    device.shell.command(ShellContract.update())
-    uri = update["firmware"]["binary"]
+    # Package URI is dispatched immediately on creation (no lwm2m update required).
+    uri = f"{stack.django_url}{update['firmware']['binary']}"
     device.logs.wait_for(re.escape(f"write 5/0/1={uri}"), timeout=config.timeout)
 
-    device.shell.command(ShellContract.fota_state(1))
-    wait_update("state DOWNLOADING", state=1)
+    # Co-reporting 5/0/3=1 + 5/0/5=0 must NOT abort the update.
+    device.shell.command(ShellContract.fota_report(1, 0))
+    _wait_firmware_update(config, api, update["id"], "status DOWNLOADING", status="DOWNLOADING")
+
+    # Duplicate DOWNLOADED reports must only create one 5/0/2 execute operation.
     device.shell.command(ShellContract.fota_state(2))
     device.logs.wait_for(re.escape("execute 5/0/2 (update)"), timeout=config.timeout)
-    wait_update("state UPDATING", state=3)
+    _wait_firmware_update(config, api, update["id"], "status UPDATING", status="UPDATING")
 
-    # Simulated reboot into the new image: Django reads /3 after the registration.
+    # Simulated reboot into the new image: Django reads /3 after re-registration.
     device.shell.command(ShellContract.write_string("/3/0/3", version))
     device.shell.command(ShellContract.stop())
     device.logs.wait_for(r"Disconnected", timeout=config.timeout)
     _restart_client(config, device)
 
-    finished = wait_update("FOTA success", result=1)
-    assert finished["state"] == 0
+    finished = _wait_firmware_update(config, api, update["id"], "FOTA success", status="SUCCEEDED")
     assert finished["firmware"]["version"] == version
     operations = api.operations()
     assert [row["status"] for row in operations[-2:]] == ["CONFIRMED", "CONFIRMED"]
+
+
+def test_fota_auto_real_http_download_and_apply(e2e_context) -> None:
+    """Real HTTP pull from Django /binaries/ in auto mode, apply, and confirm via 5/0/5=1."""
+
+    config, stack, _, device, api = e2e_context
+    version = f"2.1.0-{config.endpoint.rsplit('-', 1)[-1]}"
+    device.shell.command(ShellContract.fota_mode("auto"))
+    try:
+        update = api.create_firmware_update(version, f"FW:{version}\nvalid-payload".encode())
+        uri = f"{stack.django_url}{update['firmware']['binary']}"
+        device.logs.wait_for(re.escape(f"write 5/0/1={uri}"), timeout=config.timeout)
+
+        finished = _wait_firmware_update(
+            config, api, update["id"], "auto FOTA success", status="SUCCEEDED", result=1
+        )
+        assert finished["state"] == 0
+        operations = api.operations()
+        assert [row["status"] for row in operations[-2:]] == ["CONFIRMED", "CONFIRMED"]
+    finally:
+        device.shell.command(ShellContract.fota_mode("manual"))
+
+
+def test_fota_auto_corrupt_image_fails_integrity_without_execute(e2e_context) -> None:
+    """Corrupt payload downloaded over HTTP fails with 5/0/5=5 and never executes 5/0/2."""
+
+    config, _, _, device, api = e2e_context
+    version = f"2.2.0-{config.endpoint.rsplit('-', 1)[-1]}"
+    device.shell.command(ShellContract.fota_mode("auto"))
+    try:
+        update = api.create_firmware_update(version, b"CORRUPT_IMAGE_DATA")
+        finished = _wait_firmware_update(
+            config, api, update["id"], "corrupt image failure", status="FAILED", result=5
+        )
+        assert finished["execute_operation"] is None
+    finally:
+        device.shell.command(ShellContract.fota_mode("manual"))
+
+
+def test_fota_auto_rollback_marks_update_failed(e2e_context) -> None:
+    """Simulated rollback after 5/0/2 execute reports 5/0/5=8 and marks update FAILED."""
+
+    config, _, _, device, api = e2e_context
+    version = f"2.3.0-{config.endpoint.rsplit('-', 1)[-1]}"
+    device.shell.command(ShellContract.fota_mode("auto"))
+    try:
+        update = api.create_firmware_update(version, b"FW:ROLLBACK\nbad-boot-image")
+        finished = _wait_firmware_update(
+            config, api, update["id"], "rollback failure", status="FAILED", result=8
+        )
+        assert finished["execute_operation"] is not None
+    finally:
+        device.shell.command(ShellContract.fota_mode("manual"))
 
 
 def _restart_client(config, device) -> None:

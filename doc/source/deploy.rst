@@ -119,9 +119,10 @@ variable is empty, the playbook does not render their nginx site, and the
 workflow does not build the documentation.
 
 Devices download firmware from ``https://<FLOWNEXUS_FW_HOST>/binaries/...``.
-The server sends only the path; the device firmware contains the host name. A
-change of ``FLOWNEXUS_FW_HOST`` therefore needs a firmware that uses the new
-host.
+By default (``FIRMWARE_BASE_URL`` empty), the server sends only the relative
+path ``/binaries/...`` for legacy device firmware that hardcodes the host name.
+Set ``FIRMWARE_BASE_URL=https://<FLOWNEXUS_FW_HOST>`` to send absolute Package
+URIs (``5/0/1``) per the OMA LwM2M specification.
 
 LwM2M CoAP (5683/udp) goes directly to the Leshan container and bypasses nginx.
 

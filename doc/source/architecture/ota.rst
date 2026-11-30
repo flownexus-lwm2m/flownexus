@@ -1,132 +1,157 @@
 Over the Air Updates
 ====================
 
-Over the Air (OTA) updates are a way to update the firmware of a device
-remotely. This is a mandatory feature for any IoT device. The device must be
-able to update its firmware without any physical user intervention.
+flownexus implements Over the Air (OTA) firmware updates over LwM2M Object 5
+(Firmware Update) using Pull mode over HTTP(S). The server writes the firmware
+download link to resource ``5/0/1`` (Package URI), and the device downloads the
+binary over HTTP(S). CoAP blockwise firmware downloads are not supported.
 
-flownexus implements OTA updates according to the LwM2M protocol. The LwM2M
-protocol specifies how to update the firmware of a device. The OTA process is
-implemented by sending a link to a firmware via LwM2M object 5/0/1 - Package
-URI. This method is called Pull via HTTP(s) and is faster, compared to a
-transfer via CoAP. Updates via CoAP blockwise transfer to download the firmware
-are not supported.
+The ``native_sim`` E2E client supports both a ``manual`` mode for deterministic
+protocol fault injection and an ``auto`` mode that performs a real HTTP GET
+from Django's ``/binaries/`` endpoint. See ``devtools/zephyr/e2e/README.rst``.
 
-A https server is usually be hosted under a subdomain. The default is
-``https://fw.flownexus.org``. This makes it easy to use a self-signed
-certificate for the https server. For details, check chapter
-:ref:`setup-a-virtual-server-label`.
+Package URI Configuration
+-------------------------
 
-The native_sim E2E client simulates object 5: it accepts the Package URI but
-does not download the package. See ``devtools/zephyr/e2e/README.rst``.
+flownexus builds the ``5/0/1`` Package URI from ``MEDIA_URL`` (default
+``/binaries/``) and the optional ``FIRMWARE_BASE_URL`` environment variable:
 
-.. note::
+- When ``FIRMWARE_BASE_URL`` is set (for example ``https://fw.flownexus.org``
+  in production or ``http://127.0.0.1:<port>`` in E2E), flownexus sends an
+  absolute URI such as ``https://fw.flownexus.org/binaries/v1.2.0.bin``.
+- When ``FIRMWARE_BASE_URL`` is empty, flownexus sends a relative path such as
+  ``/binaries/v1.2.0.bin`` for legacy firmware that hardcodes the host name.
 
-   Firmware updates are implemented in the LwM2M server. A device that
-   exposes object 5 must still implement package download. A PKI with
-   self-signed certificates is required for HTTPS firmware hosts.
+The resolved URI must not exceed 255 characters (LwM2M ``5/0/1`` limit).
 
-Update process of a Firmware
+Update Process
+--------------
+
+The update process follows the `LwM2M core specification v1.1.1`_ (*E.6 LwM2M
+Object: Firmware Update*):
+
+1. An operator or API client starts a ``FirmwareUpdate``. Django atomically
+   creates the update in status ``PENDING``, queues a ``5/0/1`` write
+   operation, and schedules dispatch on commit. At most one active update can
+   exist per endpoint (enforced by a database unique constraint).
+2. When the device confirms ``5/0/1``, status advances to ``URI_SENT``.
+3. The device downloads the binary over HTTP(S) and reports ``5/0/3=1``
+   (``DOWNLOADING``). Co-reporting ``5/0/5=0`` (``DEFAULT``) with ``5/0/3``
+   does not abort the update.
+4. When the download finishes, the device reports ``5/0/3=2`` (``DOWNLOADED``).
+   Django creates one ``5/0/2`` (Update) execute operation (idempotent across
+   repeated ``DOWNLOADED`` reports) and dispatches it on commit.
+5. When the device confirms ``5/0/2`` or reports ``5/0/3=3`` (``UPDATING``),
+   status advances to ``UPDATING`` and the device applies the image and reboots.
+6. flownexus marks the update ``SUCCEEDED`` through either supported completion
+   path:
+
+   - The device reports ``5/0/5=1`` (``SUCCESS``) while the update is active
+     after ``PENDING``.
+   - The device re-registers after reboot, Django reads Object 3 (``/3``), and
+     resource ``3/0/3`` (Firmware Version) matches the target
+     ``Firmware.version`` (normalized for ``_`` vs ``-`` and case). This covers
+     Zephyr and MCUboot clients that reset Object 5 on reboot.
+
+If the device reports ``5/0/5`` in ``2..9`` (after ``PENDING``) or reports a
+mismatched ``3/0/3`` version on the post-reboot ``/3`` read, flownexus marks
+the update ``FAILED`` and records ``failure_reason``. Valid Object 5 reports
+received when no update is active are still stored as ``Resource`` history and
+accepted with HTTP ``201``.
+
+An operator can cancel an active update at any time. Cancellation sets status
+to ``CANCELLED`` and cancels pending server-side operations without altering
+raw device-reported telemetry.
+
+Server Lifecycle Status vs. Device Object 5 State
+-------------------------------------------------
+
+``FirmwareUpdate`` separates server orchestration ``status`` from raw
+device-reported ``state`` (``5/0/3``) and ``result`` (``5/0/5``).
+
+.. list-table:: Server Lifecycle Status (``FirmwareUpdate.status``)
+   :header-rows: 1
+
+   * - Status
+     - Meaning
+   * - ``PENDING``
+     - Update created; ``5/0/1`` write queued
+   * - ``URI_SENT``
+     - ``5/0/1`` confirmed by device
+   * - ``DOWNLOADING``
+     - Device reported ``5/0/3=1``
+   * - ``DOWNLOADED``
+     - Device reported ``5/0/3=2``; ``5/0/2`` queued
+   * - ``UPDATING``
+     - ``5/0/2`` confirmed or device reported ``5/0/3=3``
+   * - ``SUCCEEDED``
+     - Confirmed via ``5/0/5=1`` or post-reboot ``3/0/3`` match
+   * - ``FAILED``
+     - Device error (``5/0/5``), version mismatch, or command error
+   * - ``CANCELLED``
+     - Cancelled by an operator
+
+.. list-table:: Device States (``5/0/3``)
+   :header-rows: 1
+
+   * - State
+     - Description
+   * - ``STATE_IDLE`` (0)
+     - Device is idle
+   * - ``STATE_DOWNLOADING`` (1)
+     - Device is downloading
+   * - ``STATE_DOWNLOADED`` (2)
+     - Download is complete
+   * - ``STATE_UPDATING`` (3)
+     - Device is updating
+
+.. list-table:: Device Result Codes (``5/0/5``)
+   :header-rows: 1
+
+   * - Result
+     - Description
+   * - ``RESULT_DEFAULT`` (0)
+     - Default / in progress
+   * - ``RESULT_SUCCESS`` (1)
+     - Update succeeded
+   * - ``RESULT_NO_STORAGE`` (2)
+     - No storage available
+   * - ``RESULT_OUT_OF_MEM`` (3)
+     - Out of memory
+   * - ``RESULT_CONNECTION_LOST`` (4)
+     - Connection lost
+   * - ``RESULT_INTEGRITY_FAILED`` (5)
+     - Integrity check failed
+   * - ``RESULT_UNSUP_FW`` (6)
+     - Unsupported firmware
+   * - ``RESULT_INVALID_URI`` (7)
+     - Invalid URI provided
+   * - ``RESULT_UPDATE_FAILED`` (8)
+     - Update failed
+   * - ``RESULT_UNSUP_PROTO`` (9)
+     - Unsupported protocol
+
+Timeouts and Offline Devices
 ----------------------------
 
-The update process is described in detail in the `LwM2M core specification
-v1.1.1`_ Chapter *E.6 LwM2M Object: Firmware Update*. This chapter summarizes
-the update process:
-
-1. flownexus sends a link to the firmware to the device via LwM2M object 5/0/1
-   - Package URI. It is a relative link to the firmware on the server, e.g.
-   ``/binaries/v0.1.0.bin``. The host ``https://fw.flownexus.org`` is
-   fixed in firmware.
-2. The device downloads the firmware from the server via http(s) and sets the
-   state to ``STATE_DOWNLOADING``.
-3. The device sets the state to ``STATE_DOWNLOADED`` after the download is
-   complete.
-4. flownexus executes the command 5/0/2 - Update to the device.
-5. The device sets the state to ``STATE_UPDATING`` upon receiving the command.
-6. The device updates the firmware, usually by performing a reboot.
-7. The device registers and sends the firwmare version to flownexus via
-   resource ``Firmware Version - 3/0/3``. Depending if the update was
-   successful or not, flownexus sets the result and state of the update in the
-   database accordingly.
-
-This process ensures that errors during the update process are handled and
-communicated to the backend.
-
-States of a OTA Update
-......................
-
-There are 4 device states during an OTA update. flownexus tracks the state of
-the device during the update process in the database (FirmwareUpdate table).
-Once the update is completed (failed or successful), the state is set always
-set to ``STATE_IDLE``.
-
-
-.. table:: Device States during an OTA Update
-
-   +-------------------+-----------------------+
-   | State             | Description           |
-   +===================+=======================+
-   | STATE_IDLE        | device is idle        |
-   +-------------------+-----------------------+
-   | STATE_DOWNLOADING | device is downloading |
-   +-------------------+-----------------------+
-   | STATE_DOWNLOADED  | download is complete  |
-   +-------------------+-----------------------+
-   | STATE_UPDATING    | device is updating    |
-   +-------------------+-----------------------+
-
-Result Codes for an OTA Update
-..............................
-
-For every OTA update, a result is generated after the update failed or
-successful. There can be only one active OTA update at a time for each client.
-An active OTA is indicated by the result ``RESULT_DEFAULT``. The result for
-each OTA update is stored in the database (FirmwareUpdate table).
-
-.. table:: Result Codes for an OTA Update
-
-   +-------------------------+------------------------+
-   | Result                  | Description            |
-   +=========================+========================+
-   | RESULT_DEFAULT          | default state          |
-   +-------------------------+------------------------+
-   | RESULT_SUCCESS          | update was successful  |
-   +-------------------------+------------------------+
-   | RESULT_NO_STORAGE       | no storage available   |
-   +-------------------------+------------------------+
-   | RESULT_OUT_OF_MEM       | out of memory          |
-   +-------------------------+------------------------+
-   | RESULT_CONNECTION_LOST  | connection was lost    |
-   +-------------------------+------------------------+
-   | RESULT_INTEGRITY_FAILED | integrity check failed |
-   +-------------------------+------------------------+
-   | RESULT_UNSUP_FW         | unsupported firmware   |
-   +-------------------------+------------------------+
-   | RESULT_INVALID_URI      | invalid uri provided   |
-   +-------------------------+------------------------+
-   | RESULT_UPDATE_FAILED    | update failed          |
-   +-------------------------+------------------------+
-   | RESULT_UNSUP_PROTO      | unsupported protocol   |
-   +-------------------------+------------------------+
-
+- ``404`` (unregistered) and ``503`` (sleeping or queue mode) leave the
+  operation ``QUEUED`` without incrementing ``transmit_counter``; dispatch
+  resumes on the next registration or update.
+- ``504`` (gateway timeout) or a client read timeout on ``5/0/1`` or ``5/0/2``
+  marks the operation ``AMBIGUOUS`` instead of retrying blindly. Django reads
+  ``GET /api/clients/{ep}/5`` (immediately and on reconnect) and only re-queues
+  the operation if the device state proves the command did not take effect.
 
 Testing with Mock Simulation
-............................
+----------------------------
 
 The OTA process can be tested without real hardware or a Leshan server using the
-integrated mock environment.
+integrated mock environment:
 
-1.  Start the mock environment with ``make run-mock``.
-2.  Upload a firmware file in the dashboard.
-3.  Select a mock device (e.g., ``urn:imei:1``) and initiate an update.
-4.  The mock simulator will:
-    *   Receive the update command via its built-in Mock Leshan API.
-    *   Verify the download link by actually fetching the file from the server.
-    *   Transition through states with an 11-second delay per step.
-    *   Report the new firmware version back to Django.
-
-This allows for rapid verification of the state machine, Celery tasks, and UI
-updates in a controlled environment.
-
+1. Start the mock environment with ``make run-mock``.
+2. Upload a firmware file in the dashboard.
+3. Select a mock device (for example ``urn:imei:1``) and start an update.
+4. The mock simulator fetches the binary from Django, steps through Object 5
+   states, and reports the new firmware version back to Django.
 
 .. _LwM2M core specification v1.1.1: https://www.openmobilealliance.org/release/LightweightM2M/V1_1_1-20190617-A/OMA-TS-LightweightM2M_Core-V1_1_1-20190617-A.pdf

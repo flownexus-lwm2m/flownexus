@@ -388,6 +388,22 @@ class ShellContract:
     def fota_state(state: int) -> str:
         return f"flownexus fota state {state}"
 
+    @staticmethod
+    def fota_report(state: int, result: int) -> str:
+        return f"flownexus fota report {state} {result}"
+
+    @staticmethod
+    def fota_mode(mode: str) -> str:
+        return f"flownexus fota mode {mode}"
+
+    @staticmethod
+    def net_down() -> str:
+        return "flownexus net down"
+
+    @staticmethod
+    def net_up() -> str:
+        return "flownexus net up"
+
 
 @dataclass
 class DjangoApi:
