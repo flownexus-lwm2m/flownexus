@@ -316,6 +316,7 @@ jobs:
             extra_args+=(--prerelease)
           fi
           gh release create "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "${TAG}" \
             --notes-file "${notes_file}" \
             --verify-tag \
