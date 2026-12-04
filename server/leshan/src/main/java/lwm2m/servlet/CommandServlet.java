@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -39,9 +40,11 @@ import org.eclipse.leshan.server.registration.Registration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lwm2m.json.SingleResourceParser;
+import lwm2m.logging.RequestId;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 /**
  * Command API for Django: /api/clients/{endpoint}/{path}.
@@ -53,6 +56,7 @@ public class CommandServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
     private static final Logger log = LoggerFactory.getLogger(CommandServlet.class);
     private static final long DEFAULT_TIMEOUT_S = 5;
+    private static final String START_NS_ATTR = "flownexus.startNs";
 
     private final transient LeshanServer server;
     private final transient ObjectMapper mapper;
@@ -63,6 +67,20 @@ public class CommandServlet extends HttpServlet {
     }
 
     private record Target(Registration registration, String path) {
+    }
+
+    @Override
+    protected void service(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+        String requestId = RequestId.resolveOrGenerate(req.getHeader(RequestId.HEADER));
+        resp.setHeader(RequestId.HEADER, requestId);
+        req.setAttribute(START_NS_ATTR, System.nanoTime());
+        MDC.put("request_id", requestId);
+        try {
+            super.service(req, resp);
+        } finally {
+            MDC.remove("request_id");
+            MDC.remove("device_id");
+        }
     }
 
     @Override
@@ -83,17 +101,19 @@ public class CommandServlet extends HttpServlet {
         try {
             node = SingleResourceParser.parse(mapper.readTree(req.getInputStream()));
         } catch (IOException | IllegalArgumentException e) {
-            respond(resp, HttpServletResponse.SC_BAD_REQUEST, error("invalid resource: " + e.getMessage()));
+            reject(req, resp, target.path(), HttpServletResponse.SC_BAD_REQUEST,
+                    "command.rejected", "invalid resource: " + e.getMessage());
             return;
         }
         LwM2mPath path = new LwM2mPath(target.path());
         if (!path.isResource()) {
-            respond(resp, HttpServletResponse.SC_BAD_REQUEST, error("only a single resource can be written"));
+            reject(req, resp, target.path(), HttpServletResponse.SC_BAD_REQUEST,
+                    "command.rejected", "only a single resource can be written");
             return;
         }
         if (node.getId() != path.getResourceId()) {
-            respond(resp, HttpServletResponse.SC_BAD_REQUEST,
-                    error("resource id " + node.getId() + " does not match the path " + target.path()));
+            reject(req, resp, target.path(), HttpServletResponse.SC_BAD_REQUEST, "command.rejected",
+                    "resource id " + node.getId() + " does not match the path " + target.path());
             return;
         }
         send(req, resp, target,
@@ -115,24 +135,29 @@ public class CommandServlet extends HttpServlet {
         String info = req.getPathInfo() == null ? "" : req.getPathInfo();
         int split = info.indexOf('/', 1);
         if (split < 0) {
-            respond(resp, HttpServletResponse.SC_BAD_REQUEST, error("expected /{endpoint}/{path}"));
+            reject(req, resp, info, HttpServletResponse.SC_BAD_REQUEST,
+                    "command.rejected", "expected /{endpoint}/{path}");
             return null;
         }
         String endpoint = info.substring(1, split);
         String path = info.substring(split);
+        MDC.put("device_id", endpoint);
         try {
             LwM2mPath parsed = new LwM2mPath(path);
             if (resourceOnly && !parsed.isResource() && !parsed.isResourceInstance()) {
-                respond(resp, HttpServletResponse.SC_BAD_REQUEST, error("expected a resource path: " + path));
+                reject(req, resp, path, HttpServletResponse.SC_BAD_REQUEST,
+                        "command.rejected", "expected a resource path: " + path);
                 return null;
             }
         } catch (InvalidLwM2mPathException e) {
-            respond(resp, HttpServletResponse.SC_BAD_REQUEST, error("invalid path: " + path));
+            reject(req, resp, path, HttpServletResponse.SC_BAD_REQUEST,
+                    "command.rejected", "invalid path: " + path);
             return null;
         }
         Registration registration = server.getRegistrationService().getByEndpoint(endpoint);
         if (registration == null) {
-            respond(resp, HttpServletResponse.SC_NOT_FOUND, error("no registered client " + endpoint));
+            reject(req, resp, path, HttpServletResponse.SC_NOT_FOUND,
+                    "command.deferred", "no registered client " + endpoint);
             return null;
         }
         return new Target(registration, path);
@@ -143,40 +168,73 @@ public class CommandServlet extends HttpServlet {
         DownlinkDeviceManagementRequest<? extends LwM2mResponse> create(ContentFormat format);
     }
 
-    private void send(HttpServletRequest req, HttpServletResponse resp, Target target, RequestFactory factory)
-            throws IOException {
+    private void send(HttpServletRequest req, HttpServletResponse resp, Target target,
+                      RequestFactory factory) throws IOException {
         ContentFormat format;
         long timeout;
         try {
             format = parseFormat(req.getParameter("format"));
             timeout = parseTimeout(req.getParameter("timeout"));
         } catch (IllegalArgumentException e) {
-            respond(resp, HttpServletResponse.SC_BAD_REQUEST, error(e.getMessage()));
+            reject(req, resp, target.path(), HttpServletResponse.SC_BAD_REQUEST, "command.rejected", e.getMessage());
             return;
         }
         LwM2mResponse response;
         try {
             response = server.send(target.registration(), factory.create(format), timeout * 1000);
         } catch (InvalidRequestException | CodecException | IllegalArgumentException e) {
-            respond(resp, HttpServletResponse.SC_BAD_REQUEST, error("invalid request: " + e.getMessage()));
+            reject(req, resp, target.path(), HttpServletResponse.SC_BAD_REQUEST,
+                    "command.rejected", "invalid request: " + e.getMessage());
             return;
         } catch (ClientSleepingException | RequestRejectedException | RequestCanceledException e) {
-            respond(resp, HttpServletResponse.SC_SERVICE_UNAVAILABLE, error(e.getMessage()));
+            reject(req, resp, target.path(), HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                    "command.deferred", e.getMessage());
             return;
         } catch (InvalidResponseException e) {
-            respond(resp, HttpServletResponse.SC_BAD_GATEWAY, error("invalid device response: " + e.getMessage()));
+            reject(req, resp, target.path(), HttpServletResponse.SC_BAD_GATEWAY,
+                    "command.rejected", "invalid device response: " + e.getMessage());
             return;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            respond(resp, HttpServletResponse.SC_SERVICE_UNAVAILABLE, error("interrupted"));
+            reject(req, resp, target.path(), HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                    "command.deferred", "interrupted");
             return;
         }
 
         Result result = result(response, timeout);
-        if (result.status() != HttpServletResponse.SC_OK) {
-            log.warn("{} {} failed: {}", req.getMethod(), req.getPathInfo(), result.body());
+        String coapCode = result.body().get("code") instanceof String c ? c : null;
+        if (result.status() == HttpServletResponse.SC_OK) {
+            logCommand(req, target.path(), result.status(), coapCode, "command.completed", "ok");
+        } else if (result.status() == HttpServletResponse.SC_GATEWAY_TIMEOUT) {
+            logCommand(req, target.path(), result.status(), coapCode, "command.timeout",
+                    String.valueOf(result.body().get("error")));
+        } else {
+            logCommand(req, target.path(), result.status(), coapCode, "command.rejected",
+                    String.valueOf(result.body()));
         }
         respond(resp, result.status(), result.body());
+    }
+
+    private void reject(HttpServletRequest req, HttpServletResponse resp, String path, int status,
+                        String event, String message) throws IOException {
+        logCommand(req, path, status, null, event, message);
+        respond(resp, status, error(message));
+    }
+
+    private static void logCommand(HttpServletRequest req, String path, int statusCode, String coapCode,
+                                   String event, String detail) {
+        long startNs = req.getAttribute(START_NS_ATTR) instanceof Long v ? v : System.nanoTime();
+        double durationMs = Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
+        boolean warn = statusCode == HttpServletResponse.SC_BAD_REQUEST
+                || (statusCode >= 500 && statusCode != HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        var builder = warn ? log.atWarn() : log.atInfo();
+        builder.addKeyValue("event", event)
+                .addKeyValue("method", req.getMethod())
+                .addKeyValue("path", path)
+                .addKeyValue("status_code", statusCode)
+                .addKeyValue("coap_code", coapCode)
+                .addKeyValue("duration_ms", durationMs)
+                .log("{} {} -> {} ({})", req.getMethod(), path, statusCode, detail);
     }
 
     record Result(int status, Map<String, Object> body) {

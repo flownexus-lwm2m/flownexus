@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <configuration>
+	<define name="RESOLVED_LOG_LEVEL" class="lwm2m.logging.LogLevelPropertyDefiner"/>
+
 	<appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
-		<encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
-			<pattern>%d %-20logger{0} [%p] %m %n</pattern>
+		<encoder class="lwm2m.logging.JsonLogEncoder">
+			<service>leshan</service>
 		</encoder>
 	</appender>
 
-	<root level="INFO">
+	<root level="WARN">
 		<appender-ref ref="CONSOLE"/>
 	</root>
 
-	<logger name="lwm2m" level="DEBUG"/>
+	<logger name="lwm2m" level="${RESOLVED_LOG_LEVEL}"/>
 </configuration>

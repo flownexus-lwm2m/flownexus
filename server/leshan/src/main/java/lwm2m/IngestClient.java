@@ -18,8 +18,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import lwm2m.logging.RequestId;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.spi.LoggingEventBuilder;
 
 /**
  * Posts events to the Django ingest API.
@@ -60,50 +63,87 @@ public class IngestClient {
     }
 
     public void post(String path, Object body) {
+        post(path, body, null);
+    }
+
+    public void post(String path, Object body, String deviceId) {
+        Trace trace = new Trace(RequestId.generate(), deviceId, path);
         String data;
         try {
             data = mapper.writeValueAsString(body);
         } catch (JsonProcessingException e) {
-            log.error("Cannot serialize request to {}", path, e);
+            trace.at(log.atError(), "ingest.serialize_failed").setCause(e)
+                    .log("Cannot serialize request to {}", path);
             return;
         }
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUri + path))
                 .timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
+                .header(RequestId.HEADER, trace.requestId())
                 .POST(HttpRequest.BodyPublishers.ofString(data))
                 .build();
-        log.trace("POST to {}:\n{}", request.uri(), data);
-        send(request, 1);
+        trace.at(log.atDebug(), "ingest.sending").log("POST to {}", request.uri());
+        send(request, trace, 1);
     }
 
-    private void send(HttpRequest request, int attempt) {
+    /** Correlation fields shared by every log line of one ingest request, across retries. */
+    private record Trace(String requestId, String deviceId, String path) {
+        LoggingEventBuilder at(LoggingEventBuilder builder, String event) {
+            return builder.addKeyValue("event", event)
+                    .addKeyValue("request_id", requestId)
+                    .addKeyValue("device_id", deviceId)
+                    .addKeyValue("path", path);
+        }
+    }
+
+    private void send(HttpRequest request, Trace trace, int attempt) {
+        long startNs = System.nanoTime();
         client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                 .whenComplete((response, error) -> {
+                    double durationMs = Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
+                    Integer statusCode = error == null ? response.statusCode() : null;
                     if (error == null && response.statusCode() < 300) {
+                        trace.at(log.atDebug(), "ingest.succeeded")
+                                .addKeyValue("status_code", statusCode)
+                                .addKeyValue("duration_ms", durationMs)
+                                .log("Ingest {} accepted ({})", trace.path(), statusCode);
                         return;
                     }
                     if (error == null && response.statusCode() < 500) {
-                        log.error("{} rejected with {}: {}", request.uri(), response.statusCode(),
-                                response.body());
+                        trace.at(log.atWarn(), "ingest.rejected")
+                                .addKeyValue("status_code", statusCode)
+                                .addKeyValue("duration_ms", durationMs)
+                                .log("{} rejected with {}: {}", request.uri(), statusCode, response.body());
                         return;
                     }
-                    String reason = error != null ? error.toString() : "HTTP " + response.statusCode();
+                    String reason = error != null ? error.toString() : "HTTP " + statusCode;
                     if (attempt >= ATTEMPTS) {
-                        log.error("Dropping request to {} after {} attempts: {}", request.uri(), attempt,
-                                reason);
+                        trace.at(log.atError(), "ingest.dropped")
+                                .addKeyValue("status_code", statusCode)
+                                .addKeyValue("attempt", attempt)
+                                .addKeyValue("duration_ms", durationMs)
+                                .log("Dropping request to {} after {} attempts: {}", request.uri(), attempt,
+                                        reason);
                         return;
                     }
                     if (pendingRetries.incrementAndGet() > MAX_PENDING_RETRIES) {
                         pendingRetries.decrementAndGet();
-                        log.error("Dropping request to {}: too many pending retries", request.uri());
+                        trace.at(log.atError(), "ingest.dropped")
+                                .addKeyValue("attempt", attempt)
+                                .log("Dropping request to {}: too many pending retries", request.uri());
                         return;
                     }
                     long delay = firstRetryMs << (attempt - 1);
-                    log.warn("Request to {} failed ({}), retry in {} ms", request.uri(), reason, delay);
+                    trace.at(log.atWarn(), "ingest.retry_scheduled")
+                            .addKeyValue("status_code", statusCode)
+                            .addKeyValue("attempt", attempt)
+                            .addKeyValue("delay_ms", delay)
+                            .addKeyValue("duration_ms", durationMs)
+                            .log("Request to {} failed ({}), retry in {} ms", request.uri(), reason, delay);
                     retries.schedule(() -> {
                         pendingRetries.decrementAndGet();
-                        send(request, attempt + 1);
+                        send(request, trace, attempt + 1);
                     }, delay, TimeUnit.MILLISECONDS);
                 });
     }

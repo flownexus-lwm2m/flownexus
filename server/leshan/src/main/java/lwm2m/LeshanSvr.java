@@ -60,9 +60,16 @@ public class LeshanSvr {
         try {
             lwm2m.start();
             web.start();
-            log.info("LwM2M server started, command API at {}, ingest at {}", web.getURI(), ingestUri);
+            log.atInfo()
+                    .addKeyValue("event", "gateway.started")
+                    .addKeyValue("command_uri", String.valueOf(web.getURI()))
+                    .addKeyValue("ingest_uri", ingestUri)
+                    .log("LwM2M server started, command API at {}, ingest at {}", web.getURI(), ingestUri);
         } catch (Exception e) {
-            log.error("Unable to start the gateway", e);
+            log.atError()
+                    .addKeyValue("event", "gateway.start_failed")
+                    .setCause(e)
+                    .log("Unable to start the gateway");
             System.exit(1);
         }
     }
