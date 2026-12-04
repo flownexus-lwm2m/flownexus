@@ -22,16 +22,17 @@ discussion.
 Before opening a Pull Request, please run the basic CI tests locally. This
 helps keep the build green and speeds up the review process.
 
-The `Makefile` has one target per CI workflow:
+The `Makefile` mirrors `.github/workflows/ci.yml`:
 
-- **Checks** (`.github/workflows/checks.yml`): unit tests, compliance, docs
-  and the deployment lint. They need only the source checkout:
+- **Checks** (`checks` job in `.github/workflows/ci.yml`): unit tests,
+  compliance, docs and the deployment lint. They need only the source checkout:
   ```bash
   make checks
   ```
-- **System tests** (`.github/workflows/system_test.yml`): Zephyr checkpatch and
-  twister tests, the container images, the gateway contract check, the image
-  smoke test and the E2E scenarios. They need `../zephyr`, Podman or Docker:
+- **System tests** (`zephyr-build` and `system-test` jobs in
+  `.github/workflows/ci.yml`): Zephyr checkpatch and twister tests, the
+  container images, the gateway contract check, the image smoke test and the
+  E2E scenarios. They need `../zephyr`, Podman or Docker:
   ```bash
   make system-test
   ```

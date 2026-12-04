@@ -40,14 +40,21 @@ path. The session writes logs and ``run.json`` below
 ``FLOWNEXUS_E2E_ARTIFACT_ROOT``. The default pytest temporary directory is
 used otherwise. Artifacts are retained after failures.
 
-CI runs the harness tests in ``checks.yml`` (``make test-unit``). The
-workflow ``system_test.yml`` (``make system-test`` locally) builds
-``native_sim`` in ``ci-base`` and runs the twister tests of the client. The
-``gateway-contract`` job runs ``make test-contract`` against the Leshan image.
-The ``e2e`` job runs after it: it builds the Leshan, Django, and Redis images,
-runs ``make image-smoke-test``, then ``make test-e2e``. The scenarios run
-Django from source; the smoke test covers the Django image. On ``push`` the
-job publishes all three images to GHCR.
+Continuous Integration (CI) runs all test tiers through
+``.github/workflows/ci.yml`` (read-only) and ``.github/workflows/release.yml``:
+
+- ``checks`` runs ``make test-unit`` (including ``test_harness.py``), ruff,
+  gitlint on pull requests, the documentation build, and deployment lint.
+- ``zephyr-build`` builds ``native_sim`` in ``ci-base``, runs checkpatch and
+  twister tests, and (when ``run_renode`` is enabled) builds the signed
+  ``nucleo_h753zi`` MCUboot images.
+- ``system-test`` builds the Leshan, Django, and Redis images once, runs
+  ``make test-contract``, ``make image-smoke-test``, and ``make test-e2e``,
+  and (when ``run_renode`` is enabled) runs ``make test-fota-renode``. The E2E
+  scenarios run Django from source; the smoke test covers the Django image.
+- On ``v*`` tag pushes, ``release.yml`` calls ``ci.yml`` with
+  ``run_renode: true`` and publishes all three images to GHCR only after all
+  ``ci.yml`` jobs pass.
 
 To add a scenario, use the ``e2e_context`` fixture, drive the device with
 ``device.shell.command()`` and check the result with ``DjangoApi`` or
