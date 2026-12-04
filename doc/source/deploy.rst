@@ -168,25 +168,47 @@ compressible.
 Release Flow
 ............
 
-#. A push to ``main`` runs "System Tests". It builds the Django, Redis and
-   Leshan images, runs the gateway contract check, the image smoke test and
-   the end-to-end (E2E) scenarios, and pushes the images as
-   ``ghcr.io/<owner>/flownexus-<service>:sha-<short sha>``.
-#. When that run succeeds, the "Deploy" workflow starts for the same commit.
-   It skips the deployment if ``FLOWNEXUS_DASHBOARD_HOST`` is not set, so forks
-   without a server do not fail.
-#. The workflow checks that the three images exist and lists their digests in
-   the job summary. Then it runs ``deploy/ansible/site.yml`` over SSH.
+Production deployments are release-driven and start when a Semantic Versioning
+(SemVer) tag (``vX.Y.Z``) is pushed to ``origin``. Pushes to ``main`` and pull
+requests run the read-only ``CI`` workflow (``.github/workflows/ci.yml``) and
+never push container images or deploy.
+
+To cut a release from a clean, synced ``main`` checkout, run ``make release``
+(backed by ``devtools/release.py``). It runs pre-flight checks, executes the
+full local verification gate (``make test-all build-renode test-fota-renode``),
+groups commits since the previous ``vX.Y.Z`` tag, prompts for ``fix``,
+``minor``, or ``major``, and pushes the annotated tag after confirmation. Pass
+``RELEASE_ARGS="--dry-run --skip-checks"`` to preview the version and commit
+summary without running tests or modifying git state.
+
+#. Pushing a ``v*`` tag triggers the ``Release`` workflow
+   (``.github/workflows/release.yml``). Its ``ci`` job calls ``ci.yml`` with
+   ``run_renode: true`` to run unit tests, compliance, documentation,
+   deployment lint, Zephyr client builds, gateway contract checks, image smoke
+   tests, end-to-end (E2E) scenarios, and Tier-2 Renode MCUboot Firmware
+   Over-the-Air (FOTA) tests.
+#. Only after all ``ci`` jobs pass does the ``publish`` job push the Django,
+   Redis, and Leshan images to GHCR as
+   ``ghcr.io/<owner>/flownexus-<service>:vX.Y.Z`` and ``sha-<short sha>``.
+#. The ``deploy`` job checks out the tag, skips deployment if
+   ``FLOWNEXUS_DASHBOARD_HOST`` is not set (so forks without a server do not
+   fail), verifies the three images exist, and lists their digests in the job
+   summary. Then it builds the documentation (when ``FLOWNEXUS_DOCS_HOST`` is
+   set) and runs ``deploy/ansible/site.yml`` over SSH.
 #. The playbook configures the host, nginx and TLS, syncs the optional sites,
    pulls the images and writes quadlets that reference the image digests. It
    stops Django and Celery, backs up the database, runs the migrations once,
    and restarts all services. It fails if Django or the Celery worker do not
    answer.
-#. The workflow checks each enabled site over HTTPS from the runner.
+#. The workflow checks each enabled site over HTTPS from the runner, then
+   creates the GitHub Release for ``vX.Y.Z`` with generated release notes and
+   the published image digests.
 
-Deployments do not overlap. A manual run of "Deploy" (``workflow_dispatch``)
-deploys the commit given in its ``sha`` input; this is also the rollback path
-(see `Rollback and Restore`_).
+Deployments do not overlap. A manual run of ``Release``
+(``workflow_dispatch``) with a published ``tag`` input (for example ``v0.2.0``)
+skips ``ci`` and ``publish`` and runs ``deploy`` directly against the existing
+GHCR images; use this to roll back or retry a failed deployment (see
+`Rollback and Restore`_).
 
 The playbook changes nginx only through a checked step: it renders the site,
 runs ``nginx -t``, and reloads nginx only if the test passes. If the test
@@ -303,8 +325,9 @@ certificate. A new server needs only these manual steps:
 
       local:~$ ssh-keygen -t ed25519 -C github-actions-deploy -f flownexus_deploy
 
-4. Set the GitHub variables and secrets, then run the "Deploy" workflow
-   manually or push to ``main``.
+4. Set the GitHub variables and secrets, then cut a release with
+   ``make release`` (or run the ``Release`` workflow manually with an existing
+   published ``tag``).
 
 The playbook enables ``ufw`` and allows 22/tcp, 80/tcp, 443/tcp and 5683/udp.
 Set ``flownexus_manage_firewall: false`` in a manual inventory to keep an
@@ -324,7 +347,7 @@ Manual Deployment
 
 .. code-block:: console
 
-   host:~/workspace/flownexus$ make deploy IMAGE_TAG=sha-<short sha>
+   host:~/workspace/flownexus$ make deploy IMAGE_TAG=v0.2.0
 
 Add ``--check --diff --tags host,nginx`` to the ``ansible-playbook`` command to
 preview the host and nginx changes without applying them. The ``stack`` tag
@@ -337,10 +360,12 @@ sites. CI runs it on each pull request.
 Rollback and Restore
 ....................
 
-To roll back, run the "Deploy" workflow manually with the full 40-character
-``sha`` of an older commit. Its images must still exist in GHCR. The playbook
-does not reverse migrations. If the older release cannot read the database,
-also restore the backup that was made before the newer release.
+To roll back or retry a failed deployment, run the ``Release`` workflow
+manually (``workflow_dispatch``) with ``tag`` set to a previously published
+SemVer tag (for example ``v0.2.0``). Its images must still exist in GHCR. The
+workflow skips ``ci`` and ``publish`` and deploys those images directly. The
+playbook does not reverse migrations. If the older release cannot read the
+database, also restore the backup that was made before the newer release.
 
 If the backup or the migration fails, the deployment stops with Django and
 Celery stopped, and the quadlets already reference the new images. Roll back

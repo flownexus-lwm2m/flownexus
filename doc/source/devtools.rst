@@ -19,12 +19,28 @@ Run Zephyr checkpatch on the native_sim client (needs the Zephyr tree in
 CI Targets
 ..........
 
-``make checks`` runs what the CI workflow ``checks.yml`` runs: the unit
-tests, compliance, the documentation build and the deployment lint.
-``make system-test`` runs what ``system_test.yml`` runs: checkpatch, the
-native_sim build and twister tests, the container images, the gateway
-contract check, the image smoke test and the end-to-end (E2E) scenarios.
-``make test-all`` runs both.
+The read-only Continuous Integration (CI) workflow ``.github/workflows/ci.yml``
+runs three jobs on pull requests, pushes to ``main``, and manual dispatches
+(with ``run_renode`` defaulting to ``true`` on ``workflow_dispatch`` so Tier-2
+Renode tests can run on any branch before tagging). The release workflow
+``.github/workflows/release.yml`` reuses ``ci.yml`` with ``run_renode: true``
+on ``v*`` tags before publishing images, deploying, and creating the GitHub
+Release.
+
+``make checks`` runs what the ``checks`` job in ``ci.yml`` runs: unit tests,
+compliance, the documentation build, and deployment lint. ``make system-test``
+runs what the ``zephyr-build`` and ``system-test`` jobs in ``ci.yml`` run:
+checkpatch, the native_sim build and twister tests, container images, the
+gateway contract check, the image smoke test, and the end-to-end (E2E)
+scenarios. ``make test-all`` runs both.
+
+``make release`` (backed by ``devtools/release.py``) runs pre-flight checks on
+``main``, executes ``make test-all build-renode test-fota-renode``, groups
+commits since the latest ``vX.Y.Z`` tag, prompts for ``fix``, ``minor``, or
+``major``, and creates and pushes the annotated tag. Preview without running
+tests or modifying git state::
+
+  host:~/flownexus$ make release RELEASE_ARGS="--dry-run --skip-checks"
 
 Unit Tests
 ..........
@@ -39,7 +55,7 @@ Java::
 
   host:~/flownexus$ make test-leshan
 
-Run all unit tests (Django, Leshan and the E2E harness tests)::
+Run all unit tests (Django, Leshan, the E2E harness, and the release helper)::
 
   host:~/flownexus$ make test-unit
 
