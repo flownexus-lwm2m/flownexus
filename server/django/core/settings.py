@@ -15,6 +15,8 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from core.logging import resolve_log_level
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -45,57 +47,89 @@ CSRF_TRUSTED_ORIGINS = [
     if origin.strip()
 ]
 
+LOG_LEVEL = resolve_log_level()
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {
-        "verbose": {
-            "format": "{levelname} {asctime} {module} {process:d} {thread:d} {message}",
-            "style": "{",
-        },
-        "simple": {
-            "format": "{levelname} {module}: {message}",
-            "style": "{",
+        "json": {
+            "()": "core.logging.JsonFormatter",
         },
     },
     "handlers": {
         "console": {
-            "level": "INFO",
             "class": "logging.StreamHandler",
-            "formatter": "simple",
-        },
-        "console_debug": {
-            "level": "DEBUG",
-            "class": "logging.StreamHandler",
-            "formatter": "simple",
+            "formatter": "json",
+            "stream": "ext://sys.stdout",
         },
     },
+    "root": {
+        "handlers": ["console"],
+        "level": "WARNING",
+    },
     "loggers": {
-        "": {  # Root logger
-            "handlers": ["console_debug"],
-            "level": "DEBUG",
+        "core": {
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
             "propagate": False,
         },
         "sensordata": {
             "handlers": ["console"],
-            "level": "INFO",
+            "level": LOG_LEVEL,
             "propagate": False,
         },
         "frontend": {
-            "handlers": ["console_debug"],
-            "level": "DEBUG",
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
             "propagate": False,
         },
-        "celery": {
+        "flownexus.audit": {
             "handlers": ["console"],
             "level": "INFO",
+            "propagate": False,
         },
-        "django.server": {
+        "django": {
             "handlers": ["console"],
             "level": "WARNING",
             "propagate": False,
         },
-        "core.request_logging": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "django.server": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "celery": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "kombu": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "amqp": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "urllib3": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "uvicorn.access": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "uvicorn.error": {
             "handlers": ["console"],
             "level": "INFO",
             "propagate": False,

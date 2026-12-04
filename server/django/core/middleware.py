@@ -8,62 +8,84 @@ import logging
 import re
 import time
 
+from core.logging import (
+    actor_from_user,
+    client_ip,
+    generate_request_id,
+    get_logger,
+    log_context,
+    validate_request_id,
+)
 from sensordata.models import Site, SiteMembership
 
-logger = logging.getLogger("core.request_logging")
+log = get_logger("core.request_logging")
 UNASSIGNED_SITE_KEY = "unassigned"
 
 
 class RequestLoggingMiddleware:
-    """Middleware to log requests with configurable levels for different paths."""
+    """Bind X-Request-ID correlation context and emit structured HTTP summaries."""
 
     def __init__(self, get_response):
         self.get_response = get_response
-        # Patterns to log at DEBUG level (high-frequency/noisy endpoints)
         self.debug_patterns = [
-            re.compile(r"^/\?view="),  # Dashboard polling
-            re.compile(r"^/flownexus/ingest/"),  # Data ingestion
+            re.compile(r"^/\?view="),
+            re.compile(r"^/flownexus/ingest/"),
         ]
 
     def __call__(self, request):
-        start_time = time.monotonic()
-        response = self.get_response(request)
-        duration = time.monotonic() - start_time
-
-        # Check if this is a high-frequency endpoint that should be DEBUG
-        is_debug_endpoint = any(
-            pattern.match(request.get_full_path()) for pattern in self.debug_patterns
+        request_id = (
+            validate_request_id(request.META.get("HTTP_X_REQUEST_ID")) or generate_request_id()
         )
+        request.request_id = request_id
+        start_time = time.monotonic()
 
-        # Get content size: check Content-Length header first, fall back to len(content)
-        content_length = response.get("Content-Length")
-        if content_length is not None:
-            size = content_length
-        elif hasattr(response, "content"):
-            size = len(response.content)
-        else:
-            size = "-"
+        with log_context(request_id=request_id):
+            response = self.get_response(request)
+            duration_ms = (time.monotonic() - start_time) * 1000.0
+            response["X-Request-ID"] = request_id
 
-        if is_debug_endpoint:
-            logger.debug(
-                "%s %s %s %s (%.3fs)",
-                request.method,
-                request.path,
-                response.status_code,
-                size,
-                duration,
+            status_code = response.status_code
+            user = getattr(request, "user", None)
+            actor = actor_from_user(user) if getattr(user, "is_authenticated", False) else None
+            req_log = log.bind(method=request.method, path=request.path, status_code=status_code)
+
+            if status_code == 403:
+                req_log.audit(
+                    "auth.permission_denied",
+                    f"Permission denied for {request.method} {request.path}",
+                    outcome="denied",
+                    actor=actor_from_user(user),
+                    remote_addr=client_ip(request),
+                )
+
+            if request.path == "/healthz" and status_code == 200:
+                req_log.debug("http.healthz", "GET /healthz 200", duration_ms=duration_ms)
+                return response
+
+            response_bytes = None if response.streaming else len(response.content)
+
+            is_debug_endpoint = any(
+                pattern.match(request.get_full_path()) for pattern in self.debug_patterns
             )
-        else:
-            logger.info(
-                "%s %s %s %s (%.3fs)",
-                request.method,
-                request.path,
-                response.status_code,
-                size,
-                duration,
-            )
 
-        return response
+            if status_code >= 500:
+                level = logging.ERROR
+            elif status_code >= 400:
+                level = logging.WARNING
+            elif is_debug_endpoint:
+                level = logging.DEBUG
+            else:
+                level = logging.INFO
+
+            req_log.log(
+                level,
+                "http.request",
+                f"{request.method} {request.path} {status_code}",
+                actor=actor,
+                response_bytes=response_bytes,
+                duration_ms=duration_ms,
+            )
+            return response
 
 
 class SiteContextMiddleware:
@@ -73,8 +95,9 @@ class SiteContextMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        # Only process for authenticated users
-        if request.user.is_authenticated:
+        if not request.user.is_authenticated:
+            return self.get_response(request)
+        with log_context(actor=actor_from_user(request.user)):
             # Set site context
             site_id = request.session.get("current_site_id")
             request.current_site_key = None
@@ -129,8 +152,7 @@ class SiteContextMiddleware:
                 # No site selected, use default
                 request.site = self._get_default_site(request)
 
-        response = self.get_response(request)
-        return response
+            return self.get_response(request)
 
     def _get_default_site(self, request):
         """Get the first available site for the user."""

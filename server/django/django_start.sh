@@ -27,11 +27,13 @@ run() {
             ;;
         web)
             exec uvicorn core.asgi:application --host 0.0.0.0 --port 8000 \
-                --workers "${DJANGO_WORKERS:-2}"
+                --workers "${DJANGO_WORKERS:-2}" \
+                --no-access-log \
+                --log-config core/uvicorn_log_config.json
             ;;
         worker)
             # gevent keeps memory low; the worker mostly waits for HTTP responses.
-            exec celery -A core worker --loglevel=info -P gevent -c 100
+            exec celery -A core -q worker -P gevent -c 100
             ;;
         *)
             echo "Unknown command: $1" >&2
