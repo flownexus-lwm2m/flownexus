@@ -1,0 +1,90 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+data_dir: /tmp
+
+sources:
+  dev_logs:
+    type: file
+    include:
+      - /var/log/flownexus/*.jsonl
+    read_from: beginning
+    fingerprint:
+      strategy: device_and_inode
+
+transforms:
+  # Keep JSON normalization in sync with deploy/ansible/roles/observability/templates/vector.yaml.j2.
+  parse_dev_logs:
+    type: remap
+    inputs:
+      - dev_logs
+    source: |
+      raw_msg = string(.message) ?? ""
+      if strip_whitespace(raw_msg) == "" {
+        abort
+      }
+      parsed, err = parse_json(raw_msg)
+      if err == null && is_object(parsed) {
+        . = parsed
+        if !exists(.service) || !is_string(.service) {
+          .service = "django"
+        }
+        if !exists(.category) || (.category != "ops" && .category != "audit") {
+          .category = "ops"
+        }
+        if !exists(.ts) {
+          .ts = format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ")
+        }
+        if !exists(.msg) {
+          .msg = raw_msg
+        }
+      } else {
+        . = {
+          "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
+          "level": "INFO",
+          "service": "dev",
+          "category": "ops",
+          "event": "dev.log",
+          "msg": raw_msg,
+        }
+      }
+
+  filter_audit:
+    type: filter
+    inputs:
+      - parse_dev_logs
+    condition: '.category == "audit"'
+
+sinks:
+  victorialogs_ops:
+    type: http
+    inputs:
+      - parse_dev_logs
+    uri: "http://victorialogs-ops:9428/ops/insert/jsonline?_stream_fields=service,category&_msg_field=msg&_time_field=ts"
+    healthcheck:
+      enabled: false
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    request:
+      headers:
+        Content-Type: application/stream+json
+
+  victorialogs_audit:
+    type: http
+    inputs:
+      - filter_audit
+    uri: "http://victorialogs-audit:9429/audit/insert/jsonline?_stream_fields=service,category&_msg_field=msg&_time_field=ts"
+    healthcheck:
+      enabled: false
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    request:
+      headers:
+        Content-Type: application/stream+json

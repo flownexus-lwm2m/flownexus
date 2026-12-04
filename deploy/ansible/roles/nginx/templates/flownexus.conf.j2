@@ -16,6 +16,30 @@
 #
 # nginx handles HTTP/HTTPS only; LwM2M CoAP (5683/udp) goes directly to Leshan.
 
+map $status $flownexus_log_level {
+    ~^5     ERROR;
+    ~^4     WARNING;
+    default INFO;
+}
+
+log_format flownexus_json escape=json
+    '{"ts":"$time_iso8601",'
+    '"level":"$flownexus_log_level",'
+    '"service":"nginx",'
+    '"category":"ops",'
+    '"event":"nginx.request",'
+    '"msg":"$request_method $uri $status",'
+    '"request_id":"$request_id",'
+    '"host":"$host",'
+    '"method":"$request_method",'
+    '"path":"$uri",'
+    '"status_code":$status,'
+    '"response_bytes":$body_bytes_sent,'
+    '"request_time_s":$request_time,'
+    '"remote_addr":"$remote_addr",'
+    '"upstream_status":"$upstream_status",'
+    '"user_agent":"$http_user_agent"}';
+
 {% if flownexus_landing_host %}
 # --------------------------------------------------------------------------
 # {{ flownexus_landing_host }} — Landing page
@@ -52,8 +76,8 @@ server {
     gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml;
 
-    access_log /var/log/nginx/{{ flownexus_landing_host }}-access.log;
-    error_log  /var/log/nginx/{{ flownexus_landing_host }}-error.log;
+    access_log /var/log/nginx/access.json.log flownexus_json;
+    error_log  /var/log/nginx/error.log warn;
 }
 {% endif %}
 
@@ -97,8 +121,8 @@ server {
     gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml;
 
-    access_log /var/log/nginx/{{ flownexus_docs_host }}-access.log;
-    error_log  /var/log/nginx/{{ flownexus_docs_host }}-error.log;
+    access_log /var/log/nginx/access.json.log flownexus_json;
+    error_log  /var/log/nginx/error.log warn;
 }
 {% endif %}
 
@@ -147,8 +171,8 @@ server {
         try_files $uri =404;
     }
 
-    access_log /var/log/nginx/{{ flownexus_fw_host }}-access.log;
-    error_log  /var/log/nginx/{{ flownexus_fw_host }}-error.log;
+    access_log /var/log/nginx/access.json.log flownexus_json;
+    error_log  /var/log/nginx/error.log warn;
 }
 
 # --------------------------------------------------------------------------
@@ -188,6 +212,7 @@ server {
         proxy_set_header X-Forwarded-For   $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Request-ID      $request_id;
 
         # WebSocket support
         proxy_http_version 1.1;
@@ -195,8 +220,8 @@ server {
         proxy_set_header Connection $connection_upgrade;
     }
 
-    access_log /var/log/nginx/{{ flownexus_dashboard_host }}-access.log;
-    error_log  /var/log/nginx/{{ flownexus_dashboard_host }}-error.log;
+    access_log /var/log/nginx/access.json.log flownexus_json;
+    error_log  /var/log/nginx/error.log warn;
 }
 
 # --------------------------------------------------------------------------
@@ -224,10 +249,61 @@ server {
         proxy_set_header X-Forwarded-For   $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Request-ID      $request_id;
     }
 
     gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml;
+}
+
+# --------------------------------------------------------------------------
+# localhost:{{ flownexus_observability_proxy_port }} — Read-only VictoriaLogs proxy (SSH tunnel only)
+# --------------------------------------------------------------------------
+server {
+    listen 127.0.0.1:{{ flownexus_observability_proxy_port }};
+    server_name localhost;
+
+    access_log off;
+
+    location ~ ^/ops/select/ {
+        limit_except GET HEAD POST {
+            deny all;
+        }
+        proxy_pass http://127.0.0.1:9428;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+
+    location ~ ^/audit/select/ {
+        limit_except GET HEAD POST {
+            deny all;
+        }
+        proxy_pass http://127.0.0.1:9429;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+
+    location = /ops/health {
+        limit_except GET HEAD {
+            deny all;
+        }
+        proxy_pass http://127.0.0.1:9428;
+    }
+
+    location = /audit/health {
+        limit_except GET HEAD {
+            deny all;
+        }
+        proxy_pass http://127.0.0.1:9429;
+    }
+
+    location / {
+        return 403;
+    }
 }
 
 # --------------------------------------------------------------------------

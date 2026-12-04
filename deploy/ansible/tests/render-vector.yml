@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Renders the Vector config with the deployment variables; used by tests/vector-test.
+
+- name: Render the Vector configuration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/flownexus/defaults/main.yml
+  tasks:
+    - name: Render the template
+      ansible.builtin.template:
+        src: ../roles/observability/templates/vector.yaml.j2
+        dest: "{{ output }}"
+        mode: "0644"

@@ -32,6 +32,8 @@ flownexus_web_root: /var/www/flownexus
 flownexus_data_dir: "{{ flownexus_home }}/data"
 flownexus_backup_dir: "{{ flownexus_home }}/backups"
 flownexus_backup_keep: 30
+flownexus_logs_ops_dir: "{{ flownexus_home }}/logs/ops"
+flownexus_logs_audit_dir: "{{ flownexus_home }}/logs/audit"
 flownexus_config_dir: "{{ flownexus_home }}/.config/flownexus"
 flownexus_state_dir: "{{ flownexus_home }}/.local/state/flownexus"
 # Database location of the git-checkout deployment; copied once if present
@@ -50,8 +52,13 @@ flownexus_manage_firewall: true
 # Empty: generate a key on the server once and keep it
 flownexus_django_secret_key: ""
 flownexus_django_workers: 2
+flownexus_log_level: "INFO"
 # True: send relative /binaries/... 5/0/1 Package URIs for legacy firmware
 flownexus_firmware_relative_uri: false
+
+# Observability (VictoriaLogs + Vector + localhost read-only proxy)
+flownexus_victorialogs_image: "docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1"
+flownexus_observability_proxy_port: 9430
 
 # Registry login for private images; empty for public images
 flownexus_registry_username: ""

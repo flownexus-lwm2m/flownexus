@@ -1,0 +1,183 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+{{ ansible_managed | comment }}
+
+data_dir: /var/lib/vector
+
+sources:
+  flownexus_journald:
+    type: journald
+    include_matches:
+      _SYSTEMD_USER_UNIT:
+        - flownexus-django.service
+        - flownexus-celery.service
+        - flownexus-leshan.service
+        - flownexus-redis.service
+
+  nginx_access:
+    type: file
+    include:
+      - /var/log/nginx/access.json.log
+    fingerprint:
+      strategy: device_and_inode
+
+  nginx_error:
+    type: file
+    include:
+      - /var/log/nginx/error.log
+    fingerprint:
+      strategy: device_and_inode
+
+transforms:
+  # Keep JSON normalization in sync with server/observability/vector-dev.yaml.
+  parse_journald:
+    type: remap
+    inputs:
+      - flownexus_journald
+    source: |
+      unit = string(._SYSTEMD_USER_UNIT) ?? ""
+      fallback_service = if unit == "flownexus-django.service" {
+        "django"
+      } else if unit == "flownexus-celery.service" {
+        "celery"
+      } else if unit == "flownexus-leshan.service" {
+        "leshan"
+      } else if unit == "flownexus-redis.service" {
+        "redis"
+      } else {
+        "unknown"
+      }
+
+      raw_msg = string(.message) ?? ""
+      if strip_whitespace(raw_msg) == "" {
+        abort
+      }
+      parsed, err = parse_json(raw_msg)
+      if err == null && is_object(parsed) {
+        . = parsed
+        if !exists(.service) || !is_string(.service) {
+          .service = fallback_service
+        }
+        if !exists(.category) || (.category != "ops" && .category != "audit") {
+          .category = "ops"
+        }
+        if !exists(.ts) {
+          .ts = format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ")
+        }
+        if !exists(.msg) {
+          .msg = raw_msg
+        }
+      } else {
+        . = {
+          "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
+          "level": "INFO",
+          "service": fallback_service,
+          "category": "ops",
+          "event": fallback_service + ".log",
+          "msg": raw_msg,
+        }
+      }
+
+  parse_nginx_access:
+    type: remap
+    inputs:
+      - nginx_access
+    source: |
+      raw_msg = string(.message) ?? ""
+      if strip_whitespace(raw_msg) == "" {
+        abort
+      }
+      parsed, err = parse_json(raw_msg)
+      if err == null && is_object(parsed) {
+        . = parsed
+        if exists(.request_time_s) {
+          secs, ferr = to_float(.request_time_s)
+          if ferr == null {
+            .duration_ms = round(secs * 1000.0, precision: 2)
+          }
+          del(.request_time_s)
+        }
+        .service = "nginx"
+        .category = "ops"
+      } else {
+        . = {
+          "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
+          "level": "WARNING",
+          "service": "nginx",
+          "category": "ops",
+          "event": "nginx.access_parse_error",
+          "msg": raw_msg,
+        }
+      }
+
+  parse_nginx_error:
+    type: remap
+    inputs:
+      - nginx_error
+    source: |
+      raw_msg = string(.message) ?? ""
+      if strip_whitespace(raw_msg) == "" {
+        abort
+      }
+      . = {
+        "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
+        "level": "ERROR",
+        "service": "nginx",
+        "category": "ops",
+        "event": "nginx.error",
+        "msg": raw_msg,
+      }
+
+  filter_audit:
+    type: filter
+    inputs:
+      - parse_journald
+      - parse_nginx_access
+      - parse_nginx_error
+    condition: '.category == "audit"'
+
+sinks:
+  victorialogs_ops:
+    type: http
+    inputs:
+      - parse_journald
+      - parse_nginx_access
+      - parse_nginx_error
+    uri: "http://127.0.0.1:9428/ops/insert/jsonline?_stream_fields=service,category&_msg_field=msg&_time_field=ts"
+    compression: gzip
+    healthcheck:
+      enabled: false
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    request:
+      headers:
+        Content-Type: application/stream+json
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: drop_newest
+
+  victorialogs_audit:
+    type: http
+    inputs:
+      - filter_audit
+    uri: "http://127.0.0.1:9429/audit/insert/jsonline?_stream_fields=service,category&_msg_field=msg&_time_field=ts"
+    compression: gzip
+    healthcheck:
+      enabled: false
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    request:
+      headers:
+        Content-Type: application/stream+json
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: block

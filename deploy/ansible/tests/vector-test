@@ -1,0 +1,51 @@
+#!/bin/sh
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Render the production Vector template and validate both production and local
+# dev Vector configurations (YAML schema, VRL transforms, and sinks) in a
+# Vector container.
+
+set -eu
+
+runtime="${CONTAINER_RUNTIME:-}"
+if [ -z "$runtime" ]; then
+    if podman info > /dev/null 2>&1; then runtime=podman; else runtime=docker; fi
+fi
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$here/../../.." && pwd)
+vector_image="${VECTOR_IMAGE:-$(sed -n 's/.*image: \(docker\.io\/timberio\/vector[^ ]*\).*/\1/p' "$repo_root/server/compose.observability.yml" | head -n 1)}"
+work=$(mktemp -d)
+container="flownexus-vector-test-$$"
+
+cleanup() {
+    "$runtime" rm -f "$container" > /dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+validate_config() {
+    label="$1"
+    path="$2"
+    printf '%s\n' "== $label"
+    "$runtime" rm -f "$container" > /dev/null 2>&1 || true
+    # Copy instead of bind mounts, so a remote container daemon works too.
+    "$runtime" create --name "$container" "$vector_image" \
+        validate --no-environment --skip-healthchecks --deny-warnings \
+        /tmp/vector-validate.yaml > /dev/null
+    "$runtime" cp "$path" "$container:/tmp/vector-validate.yaml"
+    "$runtime" start -a "$container"
+}
+
+prod_conf="$work/vector.yaml"
+(cd "$here/.." && uv run --only-group deploy ansible-playbook -i localhost, \
+    -e "output=$prod_conf" tests/render-vector.yml > "$work/render.log") \
+    || { cat "$work/render.log" >&2; exit 1; }
+
+validate_config "production vector.yaml.j2" "$prod_conf"
+validate_config "dev vector-dev.yaml" "$repo_root/server/observability/vector-dev.yaml"
+
+printf '%s\n' "vector tests passed"

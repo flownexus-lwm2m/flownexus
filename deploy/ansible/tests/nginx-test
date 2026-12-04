@@ -87,6 +87,51 @@ run_case() {
     sleep 1
 }
 
+expect_obs() {
+    method="$1"
+    path="$2"
+    want="$3"
+    code=$("$runtime" exec "$container" curl --path-as-is -sS -o /dev/null -w '%{http_code}' \
+        -X "$method" "http://127.0.0.1:9430$path")
+    if [ "$code" != "$want" ]; then
+        printf 'FAIL obs %s %s: got %s, expected %s\n' "$method" "$path" "$code" "$want" >&2
+        exit 1
+    fi
+    printf 'ok   obs %s %s -> %s\n' "$method" "$path" "$code"
+}
+
+check_observability_proxy() {
+    # Allowed read-only endpoints reach proxy_pass -> 502 (no VictoriaLogs running in test container)
+    expect_obs GET  /ops/select/vmui/ 502
+    expect_obs GET  /audit/select/vmui/ 502
+    expect_obs POST /ops/select/logsql/query 502
+    expect_obs POST /audit/select/logsql/query 502
+    expect_obs GET  /ops/health 502
+    expect_obs GET  /audit/health 502
+
+    # Disallowed HTTP methods on read endpoints must be blocked
+    expect_obs DELETE /ops/select/logsql/query 403
+    expect_obs PUT    /audit/select/logsql/query 403
+    expect_obs POST   /ops/health 403
+
+    # Write, delete, internal, flags, root, and path-traversal attempts must return 403
+    expect_obs POST /ops/insert/jsonline 403
+    expect_obs POST /audit/insert/jsonline 403
+    expect_obs POST /insert/jsonline 403
+    expect_obs POST /ops/delete/run_task 403
+    expect_obs POST /audit/delete/run_task 403
+    expect_obs POST /delete/run_task 403
+    expect_obs POST /ops/internal/partition/snapshot/create 403
+    expect_obs POST /audit/internal/partition/snapshot/create 403
+    expect_obs GET  /internal/resetRollupResultCache 403
+    expect_obs GET  /ops/flags 403
+    expect_obs GET  /audit/flags 403
+    expect_obs GET  /flags 403
+    expect_obs GET  / 403
+    expect_obs POST /ops/select/../insert/jsonline 403
+    expect_obs POST /ops/select/%2e%2e/insert/jsonline 403
+}
+
 run_case customer \
     flownexus_dashboard_host=dashboard.customer.test \
     flownexus_fw_host=updates.customer.test
@@ -99,6 +144,7 @@ expect "https://dashboard.customer.test:$https_port/admin/login/" dashboard.cust
 expect "https://updates.customer.test:$https_port/binaries/test.bin" updates.customer.test "$https_port" 200
 expect "https://updates.customer.test:$https_port/" updates.customer.test "$https_port" 404
 expect "http://updates.customer.test:$http_port/binaries/test.bin" updates.customer.test "$http_port" 301
+check_observability_proxy
 
 run_case all-sites \
     flownexus_dashboard_host=dashboard.example.test \
@@ -110,5 +156,6 @@ expect "https://docs.example.test:$https_port/guide" docs.example.test "$https_p
 expect "https://dashboard.example.test:$https_port/admin/login/" dashboard.example.test "$https_port" 502
 expect "https://fw.example.test:$https_port/binaries/test.bin" fw.example.test "$https_port" 200
 expect "http://docs.example.test:$http_port/" docs.example.test "$http_port" 301
+check_observability_proxy
 
 printf '%s\n' "nginx tests passed"

@@ -12,17 +12,23 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import yaml
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE = ROOT_DIR / "server/compose.yml"
+OBS_COMPOSE_FILE = ROOT_DIR / "server/compose.observability.yml"
 SCENARIO_DIR = ROOT_DIR / "devtools/mock/scenarios"
 SIM_CONFIG = ROOT_DIR / "devtools/mock/config.yaml"
 
 processes = []
+log_handles = []
 redis_started = False
+observability_started = False
+observability_log_dir: Path | None = None
 
 
 def build_env(db_path):
@@ -30,6 +36,7 @@ def build_env(db_path):
     env["DJANGO_DB_PATH"] = str(db_path)
     env["LESHAN_URI"] = "http://localhost:8081"
     env["PYTHONPATH"] = str(ROOT_DIR / "server/django")
+    env["PYTHONUNBUFFERED"] = "1"
     return env
 
 
@@ -70,9 +77,15 @@ def run_command(command, env, description, cwd=ROOT_DIR, quiet=False):
         sys.exit(f"{description} failed")
 
 
-def start_process(command, env, description, cwd=ROOT_DIR, quiet=False):
-    stdout = subprocess.DEVNULL if quiet else None
-    stderr = subprocess.DEVNULL if quiet else None
+def start_process(command, env, description, cwd=ROOT_DIR, quiet=False, log_path=None):
+    if log_path is not None:
+        handle = open(log_path, "a", encoding="utf-8", buffering=1)
+        log_handles.append(handle)
+        stdout = handle
+        stderr = subprocess.STDOUT
+    else:
+        stdout = subprocess.DEVNULL if quiet else None
+        stderr = subprocess.DEVNULL if quiet else None
     process = subprocess.Popen(
         command,
         cwd=cwd,
@@ -103,6 +116,24 @@ def shutdown(signum=None, frame=None):
                 os.killpg(os.getpgid(process.pid), signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+    for handle in log_handles:
+        try:
+            handle.close()
+        except OSError:
+            pass
+
+    if observability_started:
+        obs_env = os.environ.copy()
+        if observability_log_dir is not None:
+            obs_env["OBSERVABILITY_LOG_DIR"] = str(observability_log_dir)
+        subprocess.run(
+            ["podman-compose", "-f", str(OBS_COMPOSE_FILE), "down"],
+            cwd=ROOT_DIR,
+            env=obs_env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     if redis_started:
         subprocess.run(
@@ -154,18 +185,24 @@ def setup_database(env, scenario_name, quiet):
     print("Database setup complete.")
 
 
-def wait_for_django():
-    import requests
+def _http_status(url: str, timeout: float = 1.0) -> int | None:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.status
+    except urllib.error.HTTPError as err:
+        return err.code
+    except urllib.error.URLError, TimeoutError, OSError:
+        return None
 
+
+def wait_for_django():
     print("Waiting for Django...")
     for _ in range(30):
-        try:
-            response = requests.get("http://localhost:8000", timeout=1)
-            if response.status_code < 500:
-                print("Django is ready!")
-                return
-        except requests.RequestException:
-            time.sleep(1)
+        status = _http_status("http://localhost:8000/healthz", timeout=1)
+        if status is not None and status < 500:
+            print("Django is ready!")
+            return
+        time.sleep(1)
 
     sys.exit("Django did not become ready in time")
 
@@ -190,12 +227,31 @@ def print_login_info(scenario_name, scenario):
         print(f"\nDefault Login: {admin_user['username']} / {admin_user['password']}")
 
 
+def wait_for_victorialogs():
+    print("Waiting for VictoriaLogs (ops + audit)...")
+    urls = ("http://127.0.0.1:9428/ops/health", "http://127.0.0.1:9429/audit/health")
+    for _ in range(30):
+        if all(_http_status(url, timeout=1) == 200 for url in urls):
+            print("VictoriaLogs is ready!")
+            return
+        time.sleep(1)
+
+    sys.exit("VictoriaLogs did not become ready in time")
+
+
 def main():
-    global redis_started
+    global redis_started, observability_started, observability_log_dir
 
     parser = argparse.ArgumentParser(description="Run the flownexus mock environment")
     parser.add_argument("--scenario", default="default", help="Scenario config name")
     parser.add_argument("--fresh", action="store_true", help="Delete existing temp database")
+    parser.add_argument(
+        "--no-observability",
+        dest="observability",
+        action="store_false",
+        help="Skip starting local VictoriaLogs (ops + audit) and Vector",
+    )
+    parser.set_defaults(observability=True)
     parser.add_argument("-v", "--verbose", action="store_true", help="Show subprocess output")
     args = parser.parse_args()
 
@@ -211,6 +267,17 @@ def main():
     env = build_env(db_path)
     quiet = not args.verbose
 
+    django_log_path = None
+    celery_log_path = None
+    if args.observability:
+        observability_log_dir = temp_dir / f"flownexus_mock_logs_{args.scenario}"
+        observability_log_dir.mkdir(parents=True, exist_ok=True)
+        django_log_path = observability_log_dir / "django.jsonl"
+        celery_log_path = observability_log_dir / "celery.jsonl"
+        if args.fresh:
+            for log_file in (django_log_path, celery_log_path):
+                log_file.write_text("", encoding="utf-8")
+
     print(f"Using temporary database: {db_path}")
     setup_database(env, args.scenario, quiet)
 
@@ -224,17 +291,30 @@ def main():
     redis_started = True
     time.sleep(2)
 
+    if args.observability and observability_log_dir is not None:
+        print("--- Starting VictoriaLogs & Vector ---")
+        obs_env = os.environ.copy()
+        obs_env["OBSERVABILITY_LOG_DIR"] = str(observability_log_dir)
+        run_command(
+            ["podman-compose", "-f", str(OBS_COMPOSE_FILE), "up", "-d"],
+            obs_env,
+            "Observability stack startup",
+            quiet=quiet,
+        )
+        observability_started = True
+        wait_for_victorialogs()
+
     print("--- Starting Django ---")
     start_process(
         ["uv", "run", "--no-dev", "python", "server/django/manage.py", "runserver", "0.0.0.0:8000"],
         env,
         "Django",
         quiet=quiet,
+        log_path=django_log_path,
     )
     wait_for_django()
 
     print("--- Starting Celery ---")
-    celery_loglevel = "info" if args.verbose else "warning"
     start_process(
         [
             "uv",
@@ -243,8 +323,8 @@ def main():
             "celery",
             "-A",
             "core",
+            "-q",
             "worker",
-            f"--loglevel={celery_loglevel}",
             "-P",
             "gevent",
             "-c",
@@ -254,6 +334,7 @@ def main():
         "Celery",
         cwd=ROOT_DIR / "server/django",
         quiet=quiet,
+        log_path=celery_log_path,
     )
 
     print("--- Starting Simulation ---")
@@ -277,6 +358,9 @@ def main():
     print("Mock Environment is UP!")
     print(f"Scenario: {args.scenario}")
     print("Dashboard: http://localhost:8000")
+    if args.observability:
+        print("Ops Logs UI:   http://127.0.0.1:9428/ops/select/vmui/")
+        print("Audit Logs UI: http://127.0.0.1:9429/audit/select/vmui/")
     print(f"Database: {db_path}")
     print("=" * 60)
     print_login_info(args.scenario, scenario)

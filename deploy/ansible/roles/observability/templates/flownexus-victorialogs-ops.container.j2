@@ -1,0 +1,25 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+{{ ansible_managed | comment }}
+[Unit]
+Description=flownexus VictoriaLogs operational log store
+After=network-online.target
+
+[Container]
+ContainerName=flownexus-victorialogs-ops
+Image={{ observability_victorialogs_digest_image }}
+LogDriver=journald
+PublishPort=127.0.0.1:9428:9428
+Volume={{ flownexus_logs_ops_dir }}:/victoria-logs-data:z
+Exec=-storageDataPath=/victoria-logs-data -httpListenAddr=:9428 -http.pathPrefix=/ops -retentionPeriod=90d -retention.maxDiskSpaceUsageBytes=2GiB
+
+[Service]
+MemoryMax=512M
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -72,10 +72,11 @@ doc-generate:
 	mkdir -p doc/build/generated
 	uv run --group docs python server/django/manage.py generate_openapi -o doc/build/generated/openapi-schema.yaml
 
-# Lint the deployment and test the rendered nginx config in a container
+# Lint the deployment and test the rendered nginx and Vector configs in containers
 deploy-test:
 	cd deploy/ansible && uv run --only-group deploy ansible-lint
 	deploy/ansible/tests/nginx-test
+	deploy/ansible/tests/vector-test
 
 # --- System tests ---
 
@@ -162,11 +163,11 @@ doc: doc-generate
 
 # Start a mock simulation session for frontend development (default scenario)
 run-mock:
-	python3 devtools/mock/run_full_stack.py --fresh
+	uv run --group mock python devtools/mock/run_full_stack.py --fresh
 
 # Start mock environment with multi-site scenario for RBAC testing
 run-mock-multi-site:
-	python3 devtools/mock/run_full_stack.py --scenario multi-site --fresh
+	uv run --group mock python devtools/mock/run_full_stack.py --scenario multi-site --fresh
 
 # Build the server containers with the current git version
 server-build:
