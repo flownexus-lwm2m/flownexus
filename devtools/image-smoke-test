@@ -99,7 +99,7 @@ django_run "$django" migrate web
 
 printf '%s\n' "Waiting for Django..."
 elapsed=0
-until django_get http://127.0.0.1:8000/admin/login/ 2> /dev/null; do
+until django_get http://127.0.0.1:8000/healthz 2> /dev/null; do
     if [ "$("$runtime" inspect -f '{{.State.Running}}' "$django")" != "true" ]; then
         printf '%s\n' "Django container exited" >&2
         exit 1

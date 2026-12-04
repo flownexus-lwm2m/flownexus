@@ -45,8 +45,9 @@ services:
       - DJANGO_DB_PATH=/data/db.sqlite3
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/admin/login/')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -75,6 +76,7 @@ services:
       - DJANGO_DB_PATH=/data/db.sqlite3
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     depends_on:
       - django
@@ -116,6 +118,7 @@ services:
       - flownexus-network
     environment:
       - DATA_SENDER_URI=http://django:8000
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]

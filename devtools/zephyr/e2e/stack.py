@@ -208,14 +208,15 @@ class LocalStack:
                 str(self.config.django_port),
                 "--workers",
                 "1",
+                "--no-access-log",
+                "--log-config",
+                "core/uvicorn_log_config.json",
             ],
             cwd=self.config.root / "server/django",
             env=self._env(),
         )
         self._processes["django"] = django
-        wait_for_http(
-            f"{self.django_url}/admin/login/", timeout=self.config.timeout, process=django
-        )
+        wait_for_http(f"{self.django_url}/healthz", timeout=self.config.timeout, process=django)
 
         celery = self.supervisor.start(
             "celery",
@@ -227,8 +228,8 @@ class LocalStack:
                 "celery",
                 "-A",
                 "core",
+                "-q",
                 "worker",
-                "--loglevel=info",
                 "--pool=solo",
                 "--hostname",
                 f"e2e-{self.config.endpoint.rsplit('-', 1)[-1]}@%h",

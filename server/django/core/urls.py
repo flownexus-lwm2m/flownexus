@@ -7,9 +7,46 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.http import HttpResponse
+from django.template import loader
 from django.urls import include, path
+from django.views.generic.base import RedirectView
+
+from core.logging import get_request_id
+
+
+def healthz(_request):
+    """Quiet liveness probe for container healthchecks."""
+    return HttpResponse("ok", content_type="text/plain")
+
+
+def server_error(request):
+    """Render 500 page with request_id and no stack trace or internal hostname."""
+    request_id = getattr(request, "request_id", None) or get_request_id()
+    try:
+        body = loader.render_to_string("500.html", {"request_id": request_id})
+        return HttpResponse(body, status=500, content_type="text/html")
+    except Exception:
+        msg = (
+            f"Internal Server Error (request_id={request_id})"
+            if request_id
+            else "Internal Server Error"
+        )
+        return HttpResponse(msg, status=500, content_type="text/plain")
+
+
+handler500 = "core.urls.server_error"
+
 
 urlpatterns = [
+    path("healthz", healthz, name="healthz"),
+    path(
+        "favicon.ico",
+        RedirectView.as_view(
+            url=f"{settings.STATIC_URL}img/flownexus_favicon.svg",
+            permanent=True,
+        ),
+    ),
     path("admin/", admin.site.urls),
     path("flownexus/ingest/", include("sensordata.urls")),
     path("", include("frontend.urls")),
