@@ -48,7 +48,7 @@ def _require_renode_artifacts() -> tuple[Path, Path, Path, Path]:
     return mcuboot_hex, v1_hex, v2_bin, v2_unconfirmed_bin
 
 
-@dataclass(frozen=True)
+@dataclass
 class RenodeEnv:
     """Running Renode MCUboot device paired with Django/Leshan test helpers."""
 
@@ -59,6 +59,7 @@ class RenodeEnv:
     api: DjangoApi
     v2_bin: Path
     v2_unconfirmed_bin: Path
+    _boot_count: int = 0
 
     def wait_boot(self, *patterns: str) -> None:
         """Wait for MCUboot/app log patterns in order, ending with Client initialized."""
@@ -67,8 +68,11 @@ class RenodeEnv:
 
     def start_client(self, ready_pattern: str = r"Registration complete") -> None:
         """Start the LwM2M client over UART shell and wait for the ready log line."""
+        self._boot_count += 1
         time.sleep(0.3)
-        self.device.uart.send_command(ShellContract.start(self.endpoint, self.server))
+        self.device.uart.send_command(
+            ShellContract.start(self.endpoint, self.server, rng_skip=self._boot_count * 16)
+        )
         self.device.uart.wait_for(ready_pattern, timeout=self.config.timeout)
 
     def wait_update(self, update_id: int, desc: str, **expected: object) -> dict:

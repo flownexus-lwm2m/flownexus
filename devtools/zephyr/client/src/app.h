@@ -17,6 +17,6 @@ int fota_set_state(uint8_t state);
 int fota_set_result(uint8_t result);
 int fota_report_state_result(uint8_t state, uint8_t result);
 void fota_set_auto_mode(bool enabled);
-int app_lwm2m_start(const char *endpoint);
+int app_lwm2m_start(const char *endpoint, uint32_t rng_skip);
 
 #endif /* FLOWNEXUS_APP_H_ */

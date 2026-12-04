@@ -17,13 +17,24 @@
 static int cmd_start(const struct shell *sh, size_t argc, char **argv)
 {
 	const char *endpoint = argc > 1 ? argv[1] : CONFIG_LWM2M_APP_ID;
+	uint32_t rng_skip = 0;
 	int ret = 0;
 
 	if (argc > 2) {
 		ret = lwm2m_set_string(&LWM2M_OBJ(0, 0, 0), argv[2]);
 	}
+	if (ret == 0 && argc > 3) {
+		char *end;
+		unsigned long value = strtoul(argv[3], &end, 10);
+
+		if (end == argv[3] || *end != '\0' || value > 1024U) {
+			shell_error(sh, "invalid rng-skip: %s", argv[3]);
+			return -EINVAL;
+		}
+		rng_skip = (uint32_t)value;
+	}
 	if (ret == 0) {
-		ret = app_lwm2m_start(endpoint);
+		ret = app_lwm2m_start(endpoint, rng_skip);
 	}
 	if (ret < 0) {
 		shell_error(sh, "start failed: %d", ret);
@@ -133,8 +144,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(sub_fota,
 	SHELL_SUBCMD_SET_END);
 
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_flownexus,
-	SHELL_CMD_ARG(start, NULL, "start [endpoint [server-uri]]\nStart the RD client",
-		      cmd_start, 1, 2),
+	SHELL_CMD_ARG(start, NULL,
+		      "start [endpoint [server-uri [rng-skip]]]\nStart the RD client",
+		      cmd_start, 1, 3),
 	SHELL_CMD(net, &sub_net, "Simulate network loss and recovery", NULL),
 	SHELL_CMD(fota, &sub_fota, "Simulate a firmware update", NULL),
 	SHELL_SUBCMD_SET_END);

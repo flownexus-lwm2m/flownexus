@@ -99,14 +99,14 @@ static void l4_event_handler(struct net_mgmt_event_callback *cb, uint64_t event,
 	}
 }
 
-int app_lwm2m_start(const char *endpoint)
+int app_lwm2m_start(const char *endpoint, uint32_t rng_skip)
 {
 	uint32_t flags = IS_ENABLED(CONFIG_LWM2M_RD_CLIENT_SUPPORT_BOOTSTRAP)
 				 ? LWM2M_RD_CLIENT_FLAG_BOOTSTRAP
 				 : 0;
+	uint32_t draws = rng_skip > 0U ? rng_skip : (k_uptime_get_32() & 0x3FU);
 
-	/* Vary PRNG state by uptime so reboots do not reuse CoAP MID/port. */
-	for (uint32_t i = 0; i < (k_uptime_get_32() & 0x3FU); i++) {
+	for (uint32_t i = 0; i < draws; i++) {
 		(void)sys_rand32_get();
 	}
 
@@ -194,7 +194,7 @@ int main(void)
 #endif
 
 	if (IS_ENABLED(CONFIG_LWM2M_APP_AUTOSTART)) {
-		ret = app_lwm2m_start(CONFIG_LWM2M_APP_ID);
+		ret = app_lwm2m_start(CONFIG_LWM2M_APP_ID, 0U);
 		if (ret < 0) {
 			LOG_ERR("RD client start failed (%d)", ret);
 			return ret;

@@ -361,8 +361,11 @@ class ShellContract:
     """Zephyr shell commands that drive the Flownexus client."""
 
     @staticmethod
-    def start(endpoint: str, server: str) -> str:
-        return f"flownexus start {endpoint} {server}"
+    def start(endpoint: str, server: str, *, rng_skip: int | None = None) -> str:
+        cmd = f"flownexus start {endpoint} {server}"
+        if rng_skip is not None:
+            cmd = f"{cmd} {rng_skip}"
+        return cmd
 
     @staticmethod
     def write_float(path: str, value: float) -> str:
