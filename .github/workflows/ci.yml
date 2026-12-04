@@ -108,6 +108,23 @@ jobs:
         if: inputs.run_renode == true
         run: pip install -r bootloader/mcuboot/scripts/requirements.txt
 
+      - name: Cache Zephyr ARM SDK
+        id: cache-zephyr-sdk
+        if: inputs.run_renode == true
+        uses: actions/cache@v6
+        with:
+          path: ~/zephyr-sdk
+          key: zephyr-sdk-arm-${{ hashFiles('zephyr/SDK_VERSION') }}
+
+      - name: Install Zephyr ARM SDK
+        if: inputs.run_renode == true && steps.cache-zephyr-sdk.outputs.cache-hit != 'true'
+        working-directory: flownexus
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          west sdk install -d "${HOME}/zephyr-sdk" -t arm-zephyr-eabi \
+            --no-hosttools --personal-access-token "${GH_TOKEN}"
+
       - name: Run checkpatch
         working-directory: flownexus
         run: make checkpatch
@@ -140,6 +157,7 @@ jobs:
         if: inputs.run_renode == true
         working-directory: flownexus
         run: |
+          export ZEPHYR_SDK_INSTALL_DIR="${HOME}/zephyr-sdk"
           SB_CONF="${PWD}/devtools/zephyr/client/boards/nucleo_h753zi_sysbuild.conf"
           MCUBOOT_OVL="${PWD}/devtools/zephyr/client/boards/nucleo_h753zi_mcuboot.overlay"
           west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
