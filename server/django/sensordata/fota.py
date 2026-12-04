@@ -4,7 +4,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-import logging
 from typing import Any
 
 from django.core.exceptions import ValidationError
@@ -12,9 +11,11 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from core.logging import get_actor, get_logger, get_request_id, log_audit, log_context
+
 from .models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, Resource, ResourceType
 
-logger = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 MAX_PACKAGE_URI_LENGTH = 255
 MAX_WRITE_RETRIES = 3
@@ -35,19 +36,79 @@ def _schedule_dispatch(endpoint_id: str) -> None:
     transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
 
 
-def _mark_succeeded(fw_update: FirmwareUpdate) -> None:
+def _audit_on_commit(event: str, msg: str, **kwargs: Any) -> None:
+    actor = kwargs.pop("actor", None) or get_actor()
+    request_id = get_request_id()
+
+    def _emit() -> None:
+        with log_context(request_id=request_id):
+            log_audit(event, msg, actor=actor, **kwargs)
+
+    transaction.on_commit(_emit)
+
+
+def _fota_fields(fw_update: FirmwareUpdate) -> dict[str, Any]:
+    return {
+        "device_id": fw_update.endpoint_id,
+        "fota_id": fw_update.id,
+        "firmware_id": fw_update.firmware_id,
+        "firmware_version": fw_update.firmware.version,
+    }
+
+
+def _audit_start_rejected(
+    endpoint: Endpoint,
+    firmware: Firmware,
+    reason: str,
+    msg: str,
+    **extra: Any,
+) -> None:
+    log_audit(
+        "fota.start_rejected",
+        msg,
+        outcome="denied",
+        device_id=endpoint.endpoint,
+        firmware_id=firmware.pk,
+        firmware_version=firmware.version,
+        reason=reason,
+        **extra,
+    )
+
+
+def _mark_succeeded(fw_update: FirmwareUpdate, *, source: str = "object5_result") -> None:
     fw_update.status = FirmwareUpdate.Status.SUCCEEDED
     fw_update.completed_at = timezone.now()
     abort_pending_operations(fw_update)
+    _audit_on_commit(
+        "fota.succeeded",
+        f"FOTA update {fw_update.id} succeeded for {fw_update.endpoint_id}",
+        outcome="success",
+        source=source,
+        **_fota_fields(fw_update),
+    )
 
 
-def _mark_failed(fw_update: FirmwareUpdate, reason: str, *, save: bool = False) -> None:
+def _mark_failed(
+    fw_update: FirmwareUpdate,
+    reason: str,
+    *,
+    save: bool = False,
+    result_code: int | None = None,
+) -> None:
     fw_update.status = FirmwareUpdate.Status.FAILED
     fw_update.failure_reason = reason
     fw_update.completed_at = timezone.now()
     if save:
         fw_update.save(update_fields=_TERMINAL_UPDATE_FIELDS)
     abort_pending_operations(fw_update)
+    _audit_on_commit(
+        "fota.failed",
+        f"FOTA update {fw_update.id} failed for {fw_update.endpoint_id}: {reason}",
+        outcome="failure",
+        reason=reason,
+        result_code=result_code,
+        **_fota_fields(fw_update),
+    )
 
 
 def normalize_version(version: str) -> str:
@@ -83,21 +144,36 @@ def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
 def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpdate:
     """Atomically create an active FirmwareUpdate and schedule Package URI dispatch."""
     if firmware.is_deleted:
-        raise ValidationError("Cannot start an update with a deleted firmware.")
+        msg = "Cannot start an update with a deleted firmware."
+        _audit_start_rejected(
+            endpoint, firmware, "deleted_firmware", f"Rejected FOTA start for {endpoint}: {msg}"
+        )
+        raise ValidationError(msg)
 
     package_uri = firmware.get_package_uri()
     if len(package_uri) > MAX_PACKAGE_URI_LENGTH:
-        raise ValidationError(
+        msg = (
             f"Package URI length ({len(package_uri)}) exceeds LwM2M 5/0/1 limit "
             f"of {MAX_PACKAGE_URI_LENGTH} characters."
         )
+        _audit_start_rejected(
+            endpoint,
+            firmware,
+            "package_uri_too_long",
+            f"Rejected FOTA start for {endpoint}: {msg}",
+            uri_length=len(package_uri),
+        )
+        raise ValidationError(msg)
 
+    duplicate_msg = "An active update with this endpoint already exists."
+    duplicate_log = f"Rejected duplicate FOTA start for {endpoint.endpoint}"
     try:
         with transaction.atomic():
             if FirmwareUpdate.objects.filter(
                 endpoint=endpoint, status__in=FirmwareUpdate.ACTIVE_STATUSES
             ).exists():
-                raise ValidationError("An active update with this endpoint already exists.")
+                _audit_start_rejected(endpoint, firmware, "active_update_exists", duplicate_log)
+                raise ValidationError(duplicate_msg)
 
             uri_rt = ResourceType.objects.get(object_id=5, resource_id=1)
             send_resource = Resource.objects.create(
@@ -117,8 +193,25 @@ def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpd
             )
             _schedule_dispatch(endpoint.endpoint)
     except IntegrityError as exc:
-        raise ValidationError("An active update with this endpoint already exists.") from exc
+        _audit_start_rejected(endpoint, firmware, "active_update_exists", duplicate_log)
+        raise ValidationError(duplicate_msg) from exc
 
+    _audit_on_commit(
+        "fota.started",
+        f"Started FOTA update {fw_update.id} for {endpoint.endpoint} (firmware {firmware.version})",
+        operation_id=send_op.id,
+        package_uri=package_uri,
+        **_fota_fields(fw_update),
+    )
+    _audit_on_commit(
+        "command.queued",
+        f"Queued write 5/0/1 (operation {send_op.id}) for {endpoint.endpoint}",
+        device_id=endpoint.endpoint,
+        fota_id=fw_update.id,
+        operation_id=send_op.id,
+        operation_type="write",
+        resource_path="5/0/1",
+    )
     return fw_update
 
 
@@ -128,7 +221,7 @@ def cancel_firmware_update(
     """Cancel an active FirmwareUpdate server-side and abort pending operations."""
     with transaction.atomic():
         fw_update = FirmwareUpdate.objects.select_related(
-            "send_uri_operation", "execute_operation"
+            "firmware", "send_uri_operation", "execute_operation"
         ).get(pk=fw_update.pk)
         if not fw_update.is_active:
             return fw_update
@@ -139,12 +232,18 @@ def cancel_firmware_update(
         fw_update.save(update_fields=_TERMINAL_UPDATE_FIELDS)
         abort_pending_operations(fw_update)
 
+    _audit_on_commit(
+        "fota.cancelled",
+        f"Cancelled FOTA update {fw_update.id} for {fw_update.endpoint_id}: {reason}",
+        reason=reason,
+        **_fota_fields(fw_update),
+    )
     return fw_update
 
 
 def _find_active_update_for_operation(op: EndpointOperation) -> FirmwareUpdate | None:
     return (
-        FirmwareUpdate.objects.select_related("send_uri_operation", "execute_operation")
+        FirmwareUpdate.objects.select_related("firmware", "send_uri_operation", "execute_operation")
         .filter(status__in=FirmwareUpdate.ACTIVE_STATUSES)
         .filter(Q(send_uri_operation=op) | Q(execute_operation=op))
         .first()
@@ -157,18 +256,34 @@ def on_operation_confirmed(op: EndpointOperation) -> None:
     if fw_update is None:
         return
 
+    fields = {
+        "device_id": fw_update.endpoint_id,
+        "fota_id": fw_update.id,
+        "operation_id": op.id,
+        "firmware_version": fw_update.firmware.version,
+    }
     if (
         fw_update.send_uri_operation_id == op.id
         and fw_update.status == FirmwareUpdate.Status.PENDING
     ):
         fw_update.status = FirmwareUpdate.Status.URI_SENT
         fw_update.save(update_fields=["status", "timestamp_updated"])
+        _audit_on_commit(
+            "fota.uri_confirmed",
+            f"FOTA update {fw_update.id} Package URI confirmed by {fw_update.endpoint_id}",
+            **fields,
+        )
     elif (
         fw_update.execute_operation_id == op.id
         and fw_update.status == FirmwareUpdate.Status.DOWNLOADED
     ):
         fw_update.status = FirmwareUpdate.Status.UPDATING
         fw_update.save(update_fields=["status", "timestamp_updated"])
+        _audit_on_commit(
+            "fota.execute_confirmed",
+            f"FOTA update {fw_update.id} execute confirmed by {fw_update.endpoint_id}",
+            **fields,
+        )
 
 
 def on_operation_failed(op: EndpointOperation, reason: str = "") -> None:
@@ -177,8 +292,12 @@ def on_operation_failed(op: EndpointOperation, reason: str = "") -> None:
     if fw_update is None:
         return
 
-    logger.warning(
-        "Operation %s failed -- marking FirmwareUpdate %s as FAILED.", op.id, fw_update.id
+    log.warning(
+        "fota.operation_failed",
+        f"Operation {op.id} failed; marking FirmwareUpdate {fw_update.id} as FAILED",
+        device_id=fw_update.endpoint_id,
+        fota_id=fw_update.id,
+        operation_id=op.id,
     )
     _mark_failed(fw_update, reason or f"Operation {op.id} failed", save=True)
 
@@ -189,10 +308,20 @@ def _parse_int(value: Any, valid_values: set[int], label: str, endpoint: Endpoin
     try:
         parsed = int(value)
     except TypeError, ValueError:
-        logger.warning("Ignoring non-integer %s value %r from %s", label, value, endpoint)
+        log.warning(
+            "fota.invalid_value",
+            f"Ignoring non-integer {label} value {value!r} from {endpoint}",
+            device_id=endpoint.endpoint,
+            resource_path=label,
+        )
         return None
     if parsed not in valid_values:
-        logger.warning("Ignoring out-of-range %s value %s from %s", label, parsed, endpoint)
+        log.warning(
+            "fota.invalid_value",
+            f"Ignoring out-of-range {label} value {parsed} from {endpoint}",
+            device_id=endpoint.endpoint,
+            resource_path=label,
+        )
         return None
     return parsed
 
@@ -221,6 +350,7 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
         fw_update.result = result_val
 
     should_dispatch_execute = False
+    upd_log = log.bind(device_id=endpoint.endpoint, fota_id=fw_update.id)
 
     # 1. Process Update Result (5/0/5) first so co-reported 5/0/3 + 5/0/5 is order-independent.
     if result_val is not None and result_val != FirmwareUpdate.Result.RESULT_DEFAULT:
@@ -236,11 +366,10 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
         if fw_update.status == FirmwareUpdate.Status.PENDING and (
             result_val == FirmwareUpdate.Result.RESULT_SUCCESS or uri_not_delivered
         ):
-            logger.debug(
-                "Ignoring stale 5/0/5=%s for %s while FirmwareUpdate %s is still PENDING",
-                result_val,
-                endpoint,
-                fw_update.id,
+            upd_log.debug(
+                "fota.stale_result_ignored",
+                f"Ignoring stale 5/0/5={result_val} for {endpoint} while PENDING",
+                result_code=result_val,
             )
         elif result_val == FirmwareUpdate.Result.RESULT_SUCCESS:
             if (
@@ -252,27 +381,32 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
                 )
                 and state_val != FirmwareUpdate.State.STATE_DOWNLOADING
             ):
-                logger.info("FOTA Success (5/0/5=1) for %s (update %s)", endpoint, fw_update.id)
+                upd_log.info(
+                    "fota.state_succeeded",
+                    f"FOTA Success (5/0/5=1) for {endpoint.endpoint} (update {fw_update.id})",
+                )
                 _confirm_if_ambiguous(fw_update.send_uri_operation)
                 _confirm_if_ambiguous(fw_update.execute_operation)
-                _mark_succeeded(fw_update)
+                _mark_succeeded(fw_update, source="object5_result")
             else:
-                logger.debug(
-                    "Ignoring 5/0/5=1 for %s while FirmwareUpdate %s is %s",
-                    endpoint,
-                    fw_update.id,
-                    fw_update.status,
+                upd_log.debug(
+                    "fota.result_ignored",
+                    f"Ignoring 5/0/5=1 for {endpoint} while {fw_update.status}",
+                    status=fw_update.status,
                 )
         else:
             label = FirmwareUpdate.Result(result_val).label
-            logger.error(
-                "FOTA Failed (5/0/5=%s %s) for %s (update %s)",
-                result_val,
-                label,
-                endpoint,
-                fw_update.id,
+            upd_log.error(
+                "fota.device_result_error",
+                f"FOTA Failed (5/0/5={result_val} {label}) for {endpoint.endpoint} "
+                f"(update {fw_update.id})",
+                result_code=result_val,
             )
-            _mark_failed(fw_update, f"Device reported update result {result_val} ({label})")
+            _mark_failed(
+                fw_update,
+                f"Device reported update result {result_val} ({label})",
+                result_code=result_val,
+            )
 
     # 2. Process State (5/0/3) if update is still active.
     if fw_update.is_active and state_val is not None:
@@ -300,6 +434,23 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
                 )
                 fw_update.execute_operation = exec_op
                 should_dispatch_execute = True
+                _audit_on_commit(
+                    "fota.execute_queued",
+                    f"Queued FOTA execute (operation {exec_op.id}) for {endpoint.endpoint}",
+                    device_id=endpoint.endpoint,
+                    fota_id=fw_update.id,
+                    operation_id=exec_op.id,
+                    firmware_version=fw_update.firmware.version,
+                )
+                _audit_on_commit(
+                    "command.queued",
+                    f"Queued execute 5/0/2 (operation {exec_op.id}) for {endpoint.endpoint}",
+                    device_id=endpoint.endpoint,
+                    fota_id=fw_update.id,
+                    operation_id=exec_op.id,
+                    operation_type="execute",
+                    resource_path="5/0/2",
+                )
         elif state_val == FirmwareUpdate.State.STATE_UPDATING:
             _confirm_if_ambiguous(fw_update.send_uri_operation)
             _confirm_if_ambiguous(fw_update.execute_operation)
@@ -322,11 +473,10 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
                 None,
                 FirmwareUpdate.Result.RESULT_DEFAULT,
             ):
-                logger.warning(
-                    "Endpoint %s returned to 5/0/3=IDLE while FirmwareUpdate %s was %s",
-                    endpoint,
-                    fw_update.id,
-                    fw_update.status,
+                upd_log.warning(
+                    "fota.idle_abort",
+                    f"Endpoint {endpoint} returned to 5/0/3=IDLE while {fw_update.status}",
+                    status=fw_update.status,
                 )
                 _mark_failed(fw_update, "Device returned to IDLE during download")
             elif fw_update.status in (
@@ -335,11 +485,10 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
             ):
                 # IDLE while execute is in flight/ambiguous or UPDATING is left
                 # for subsequent 5/0/5 or registration /3 read to resolve.
-                logger.info(
-                    "Endpoint %s reported 5/0/3=IDLE while FirmwareUpdate %s is %s",
-                    endpoint,
-                    fw_update.id,
-                    fw_update.status,
+                upd_log.info(
+                    "fota.idle_reported",
+                    f"Endpoint {endpoint} reported 5/0/3=IDLE while {fw_update.status}",
+                    status=fw_update.status,
                 )
 
     fw_update.save()
@@ -374,19 +523,26 @@ def on_device_firmware_version(
 
     expected = normalize_version(fw_update.firmware.version)
     reported = normalize_version(version)
+    upd_log = log.bind(device_id=endpoint.endpoint, fota_id=fw_update.id)
     if expected == reported:
-        logger.info("FOTA Success (3/0/3 version match) for %s: %s", endpoint, version)
+        upd_log.info(
+            "fota.version_matched",
+            f"FOTA Success (3/0/3 version match) for {endpoint.endpoint}: {version}",
+            firmware_version=version,
+        )
         _confirm_if_ambiguous(fw_update.execute_operation)
-        _mark_succeeded(fw_update)
+        _mark_succeeded(fw_update, source="firmware_version_match")
     else:
-        logger.error(
-            "FOTA Failed (3/0/3 version mismatch) for %s: expected '%s', reported '%s'",
-            endpoint,
-            expected,
-            reported,
+        upd_log.error(
+            "fota.version_mismatch",
+            f"FOTA Failed (3/0/3 version mismatch) for {endpoint.endpoint}: "
+            f"expected '{expected}', reported '{reported}'",
+            expected_version=expected,
+            reported_version=reported,
         )
         _mark_failed(
-            fw_update, f"Version mismatch after reboot: expected '{expected}', got '{reported}'"
+            fw_update,
+            f"Version mismatch after reboot: expected '{expected}', got '{reported}'",
         )
 
     fw_update.save()

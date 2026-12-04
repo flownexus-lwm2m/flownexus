@@ -13,6 +13,10 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils import timezone
 
+from core import audit
+from core.audit import firmware_audit_metadata
+from core.logging import actor_from_user
+
 from .fota import cancel_firmware_update, start_firmware_update
 from .models import (
     Endpoint,
@@ -123,6 +127,9 @@ class EndpointOperationAdmin(admin.ModelAdmin):
         obj.timestamp_created = timezone.now()
         super().save_model(request, obj, form, change)
 
+        if not change:
+            audit.command_queued(obj, actor=actor_from_user(request.user))
+
         # Trigger the async task to process the operation
         process_pending_operations.delay(obj.resource.endpoint.endpoint)
 
@@ -155,6 +162,29 @@ class FirmwareAdmin(admin.ModelAdmin):
             "This identifier is used to confirm the new firmware after a reboot of the endpoint."
         )
         return form
+
+    def save_model(self, request, obj, form, change):
+        was_deleted = (
+            Firmware.objects.filter(pk=obj.pk, is_deleted=True).exists() if change else False
+        )
+        super().save_model(request, obj, form, change)
+        actor = actor_from_user(request.user)
+        if not change:
+            audit.firmware_uploaded(obj, actor=actor)
+        elif obj.is_deleted and not was_deleted:
+            audit.firmware_deleted(obj, soft=True, actor=actor)
+
+    def delete_model(self, request, obj):
+        meta = firmware_audit_metadata(obj)
+        super().delete_model(request, obj)
+        audit.firmware_deleted(meta, actor=actor_from_user(request.user))
+
+    def delete_queryset(self, request, queryset):
+        metas = [firmware_audit_metadata(obj) for obj in queryset]
+        super().delete_queryset(request, queryset)
+        actor = actor_from_user(request.user)
+        for meta in metas:
+            audit.firmware_deleted(meta, actor=actor)
 
 
 @admin.register(FirmwareUpdate)
@@ -257,6 +287,23 @@ class SiteAdmin(admin.ModelAdmin):
 
     endpoint_count.short_description = "Endpoints"
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if not change:
+            audit.site_created(obj, actor=actor_from_user(request.user))
+
+    def save_formset(self, request, form, formset, change):
+        super().save_formset(request, form, formset, change)
+        if formset.model is not SiteMembership:
+            return
+        actor = actor_from_user(request.user)
+        for obj in formset.new_objects:
+            audit.membership_event("created", obj, actor=actor)
+        for obj, _ in formset.changed_objects:
+            audit.membership_event("updated", obj, actor=actor)
+        for obj in formset.deleted_objects:
+            audit.membership_event("revoked", obj, actor=actor)
+
 
 @admin.register(SiteMembership)
 class SiteMembershipAdmin(admin.ModelAdmin):
@@ -295,3 +342,20 @@ class SiteMembershipAdmin(admin.ModelAdmin):
         ),
         ("Metadata", {"fields": ("joined_at",)}),
     )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        audit.membership_event(
+            "updated" if change else "created", obj, actor=actor_from_user(request.user)
+        )
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        audit.membership_event("revoked", obj, actor=actor_from_user(request.user))
+
+    def delete_queryset(self, request, queryset):
+        memberships = list(queryset.select_related("user", "site"))
+        super().delete_queryset(request, queryset)
+        actor = actor_from_user(request.user)
+        for membership in memberships:
+            audit.membership_event("revoked", membership, actor=actor)

@@ -3,9 +3,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-import logging
-import traceback
-
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -14,6 +11,9 @@ from rest_framework import serializers, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from core import audit
+from core.logging import actor_from_user, get_logger, log_context
 
 from .fota import start_firmware_update
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
@@ -28,9 +28,24 @@ from .serializers.registration_serializer import RegistrationEventSerializer
 from .serializers.single_resource_serializer import SingleResourceSerializer
 from .serializers.timestamped_resource_serializer import TimestampedResourceSerializer
 
-logger = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 # API Views
+
+
+def _extract_device_id(data) -> str | None:
+    if isinstance(data, dict):
+        ep = data.get("ep")
+        if isinstance(ep, str) and ep:
+            return ep
+    return None
+
+
+def _api_actor(request) -> str:
+    user = getattr(request, "user", None)
+    if getattr(user, "is_authenticated", False):
+        return actor_from_user(user)
+    return "system"
 
 
 class PostRegistrationEventView(APIView):
@@ -41,7 +56,13 @@ class PostRegistrationEventView(APIView):
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
         if not serializer.is_valid():
-            logger.error("Invalid registration event %s: %s", request.data, serializer.errors)
+            log.warning(
+                "ingest.validation_failed",
+                "Invalid registration event payload",
+                device_id=_extract_device_id(request.data),
+                endpoint_view="registration",
+                errors=serializer.errors,
+            )
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         with transaction.atomic():
             serializer.save()
@@ -60,11 +81,15 @@ class PostSingleResourceView(APIView):
                 with transaction.atomic():
                     serializer.save()
                 return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
-        except ValidationError as e:
-            logger.error("Validation error: %s", e)
-            logger.error("Request data: %s", request.data)
-            logger.error("Backtrace: %s", traceback.format_exc())
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as exc:
+            log.warning(
+                "ingest.validation_failed",
+                "Invalid single resource payload",
+                device_id=_extract_device_id(request.data),
+                endpoint_view="single_resource",
+                errors=exc.detail,
+            )
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
 class PostCompositeResourceView(APIView):
@@ -79,11 +104,15 @@ class PostCompositeResourceView(APIView):
                 with transaction.atomic():
                     serializer.save()
                 return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
-        except ValidationError as e:
-            logger.error("Validation error: %s", e)
-            logger.error("Request data: %s", request.data)
-            logger.error("Backtrace: %s", traceback.format_exc())
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as exc:
+            log.warning(
+                "ingest.validation_failed",
+                "Invalid composite resource payload",
+                device_id=_extract_device_id(request.data),
+                endpoint_view="composite_resource",
+                errors=exc.detail,
+            )
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
 class PostTimestampedResourceView(APIView):
@@ -96,11 +125,15 @@ class PostTimestampedResourceView(APIView):
                 with transaction.atomic():
                     serializer.save()
                 return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
-        except ValidationError as e:
-            logger.error("Validation error: %s", e)
-            logger.error("Request data: %s", request.data)
-            logger.error("Backtrace: %s", traceback.format_exc())
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as exc:
+            log.warning(
+                "ingest.validation_failed",
+                "Invalid timestamped resource payload",
+                device_id=_extract_device_id(request.data),
+                endpoint_view="timestamped_resource",
+                errors=exc.detail,
+            )
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
 class EndpointListView(APIView):
@@ -212,14 +245,16 @@ class EndpointFirmwareView(APIView):
         firmware_serializer = FirmwareSerializer(data=request.data)
         if firmware_serializer.is_valid():
             firmware = None
-            try:
-                with transaction.atomic():
-                    firmware = firmware_serializer.save()
-                    firmware_update = start_firmware_update(endpoint, firmware)
-            except DjangoValidationError as e:
-                if firmware is not None and firmware.binary:
-                    firmware.binary.delete(save=False)
-                return Response({"detail": e.messages}, status=status.HTTP_400_BAD_REQUEST)
+            with log_context(actor=_api_actor(request)):
+                try:
+                    with transaction.atomic():
+                        firmware = firmware_serializer.save()
+                        firmware_update = start_firmware_update(endpoint, firmware)
+                except DjangoValidationError as e:
+                    if firmware is not None and firmware.binary:
+                        firmware.binary.delete(save=False)
+                    return Response({"detail": e.messages}, status=status.HTTP_400_BAD_REQUEST)
+                audit.firmware_uploaded(firmware)
             update_serializer = FirmwareUpdateSerializer(firmware_update)
             return Response(update_serializer.data, status=status.HTTP_201_CREATED)
         return Response(firmware_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -256,6 +291,8 @@ class EndpointOperationView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            serializer.save()
+            operation = serializer.save()
+            with log_context(actor=_api_actor(request)):
+                audit.command_queued(operation)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
