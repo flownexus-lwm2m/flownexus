@@ -1,0 +1,293 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+name: CI
+
+# Read-only verification workflow for pull requests, pushes to main, manual
+# dispatches (with optional Tier-2 Renode FOTA), and reusable calls from
+# release.yml. Never pushes images or deploys.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_renode:
+        description: Run Tier-2 Renode + MCUboot FOTA E2E tests
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      run_renode:
+        description: Run Tier-2 Renode + MCUboot FOTA E2E tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  checks:
+    name: Checks (unit, compliance, docs, deploy lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Run unit tests
+        env:
+          CONTAINER_RUNTIME: docker
+        run: make test-unit
+
+      - name: Run ruff checks
+        run: |
+          uv run --group dev ruff check .
+          uv run --group dev ruff format --check .
+
+      - name: Run gitlint on pull request commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          uv run --group dev gitlint --commits "origin/${BASE_REF}..${PR_HEAD_SHA}"
+
+      - name: Build documentation
+        run: make doc-build
+
+      - name: Lint deployment and test nginx config
+        env:
+          CONTAINER_RUNTIME: docker
+        run: make deploy-test
+
+  zephyr-build:
+    name: Zephyr client (checkpatch, build, twister)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/zephyrproject-rtos/ci-base:v0.29.4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          path: flownexus
+          persist-credentials: false
+
+      - name: Initialize west
+        working-directory: flownexus
+        run: |
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}/flownexus"
+          west init -l .
+          west update --narrow -o=--depth=1
+          west zephyr-export
+
+      - name: Install Zephyr Python dependencies
+        run: |
+          pip install -r zephyr/scripts/requirements-base.txt \
+            -r zephyr/scripts/requirements-build-test.txt \
+            -r zephyr/scripts/requirements-run-test.txt
+
+      - name: Install MCUboot Python dependencies
+        if: inputs.run_renode == true
+        run: pip install -r bootloader/mcuboot/scripts/requirements.txt
+
+      - name: Run checkpatch
+        working-directory: flownexus
+        run: make checkpatch
+
+      - name: Build native_sim
+        working-directory: flownexus
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          west build -b native_sim/native/64 \
+            devtools/zephyr/client \
+            -d devtools/zephyr/client/build
+
+      - name: Run twister shell test and overlay builds
+        working-directory: flownexus
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          west twister -T devtools/zephyr/client -p native_sim/native/64 \
+            -O twister-out --inline-logs
+
+      - name: Upload native_sim binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: zephyr-native-sim
+          path: flownexus/devtools/zephyr/client/build/zephyr/zephyr.exe
+          if-no-files-found: error
+
+      - name: Build signed nucleo_h753zi MCUboot images
+        if: inputs.run_renode == true
+        working-directory: flownexus
+        run: |
+          SB_CONF="${PWD}/devtools/zephyr/client/boards/nucleo_h753zi_sysbuild.conf"
+          MCUBOOT_OVL="${PWD}/devtools/zephyr/client/boards/nucleo_h753zi_mcuboot.overlay"
+          west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
+            -d devtools/zephyr/client/build-renode-v1 -- \
+            -DSB_CONF_FILE="${SB_CONF}" -Dmcuboot_DTC_OVERLAY_FILE="${MCUBOOT_OVL}" \
+            -DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"1.0.0\" \
+            -DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"1.0.0\"
+          west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
+            -d devtools/zephyr/client/build-renode-v2 -- \
+            -DSB_CONF_FILE="${SB_CONF}" -Dmcuboot_DTC_OVERLAY_FILE="${MCUBOOT_OVL}" \
+            -DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"2.0.0\" \
+            -DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\"
+          west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
+            -d devtools/zephyr/client/build-renode-v2-unconfirmed -- \
+            -DSB_CONF_FILE="${SB_CONF}" -Dmcuboot_DTC_OVERLAY_FILE="${MCUBOOT_OVL}" \
+            -DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"2.0.0\" \
+            -DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\" \
+            -DCONFIG_LWM2M_APP_FOTA_CONFIRM_IMAGE=n
+
+      - name: Upload Renode MCUboot artifacts
+        if: inputs.run_renode == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: zephyr-renode-mcuboot
+          path: |
+            flownexus/devtools/zephyr/client/build-renode-v1/mcuboot/zephyr/zephyr.hex
+            flownexus/devtools/zephyr/client/build-renode-v1/client/zephyr/zephyr.signed.hex
+            flownexus/devtools/zephyr/client/build-renode-v2/client/zephyr/zephyr.signed.bin
+            flownexus/devtools/zephyr/client/build-renode-v2-unconfirmed/client/zephyr/zephyr.signed.bin
+          if-no-files-found: error
+
+  system-test:
+    name: System tests (images, contract, E2E)
+    needs: [zephyr-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Determine app version
+        id: version
+        run: echo "describe=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Leshan image
+        uses: docker/build-push-action@v7
+        with:
+          context: server/leshan
+          file: server/leshan/Containerfile
+          build-args: REVISION=${{ github.sha }}
+          tags: localhost/flownexus-leshan:latest
+          load: true
+          cache-from: type=gha,scope=leshan
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=leshan' || '' }}
+
+      - name: Build Django image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/django/Dockerfile.django
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.describe }}
+            REVISION=${{ github.sha }}
+          tags: localhost/flownexus-django:latest
+          load: true
+          cache-from: type=gha,scope=django
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=django' || '' }}
+
+      - name: Build Redis image
+        uses: docker/build-push-action@v7
+        with:
+          context: server/redis
+          file: server/redis/Dockerfile.redis
+          build-args: REVISION=${{ github.sha }}
+          tags: localhost/flownexus-redis:latest
+          load: true
+          cache-from: type=gha,scope=redis
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=redis' || '' }}
+
+      - name: Download native_sim binary
+        uses: actions/download-artifact@v8
+        with:
+          name: zephyr-native-sim
+          path: ${{ github.workspace }}/zephyr-bin
+
+      - name: Check gateway against golden files
+        env:
+          FLOWNEXUS_RUN_E2E: "1"
+          FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/zephyr.exe
+          FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/contract-artifacts
+          PYTHONPATH: .:server/django
+        run: |
+          chmod +x "${FLOWNEXUS_ZEPHYR_BINARY}"
+          make test-contract
+
+      - name: Smoke test images
+        env:
+          CONTAINER_RUNTIME: docker
+        run: make image-smoke-test
+
+      - name: Run full-stack E2E
+        env:
+          FLOWNEXUS_RUN_E2E: "1"
+          FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/zephyr.exe
+          FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/e2e-artifacts
+          FLOWNEXUS_LESHAN_IMAGE: localhost/flownexus-leshan:latest
+          PYTHONPATH: .:server/django
+        run: make test-e2e
+
+      - name: Pull Renode image
+        if: inputs.run_renode == true
+        # Pinned to Renode v1.16.1.16973
+        run: docker pull antmicro/renode@sha256:7905c3295be5b35a934ddb353e43e47e64c073b97da248d378b13c664b9fb061
+
+      - name: Download Renode MCUboot artifacts
+        if: inputs.run_renode == true
+        uses: actions/download-artifact@v8
+        with:
+          name: zephyr-renode-mcuboot
+          path: ${{ github.workspace }}/devtools/zephyr/client
+
+      - name: Run Renode + MCUboot FOTA E2E
+        if: inputs.run_renode == true
+        env:
+          FLOWNEXUS_RUN_RENODE: "1"
+          FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/renode-artifacts
+          FLOWNEXUS_LESHAN_IMAGE: localhost/flownexus-leshan:latest
+          PYTHONPATH: .:server/django
+        run: make test-fota-renode
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: system-test-artifacts
+          path: |
+            ${{ github.workspace }}/contract-artifacts
+            ${{ github.workspace }}/e2e-artifacts
+            ${{ github.workspace }}/renode-artifacts
+          if-no-files-found: ignore
