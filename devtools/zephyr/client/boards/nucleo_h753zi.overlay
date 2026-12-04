@@ -6,7 +6,7 @@
 
 /*
  * STM32H753ZI has 2 MB internal flash with 128 KB sectors (Bank 1 + Bank 2).
- * Use 128 KB boot_partition + 512 KB slot0 + 512 KB slot1 (SWAP_USING_MOVE).
+ * Use 128 KB boot_partition + 768 KB slot0 + 768 KB slot1 (SWAP_USING_MOVE).
  */
 /delete-node/ &slot0_partition;
 /delete-node/ &slot1_partition;
@@ -20,19 +20,19 @@
 
 		slot0_partition: partition@20000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x00020000 DT_SIZE_K(512)>;
+			reg = <0x00020000 DT_SIZE_K(768)>;
 			label = "image-0";
 		};
 
-		slot1_partition: partition@a0000 {
+		slot1_partition: partition@e0000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x000a0000 DT_SIZE_K(512)>;
+			reg = <0x000e0000 DT_SIZE_K(768)>;
 			label = "image-1";
 		};
 
-		storage_partition: partition@120000 {
+		storage_partition: partition@1a0000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x00120000 DT_SIZE_K(128)>;
+			reg = <0x001a0000 DT_SIZE_K(128)>;
 			label = "storage";
 		};
 	};
