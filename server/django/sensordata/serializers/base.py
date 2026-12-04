@@ -4,15 +4,16 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-import logging
 from typing import Any
 
 from rest_framework import serializers
 
+from core.logging import get_logger
+
 from ..fota import on_device_firmware_version, on_object5_report
 from ..models import Event, EventResource, Resource, ResourceType
 
-logger = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 class ResourceDataSerializer(serializers.Serializer):
@@ -58,15 +59,26 @@ class HandleResourceMixin:
         self.event = Event.objects.create(**event_data)
 
     def handle_resource(self, ep, obj_id, res, ts=None):
+        ep_log = log.bind(device_id=ep.endpoint)
         # Some LwM2M Resources are currently unsupported, we can skip them for now.
         if res["kind"] == "multiResource":
-            logging.error("multiResource currently not supported, skipping...")
+            ep_log.warning(
+                "ingest.unsupported_kind",
+                f"Skipping unsupported multiResource for {ep.endpoint} on object {obj_id}",
+                object_id=obj_id,
+                resource_kind=res["kind"],
+            )
             return
 
         res_id = res["id"]
+        resource_path = f"{obj_id}/{res_id}"
+        res_log = ep_log.bind(resource_path=resource_path)
         res_type = ResourceType.objects.filter(object_id=obj_id, resource_id=res_id).first()
         if res_type is None:
-            logger.warning(f"Skipping {ep}: no ResourceType {obj_id}/{res_id}")
+            res_log.warning(
+                "ingest.unknown_resource_type",
+                f"Skipping {ep.endpoint}: no ResourceType {resource_path}",
+            )
             return
 
         # Validate that datatype is matching the resource type
@@ -74,7 +86,11 @@ class HandleResourceMixin:
         res_data_type = dict(ResourceType.TYPE_CHOICES).get(res_type.data_type)
         if not data_type:
             err = f"Unsupported data type '{res['type']}', skipping..."
-            logger.error(err)
+            res_log.warning(
+                "ingest.unsupported_data_type",
+                err,
+                data_type=res["type"],
+            )
             raise serializers.ValidationError(err)
         if data_type != res_data_type:
             err = (
@@ -84,12 +100,14 @@ class HandleResourceMixin:
             raise serializers.ValidationError(err)
 
         # Create the Resource instance based on value type
-        logger.debug(f"Adding resource_type: {res_type}")
+        size_bytes = None
         if res_type.data_type == ResourceType.OPAQUE:
+            binary_value = bytes.fromhex(res["value"])
+            size_bytes = len(binary_value)
             resource_data = {
                 "endpoint": ep,
                 "resource_type": res_type,
-                "binary_value": bytes.fromhex(res["value"]),
+                "binary_value": binary_value,
                 **({"timestamp_created": ts} if ts is not None else {}),
             }
         else:
@@ -102,9 +120,20 @@ class HandleResourceMixin:
         created_res = Resource.objects.create(**resource_data)
 
         # Create EventResource linking the event and the resource
+        event_type = None
         if self.event is not None:
             EventResource.objects.create(event=self.event, resource=created_res)
-            logger.debug(f"Added Resource to event: {self.event.event_type}")
+            event_type = self.event.event_type
+
+        res_log.debug(
+            "ingest.resource_stored",
+            f"Stored {resource_path} ({res_type.name}) for {ep.endpoint}",
+            resource_name=res_type.name,
+            data_type=res_type.data_type,
+            size_bytes=size_bytes,
+            event_type=event_type,
+            resource_ts=ts.isoformat() if ts is not None else None,
+        )
 
         # Buffer Object 5 and 3/0/3 updates so an entire ingest payload is processed
         # as one order-independent batch via flush_fota().

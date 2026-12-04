@@ -6,6 +6,7 @@
 
 import logging
 import os
+import time
 from datetime import timedelta
 from urllib.parse import quote
 
@@ -15,18 +16,20 @@ from django.db import transaction
 from django.utils import timezone
 from requests import RequestException
 
+from core.logging import get_logger, get_request_id, log_context
+
 from .fota import (
     on_operation_confirmed,
     on_operation_failed,
     reconcile_object5_from_read,
 )
-from .models import Endpoint, EndpointOperation
+from .models import Endpoint, EndpointOperation, FirmwareUpdate
 
 # Check if we run in a container or locally
 LESHAN_URI = os.getenv("LESHAN_URI", "http://0.0.0.0:8080") + "/api"
 
 
-logger = logging.getLogger(__name__)
+log = get_logger(__name__)
 
 
 # Seconds the gateway waits for the device; HTTP waits a little longer
@@ -62,6 +65,18 @@ def _is_fota_package_uri_write(resource_type) -> bool:
     return resource_type.object_id == 5 and resource_type.resource_id == 1
 
 
+def _is_fota_execute(resource_type) -> bool:
+    return resource_type.object_id == 5 and resource_type.resource_id == 2
+
+
+def _leshan_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
+    headers = dict(extra or {})
+    request_id = get_request_id()
+    if request_id:
+        headers["X-Request-ID"] = request_id
+    return headers
+
+
 @shared_task
 def send_operation(endpointOperation_id: int) -> None:
     now = timezone.now()
@@ -70,9 +85,10 @@ def send_operation(endpointOperation_id: int) -> None:
         status=EndpointOperation.Status.QUEUED,
     ).update(status=EndpointOperation.Status.SENDING, last_attempt=now)
     if not claimed:
-        logger.debug(
-            "Operation %s is not QUEUED (missing, already claimed, or finished); skipping.",
-            endpointOperation_id,
+        log.debug(
+            "command.claim_skipped",
+            f"Operation {endpointOperation_id} is not QUEUED; skipping",
+            operation_id=endpointOperation_id,
         )
         return
 
@@ -83,13 +99,18 @@ def send_operation(endpointOperation_id: int) -> None:
     resource = e_ops.resource
     resource_type = resource.resource_type
     ep = resource.endpoint.endpoint
-    is_execute = resource_type.data_type == "NONE"
-    logger.debug("Sending operation %s to endpoint %s", e_ops.id, ep)
+    with log_context(device_id=ep):
+        _execute_claimed_operation(e_ops, resource, resource_type, ep)
 
+
+def _execute_claimed_operation(e_ops: EndpointOperation, resource, resource_type, ep: str) -> None:
+    is_execute = resource_type.data_type == "NONE"
     path = f"{resource_type.object_id}/{e_ops.instance_id}/{resource_type.resource_id}"
+    op_log = log.bind(device_id=ep, operation_id=e_ops.id, resource_path=path)
+    op_log.debug("command.sending", f"Sending operation {e_ops.id} to endpoint {ep}")
     url = _client_url(ep, path)
     params = {"timeout": DEVICE_TIMEOUT, "format": "CBOR"}
-    headers = {"Content-Type": "application/json"}
+    headers = _leshan_headers({"Content-Type": "application/json"})
     data = {
         "id": resource_type.resource_id,
         "kind": "singleResource",
@@ -97,9 +118,22 @@ def send_operation(endpointOperation_id: int) -> None:
         "type": resource_type.data_type,
     }
 
+    if _is_fota_execute(resource_type):
+        fota_id = (
+            FirmwareUpdate.objects.filter(execute_operation=e_ops)
+            .values_list("id", flat=True)
+            .first()
+        )
+        op_log.audit(
+            "fota.execute_sent",
+            f"Sending FOTA execute (operation {e_ops.id}) to {ep}",
+            fota_id=fota_id,
+        )
+
     # NONE type means this resource is an execute command (POST without body).
     response = None
     timed_out = False
+    start_time = time.monotonic()
     try:
         if is_execute:
             response = requests.post(
@@ -111,35 +145,40 @@ def send_operation(endpointOperation_id: int) -> None:
             )
     except requests.Timeout as e:
         timed_out = True
-        logger.warning("Gateway request for operation %s timed out: %s", e_ops.id, e)
+        op_log.warning(
+            "command.gateway_timeout",
+            f"Gateway request for operation {e_ops.id} timed out: {e}",
+        )
     except RequestException as e:
-        logger.error("Gateway request for operation %s failed: %s", e_ops.id, e)
+        op_log.error(
+            "command.gateway_error",
+            f"Gateway request for operation {e_ops.id} failed: {e}",
+        )
+    duration_ms = (time.monotonic() - start_time) * 1000.0
 
     status_code = response.status_code if response is not None else None
     failure_reason = ""
+    coap_code = None
     should_reconcile_object5 = False
+    res_log = op_log.bind(status_code=status_code, duration_ms=duration_ms)
 
     if status_code is not None and 200 <= status_code < 300:
-        logger.debug("Operation %s confirmed by %s", e_ops.id, ep)
         e_ops.status = e_ops.Status.CONFIRMED
     elif response is not None and (code := _device_rejection(response)):
-        logger.error("Operation %s rejected by %s with CoAP %s", e_ops.id, ep, code)
+        coap_code = code
         e_ops.transmit_counter += 1
         e_ops.status = e_ops.Status.FAILED
         failure_reason = f"Device rejected command with CoAP {code}"
     elif status_code == 400:
-        logger.error("Gateway rejected operation %s as invalid: %s", e_ops.id, response.text)
         e_ops.transmit_counter += 1
         e_ops.status = e_ops.Status.FAILED
         failure_reason = f"Gateway rejected command (400): {response.text}"
     elif status_code in (404, 503):
         # Device is unregistered (404) or sleeping/offline (503). Keep QUEUED
         # without burning retry attempts; next registration/update will dispatch it.
-        logger.info(
-            "Operation %s deferred for %s (HTTP %s); keeping QUEUED without incrementing retries",
-            e_ops.id,
-            ep,
-            status_code,
+        res_log.info(
+            "command.deferred",
+            f"Operation {e_ops.id} ({path}) deferred for {ep} (HTTP {status_code})",
         )
         e_ops.status = e_ops.Status.QUEUED
     elif (status_code == 504 or timed_out) and (
@@ -147,19 +186,11 @@ def send_operation(endpointOperation_id: int) -> None:
     ):
         # Ambiguous timeout: device may have already received/applied the command.
         # Never blindly retry Execute or FOTA 5/0/1; mark AMBIGUOUS and reconcile via /5.
-        logger.warning(
-            "Operation %s (%s) timed out (%s) for %s; marking AMBIGUOUS",
-            e_ops.id,
-            path,
-            status_code or "client timeout",
-            ep,
-        )
         e_ops.transmit_counter += 1
         e_ops.status = e_ops.Status.AMBIGUOUS
         if resource_type.object_id == 5:
             should_reconcile_object5 = True
     else:
-        logger.error("Operation %s not delivered: %s", e_ops.id, status_code)
         e_ops.transmit_counter += 1
         if e_ops.transmit_counter >= MAX_ATTEMPTS:
             e_ops.status = e_ops.Status.FAILED
@@ -167,6 +198,11 @@ def send_operation(endpointOperation_id: int) -> None:
                 f"Command failed after {e_ops.transmit_counter} attempts (last HTTP {status_code})"
             )
         else:
+            res_log.warning(
+                "command.retry_scheduled",
+                f"Operation {e_ops.id} ({path}) not delivered to {ep} (HTTP {status_code}); "
+                f"retrying ({e_ops.transmit_counter}/{MAX_ATTEMPTS})",
+            )
             e_ops.status = e_ops.Status.QUEUED
 
     with transaction.atomic():
@@ -174,15 +210,41 @@ def send_operation(endpointOperation_id: int) -> None:
             id=e_ops.id, status=EndpointOperation.Status.SENDING
         ).update(status=e_ops.status, transmit_counter=e_ops.transmit_counter)
         if not updated:
-            logger.info(
-                "Operation %s status changed while in flight (e.g. cancelled); skipping update.",
-                e_ops.id,
+            op_log.info(
+                "command.in_flight_changed",
+                f"Operation {e_ops.id} status changed while in flight; skipping update",
             )
             return
         if e_ops.status == EndpointOperation.Status.CONFIRMED:
             on_operation_confirmed(e_ops)
         elif e_ops.status == EndpointOperation.Status.FAILED:
             on_operation_failed(e_ops, reason=failure_reason)
+
+    audit_log = res_log.bind(operation_type=e_ops.operation_type)
+    if e_ops.status == EndpointOperation.Status.CONFIRMED:
+        audit_log.audit(
+            "command.confirmed",
+            f"Command {e_ops.operation_type} {path} confirmed by {ep}",
+        )
+    elif e_ops.status == EndpointOperation.Status.AMBIGUOUS:
+        audit_log.audit(
+            "command.ambiguous",
+            f"Command {e_ops.operation_type} {path} timed out for {ep}; marked AMBIGUOUS",
+            outcome="failure",
+        )
+    elif e_ops.status == EndpointOperation.Status.FAILED:
+        audit_event = (
+            "command.rejected"
+            if (coap_code is not None or status_code == 400)
+            else "command.failed"
+        )
+        audit_log.audit(
+            audit_event,
+            f"Command {e_ops.operation_type} {path} failed for {ep}: {failure_reason}",
+            outcome="failure",
+            coap_code=coap_code,
+            reason=failure_reason,
+        )
 
     if should_reconcile_object5:
         read_firmware_object.delay(ep)
@@ -194,27 +256,37 @@ def read_device_object(endpoint_id: str) -> None:
 
     from .serializers.composite_resource_serializer import CompositeResourceSerializer
 
-    url = _client_url(endpoint_id, "3")
-    try:
-        response = requests.get(url, params={"timeout": DEVICE_TIMEOUT}, timeout=DEVICE_TIMEOUT + 5)
-    except RequestException as e:
-        logger.error("Reading /3 from %s failed: %s", endpoint_id, e)
-        return
-    if response.status_code != 200:
-        logger.error(
-            "Reading /3 from %s failed: %s %s", endpoint_id, response.status_code, response.text
-        )
-        return
+    with log_context(device_id=endpoint_id):
+        url = _client_url(endpoint_id, "3")
+        headers = _leshan_headers()
+        try:
+            response = requests.get(
+                url, params={"timeout": DEVICE_TIMEOUT}, headers=headers, timeout=DEVICE_TIMEOUT + 5
+            )
+        except RequestException as e:
+            log.error("device.read_object3_failed", f"Reading /3 from {endpoint_id} failed: {e}")
+            return
+        if response.status_code != 200:
+            log.error(
+                "device.read_object3_failed",
+                f"Reading /3 from {endpoint_id} failed: {response.status_code} {response.text}",
+                status_code=response.status_code,
+            )
+            return
 
-    serializer = CompositeResourceSerializer(
-        data={"ep": endpoint_id, "val": {"/3": response.json()["content"]}},
-        context={"from_registration_read": True},
-    )
-    if not serializer.is_valid():
-        logger.error("Invalid /3 content from %s: %s", endpoint_id, serializer.errors)
-        return
-    with transaction.atomic():
-        serializer.save()
+        serializer = CompositeResourceSerializer(
+            data={"ep": endpoint_id, "val": {"/3": response.json()["content"]}},
+            context={"from_registration_read": True},
+        )
+        if not serializer.is_valid():
+            log.error(
+                "device.read_object3_invalid",
+                f"Invalid /3 content from {endpoint_id}",
+                errors=serializer.errors,
+            )
+            return
+        with transaction.atomic():
+            serializer.save()
 
 
 @shared_task
@@ -223,44 +295,55 @@ def read_firmware_object(endpoint_id: str) -> None:
 
     from .serializers.composite_resource_serializer import CompositeResourceSerializer
 
-    url = _client_url(endpoint_id, "5")
-    try:
-        response = requests.get(url, params={"timeout": DEVICE_TIMEOUT}, timeout=DEVICE_TIMEOUT + 5)
-    except RequestException as e:
-        logger.error("Reading /5 from %s failed: %s", endpoint_id, e)
-        return
-    if response.status_code != 200:
-        logger.info(
-            "Reading /5 from %s did not succeed: %s %s",
-            endpoint_id,
-            response.status_code,
-            response.text,
+    with log_context(device_id=endpoint_id):
+        url = _client_url(endpoint_id, "5")
+        headers = _leshan_headers()
+        try:
+            response = requests.get(
+                url, params={"timeout": DEVICE_TIMEOUT}, headers=headers, timeout=DEVICE_TIMEOUT + 5
+            )
+        except RequestException as e:
+            log.error("device.read_object5_failed", f"Reading /5 from {endpoint_id} failed: {e}")
+            return
+        if response.status_code != 200:
+            log.info(
+                "device.read_object5_deferred",
+                f"Reading /5 from {endpoint_id} did not succeed: "
+                f"{response.status_code} {response.text}",
+                status_code=response.status_code,
+            )
+            return
+
+        content = response.json().get("content")
+        if not isinstance(content, dict):
+            log.error(
+                "device.read_object5_invalid",
+                f"Invalid /5 response from {endpoint_id}: missing content",
+            )
+            return
+
+        serializer = CompositeResourceSerializer(
+            data={"ep": endpoint_id, "val": {"/5": content}},
+            context={"skip_fota": True},
         )
-        return
+        if not serializer.is_valid():
+            log.error(
+                "device.read_object5_invalid",
+                f"Invalid /5 content from {endpoint_id}",
+                errors=serializer.errors,
+            )
+            return
 
-    content = response.json().get("content")
-    if not isinstance(content, dict):
-        logger.error("Invalid /5 response from %s: missing content", endpoint_id)
-        return
+        resources_by_id = {}
+        for instance in content.get("instances", []):
+            if instance.get("id") == 0:
+                for res in instance.get("resources", []):
+                    if res.get("kind") == "singleResource" and "id" in res and "value" in res:
+                        resources_by_id[res["id"]] = res["value"]
 
-    serializer = CompositeResourceSerializer(
-        data={"ep": endpoint_id, "val": {"/5": content}},
-        context={"skip_fota": True},
-    )
-    if not serializer.is_valid():
-        logger.error("Invalid /5 content from %s: %s", endpoint_id, serializer.errors)
-        return
-
-    resources_by_id = {}
-    for instance in content.get("instances", []):
-        if instance.get("id") == 0:
-            for res in instance.get("resources", []):
-                if res.get("kind") == "singleResource" and "id" in res and "value" in res:
-                    resources_by_id[res["id"]] = res["value"]
-
-    with transaction.atomic():
-        endpoint = serializer.save()
-        reconcile_object5_from_read(endpoint, resources_by_id)
+        with transaction.atomic():
+            endpoint = serializer.save()
+            reconcile_object5_from_read(endpoint, resources_by_id)
 
 
 def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
@@ -274,48 +357,79 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
     for op in stale_ops:
         rt = op.resource.resource_type
         new_counter = op.transmit_counter + 1
+        resource_path = f"{rt.object_id}/{op.instance_id}/{rt.resource_id}"
         if rt.data_type == "NONE" or _is_fota_package_uri_write(rt):
-            logger.warning(
-                "Recovering stale SENDING operation %s (%s/%s) as AMBIGUOUS",
-                op.id,
-                rt.object_id,
-                rt.resource_id,
-            )
             new_status = EndpointOperation.Status.AMBIGUOUS
         elif new_counter >= MAX_ATTEMPTS:
             new_status = EndpointOperation.Status.FAILED
         else:
             new_status = EndpointOperation.Status.QUEUED
-        EndpointOperation.objects.filter(id=op.id, status=EndpointOperation.Status.SENDING).update(
-            status=new_status, transmit_counter=new_counter
+        updated = EndpointOperation.objects.filter(
+            id=op.id, status=EndpointOperation.Status.SENDING
+        ).update(status=new_status, transmit_counter=new_counter)
+        if not updated or new_status == EndpointOperation.Status.QUEUED:
+            continue
+        op_log = log.bind(
+            device_id=endpoint.endpoint,
+            operation_id=op.id,
+            resource_path=resource_path,
+        )
+        op_log.warning(
+            "command.stale_recovered",
+            f"Recovering stale SENDING operation {op.id} ({resource_path}) as {new_status}",
+            new_status=new_status,
+        )
+        is_ambiguous = new_status == EndpointOperation.Status.AMBIGUOUS
+        op_log.audit(
+            "command.ambiguous" if is_ambiguous else "command.failed",
+            (
+                f"Recovered stale SENDING command {op.operation_type} {resource_path} as AMBIGUOUS"
+                if is_ambiguous
+                else f"Stale SENDING command {op.operation_type} {resource_path} "
+                "failed after max attempts"
+            ),
+            outcome="failure",
+            operation_type=op.operation_type,
+            reason="stale_sending_recovered" if is_ambiguous else "stale_sending_max_attempts",
         )
 
 
 @shared_task
 def process_pending_operations(endpoint_id):
-    try:
-        endpoint = Endpoint.objects.get(endpoint=endpoint_id)
-    except Endpoint.DoesNotExist:
-        logger.error("Endpoint %s does not exist.", endpoint_id)
-        return
+    with log_context(device_id=endpoint_id):
+        try:
+            endpoint = Endpoint.objects.get(endpoint=endpoint_id)
+        except Endpoint.DoesNotExist:
+            log.error("command.unknown_endpoint", f"Endpoint {endpoint_id} does not exist.")
+            return
 
-    _recover_stale_sending_operations(endpoint)
+        _recover_stale_sending_operations(endpoint)
 
-    # Reconcile any AMBIGUOUS Object 5 operations when the device reconnects.
-    has_ambiguous_fota = EndpointOperation.objects.filter(
-        resource__endpoint=endpoint,
-        resource__resource_type__object_id=5,
-        status=EndpointOperation.Status.AMBIGUOUS,
-    ).exists()
-    if has_ambiguous_fota:
-        read_firmware_object.delay(endpoint.endpoint)
+        # Reconcile any AMBIGUOUS Object 5 operations when the device reconnects.
+        has_ambiguous_fota = EndpointOperation.objects.filter(
+            resource__endpoint=endpoint,
+            resource__resource_type__object_id=5,
+            status=EndpointOperation.Status.AMBIGUOUS,
+        ).exists()
+        if has_ambiguous_fota:
+            read_firmware_object.delay(endpoint.endpoint)
 
-    # Get all pending operations for the endpoint
-    pending_operations = EndpointOperation.objects.filter(
-        resource__endpoint=endpoint, status=EndpointOperation.Status.QUEUED
-    )
-    logger.info("Found %s pending operations for %s", pending_operations.count(), endpoint.endpoint)
+        # Get all pending operations for the endpoint
+        pending_operations = EndpointOperation.objects.filter(
+            resource__endpoint=endpoint, status=EndpointOperation.Status.QUEUED
+        )
+        pending_count = pending_operations.count()
+        log.log(
+            logging.INFO if pending_count else logging.DEBUG,
+            "command.pending_scan",
+            f"Found {pending_count} pending operations for {endpoint.endpoint}",
+            pending_count=pending_count,
+        )
 
-    for operation in pending_operations:
-        logger.debug("Processing operation %s", operation.id)
-        send_operation.delay(operation.id)
+        for operation in pending_operations:
+            log.debug(
+                "command.dispatching",
+                f"Processing operation {operation.id}",
+                operation_id=operation.id,
+            )
+            send_operation.delay(operation.id)

@@ -22,6 +22,8 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 
+from core import audit
+from core.logging import log_audit
 from core.middleware import UNASSIGNED_SITE_KEY
 from core.permissions import get_site_filtered_endpoints, has_site_permission
 from sensordata.models import (
@@ -367,7 +369,8 @@ def firmware_list(request):
                 return HttpResponseForbidden("You don't have permission to manage firmware.")
             upload_form = FirmwareUploadForm(request.POST, request.FILES)
             if upload_form.is_valid():
-                upload_form.save()
+                firmware = upload_form.save()
+                audit.firmware_uploaded(firmware)
                 return redirect("frontend:firmware_list")
         elif "start_update" in request.POST:
             if not can_perform_operations:
@@ -416,6 +419,7 @@ def firmware_list(request):
                         firmware=firmware, status__in=FirmwareUpdate.ACTIVE_STATUSES
                     ).exists()
                     if has_active:
+                        audit.firmware_delete_blocked(firmware)
                         messages.warning(
                             request,
                             f"Cannot delete firmware '{firmware.version}' "
@@ -425,6 +429,7 @@ def firmware_list(request):
                         # Soft delete: just mark as deleted
                         firmware.is_deleted = True
                         firmware.save()
+                        audit.firmware_deleted(firmware, soft=True)
                 except Firmware.DoesNotExist, ValueError, TypeError:
                     pass
             return redirect("frontend:firmware_list")
@@ -436,7 +441,8 @@ def firmware_list(request):
                     return HttpResponseForbidden("You don't have permission to manage firmware.")
                 upload_form = FirmwareUploadForm(request.POST, request.FILES)
                 if upload_form.is_valid():
-                    upload_form.save()
+                    firmware = upload_form.save()
+                    audit.firmware_uploaded(firmware)
                     return redirect("frontend:firmware_list")
             elif "endpoint" in request.POST:
                 if not can_perform_operations:
@@ -504,14 +510,22 @@ def permissions(request):
         if "create_user" in request.POST:
             user_creation_form = GlobalAdminUserCreationForm(request.POST, prefix="create-user")
             if user_creation_form.is_valid():
-                user_creation_form.save()
+                created_user = user_creation_form.save()
+                log_audit(
+                    "admin.user_created",
+                    f"Created user {created_user.username}",
+                    outcome="success",
+                    target_user=created_user.username,
+                    is_superuser=created_user.is_superuser,
+                )
                 return redirect("frontend:permissions")
             context_overrides["user_creation_form"] = user_creation_form
 
         elif "create_site" in request.POST:
             site_creation_form = SiteCreateForm(request.POST, prefix="create-site")
             if site_creation_form.is_valid():
-                site_creation_form.save()
+                created_site = site_creation_form.save()
+                audit.site_created(created_site)
                 return redirect("frontend:permissions")
             context_overrides["site_creation_form"] = site_creation_form
 
@@ -520,7 +534,7 @@ def permissions(request):
                 request.POST, prefix="create-membership"
             )
             if membership_create_form.is_valid():
-                membership_create_form.save()
+                audit.membership_event("created", membership_create_form.save())
                 return redirect("frontend:permissions")
             context_overrides["membership_create_form"] = membership_create_form
 
@@ -532,21 +546,35 @@ def permissions(request):
                 prefix=f"membership-{membership.pk}",
             )
             if membership_form.is_valid():
-                membership_form.save()
+                audit.membership_event("updated", membership_form.save())
                 return redirect("frontend:permissions")
             context_overrides["membership_update_forms"] = {membership.pk: membership_form}
 
         elif "revoke_membership" in request.POST:
-            membership = get_object_or_404(SiteMembership, pk=request.POST.get("membership_id"))
+            membership = get_object_or_404(
+                SiteMembership.objects.select_related("user", "site"),
+                pk=request.POST.get("membership_id"),
+            )
             membership.delete()
+            audit.membership_event("revoked", membership)
             return redirect("frontend:permissions")
 
         elif "assign_device" in request.POST:
             device_assignment_form = DeviceAssignmentForm(request.POST, prefix="assign-device")
             if device_assignment_form.is_valid():
                 endpoint = device_assignment_form.cleaned_data["endpoint"]
-                endpoint.site = device_assignment_form.cleaned_data["site"]
+                previous_site = endpoint.site.name if endpoint.site else None
+                target_site = device_assignment_form.cleaned_data["site"]
+                endpoint.site = target_site
                 endpoint.save(update_fields=["site"])
+                log_audit(
+                    "device.site_assigned",
+                    f"Assigned device {endpoint.endpoint} to site {target_site.name}",
+                    outcome="success",
+                    device_id=endpoint.endpoint,
+                    from_site=previous_site,
+                    to_site=target_site.name,
+                )
                 return redirect("frontend:permissions")
             context_overrides["device_assignment_form"] = device_assignment_form
 
@@ -557,8 +585,19 @@ def permissions(request):
             )
             transfer_form = DeviceTransferForm(request.POST, prefix=f"transfer-{endpoint.pk}")
             if transfer_form.is_valid():
-                endpoint.site = transfer_form.cleaned_data["site"]
+                previous_site = endpoint.site.name if endpoint.site else None
+                target_site = transfer_form.cleaned_data["site"]
+                endpoint.site = target_site
                 endpoint.save(update_fields=["site"])
+                log_audit(
+                    "device.site_transferred",
+                    f"Transferred device {endpoint.endpoint} from {previous_site} "
+                    f"to {target_site.name}",
+                    outcome="success",
+                    device_id=endpoint.endpoint,
+                    from_site=previous_site,
+                    to_site=target_site.name,
+                )
                 return redirect("frontend:permissions")
             context_overrides["device_transfer_forms"] = {endpoint.pk: transfer_form}
 
@@ -569,7 +608,21 @@ def permissions(request):
                 endpoint_ids = [
                     endpoint.pk for endpoint in bulk_assignment_form.cleaned_data["endpoints"]
                 ]
-                Endpoint.objects.filter(pk__in=endpoint_ids, site__isnull=True).update(site=site)
+                assigned_ids = list(
+                    Endpoint.objects.filter(pk__in=endpoint_ids, site__isnull=True).values_list(
+                        "endpoint", flat=True
+                    )
+                )
+                Endpoint.objects.filter(pk__in=assigned_ids, site__isnull=True).update(site=site)
+                for endpoint_id in assigned_ids:
+                    log_audit(
+                        "device.site_assigned",
+                        f"Assigned device {endpoint_id} to site {site.name}",
+                        outcome="success",
+                        device_id=endpoint_id,
+                        from_site=None,
+                        to_site=site.name,
+                    )
                 return redirect("frontend:permissions")
             context_overrides["bulk_assignment_form"] = bulk_assignment_form
 
@@ -1328,6 +1381,12 @@ def profile(request):
         password_form = ProfilePasswordChangeForm(user=request.user, data=request.POST)
         if password_form.is_valid():
             password_form.save()
+            log_audit(
+                "auth.password_changed",
+                f"User {request.user.username} changed password",
+                outcome="success",
+                target_user=request.user.username,
+            )
             password_success = True
             password_form = ProfilePasswordChangeForm(user=request.user)
 
