@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Docker-backed Renode runner for STM32H753ZI + MCUboot E2E tests."""
+"""Container-backed Renode runner for STM32H753ZI + MCUboot E2E tests."""
 
 from __future__ import annotations
 
@@ -30,29 +30,132 @@ RENODE_DEVICE_IP = "192.0.2.1"
 _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 _TAP_SETUP_SCRIPT = """\
-import fcntl, socket, struct, sys, time
-tap, ip = sys.argv[1].encode(), sys.argv[2]
+import fcntl, socket, struct, sys, threading, time
+
+tap, ip, upstream = sys.argv[1].encode(), sys.argv[2], sys.argv[3]
+tcp_ports = [int(p) for p in sys.argv[4].split(",") if p]
+udp_ports = [int(p) for p in sys.argv[5].split(",") if p]
 SIOCSIFADDR, SIOCSIFNETMASK, SIOCSIFFLAGS = 0x8916, 0x891C, 0x8914
 IFF_UP, IFF_RUNNING = 0x1, 0x40
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-last_err = None
-for _ in range(100):
+
+
+def configure_tap():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    last_err = None
+    for _ in range(300):
+        try:
+            addr = struct.pack("16sH2s4s8s", tap, socket.AF_INET, b"\\x00\\x00",
+                               socket.inet_aton(ip), b"\\x00" * 8)
+            mask = struct.pack("16sH2s4s8s", tap, socket.AF_INET, b"\\x00\\x00",
+                               socket.inet_aton("255.255.255.0"), b"\\x00" * 8)
+            flags = struct.pack("16sH14s", tap, IFF_UP | IFF_RUNNING, b"\\x00" * 14)
+            fcntl.ioctl(s.fileno(), SIOCSIFADDR, addr)
+            fcntl.ioctl(s.fileno(), SIOCSIFNETMASK, mask)
+            fcntl.ioctl(s.fileno(), SIOCSIFFLAGS, flags)
+            s.close()
+            return
+        except OSError as exc:
+            last_err = exc
+            time.sleep(0.1)
+    print(f"TAP_FAILED: {last_err}", flush=True)
+    sys.exit(1)
+
+
+def pipe_tcp(src, dst):
     try:
-        addr = struct.pack("16sH2s4s8s", tap, socket.AF_INET, b"\\x00\\x00",
-                           socket.inet_aton(ip), b"\\x00" * 8)
-        mask = struct.pack("16sH2s4s8s", tap, socket.AF_INET, b"\\x00\\x00",
-                           socket.inet_aton("255.255.255.0"), b"\\x00" * 8)
-        flags = struct.pack("16sH14s", tap, IFF_UP | IFF_RUNNING, b"\\x00" * 14)
-        fcntl.ioctl(s.fileno(), SIOCSIFADDR, addr)
-        fcntl.ioctl(s.fileno(), SIOCSIFNETMASK, mask)
-        fcntl.ioctl(s.fileno(), SIOCSIFFLAGS, flags)
-        print("TAP_READY", flush=True)
-        sys.exit(0)
-    except OSError as exc:
-        last_err = exc
-        time.sleep(0.1)
-print(f"TAP_FAILED: {last_err}", flush=True)
-sys.exit(1)
+        while data := src.recv(16384):
+            dst.sendall(data)
+    except OSError:
+        pass
+    finally:
+        try:
+            dst.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def start_tcp_relay(upstream_ip, port):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((ip, port))
+    srv.listen(16)
+
+    def handle(client):
+        try:
+            remote = socket.create_connection((upstream_ip, port), timeout=10.0)
+            remote.settimeout(None)
+        except OSError:
+            client.close()
+            return
+        t1 = threading.Thread(target=pipe_tcp, args=(client, remote), daemon=True)
+        t2 = threading.Thread(target=pipe_tcp, args=(remote, client), daemon=True)
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+        client.close()
+        remote.close()
+
+    def accept_loop():
+        while True:
+            try:
+                client, _ = srv.accept()
+            except OSError:
+                break
+            threading.Thread(target=handle, args=(client,), daemon=True).start()
+
+    threading.Thread(target=accept_loop, daemon=True).start()
+
+
+def start_udp_relay(upstream_ip, port):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    srv.bind((ip, port))
+    peers = {}
+
+    def back_loop(remote, client_addr):
+        while True:
+            try:
+                data = remote.recv(65535)
+                srv.sendto(data, client_addr)
+            except OSError:
+                break
+
+    def recv_loop():
+        while True:
+            try:
+                data, client_addr = srv.recvfrom(65535)
+            except OSError:
+                break
+            remote = peers.get(client_addr)
+            if remote is None:
+                remote = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                remote.connect((upstream_ip, port))
+                peers[client_addr] = remote
+                threading.Thread(
+                    target=back_loop, args=(remote, client_addr), daemon=True
+                ).start()
+            try:
+                remote.send(data)
+            except OSError:
+                pass
+
+    threading.Thread(target=recv_loop, daemon=True).start()
+
+
+configure_tap()
+try:
+    upstream_ip = socket.gethostbyname(upstream)
+    for port in tcp_ports:
+        start_tcp_relay(upstream_ip, port)
+    for port in udp_ports:
+        start_udp_relay(upstream_ip, port)
+except OSError as exc:
+    print(f"TAP_FAILED: relay setup failed: {exc}", flush=True)
+    sys.exit(1)
+
+print("TAP_READY", flush=True)
+while True:
+    time.sleep(3600)
 """
 
 
@@ -127,6 +230,12 @@ class RenodeUart:
         self._log_file.close()
 
 
+def _host_gateway(runtime: str) -> tuple[str, str]:
+    if runtime == "docker":
+        return "host.docker.internal:host-gateway", "host.docker.internal"
+    return "host.containers.internal:host-gateway", "host.containers.internal"
+
+
 class RenodeDevice:
     """Emulated nucleo_h753zi running MCUboot + Zephyr inside antmicro/renode."""
 
@@ -138,6 +247,8 @@ class RenodeDevice:
         mcuboot_hex: Path,
         app_signed_hex: Path,
         runtime: str = "docker",
+        tcp_forwards: tuple[int, ...] = (),
+        udp_forwards: tuple[int, ...] = (),
         name: str = "renode",
         timeout: float = 60.0,
     ) -> None:
@@ -148,13 +259,16 @@ class RenodeDevice:
         self.monitor_port = free_tcp_port()
         self.tap_name = f"tapfn{run_id[:5]}"
 
-        self._cleanup_stale_containers(runtime)
+        self._cleanup_stale_containers(self.runtime)
         repo_root = Path(__file__).resolve().parents[3]
         self._stage_dir = repo_root / ".pytest_cache" / f"renode-stage-{run_id}"
         self._stage_files(mcuboot_hex, app_signed_hex)
 
+        add_host, host_alias = _host_gateway(self.runtime)
+        tcp_arg = ",".join(str(p) for p in tcp_forwards)
+        udp_arg = ",".join(str(p) for p in udp_forwards)
         cmd = [
-            runtime,
+            self.runtime,
             "run",
             "--rm",
             "--name",
@@ -163,7 +277,12 @@ class RenodeDevice:
             "0",
             "--cap-add=NET_ADMIN",
             "--device=/dev/net/tun",
-            "--network=host",
+            "--add-host",
+            add_host,
+            "-p",
+            f"127.0.0.1:{self.uart_port}:{self.uart_port}",
+            "-p",
+            f"127.0.0.1:{self.monitor_port}:{self.monitor_port}",
             "-v",
             f"{self._stage_dir}:/stage:ro",
             "--entrypoint",
@@ -171,7 +290,8 @@ class RenodeDevice:
             RENODE_IMAGE,
             "-c",
             (
-                f"python3 /stage/setup_tap.py {self.tap_name} {RENODE_HOST_IP} & "
+                f"python3 /stage/setup_tap.py {self.tap_name} {RENODE_HOST_IP} "
+                f"{host_alias} '{tcp_arg}' '{udp_arg}' & "
                 f"exec renode --disable-xwt --port {self.monitor_port} /stage/run.resc"
             ),
         ]
@@ -179,10 +299,10 @@ class RenodeDevice:
             name, cmd, cwd=artifact_dir, env=os.environ.copy()
         )
         try:
+            self._wait_for_tap(timeout=timeout)
             self.uart = RenodeUart(
                 self.uart_port, artifact_dir / f"{name}-uart.log", timeout=timeout
             )
-            self._wait_for_tap(timeout=min(timeout, 20.0))
         except BaseException:
             self.close()
             raise
@@ -208,12 +328,12 @@ class RenodeDevice:
         resc = f"""\
 mach create "nucleo"
 machine LoadPlatformDescription @platforms/boards/nucleo_h753zi.repl
+emulation CreateServerSocketTerminal {self.uart_port} "uart" false
+connector Connect sysbus.usart3 uart
 emulation CreateSwitch "switch"
 emulation CreateTap "{self.tap_name}" "tap"
 connector Connect sysbus.ethernet switch
 connector Connect host.tap switch
-emulation CreateServerSocketTerminal {self.uart_port} "uart" false
-connector Connect sysbus.usart3 uart
 macro reset
 \"\"\"
     sysbus.cpu VectorTableOffset 0x08000000

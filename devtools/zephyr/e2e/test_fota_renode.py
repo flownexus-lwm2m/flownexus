@@ -131,6 +131,8 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
             mcuboot_hex=mcuboot_hex,
             app_signed_hex=v1_hex,
             runtime=stack._runtime or "docker",
+            tcp_forwards=(config.django_port,),
+            udp_forwards=(config.leshan_coap_port,),
             name=f"renode-{tag}",
             timeout=config.timeout,
         )
