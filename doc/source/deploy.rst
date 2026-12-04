@@ -72,7 +72,7 @@ The container can be built and started with the following commands:
   host:~/workspace/flownexus$ podman-compose -f server/compose.yml up
 
 ``make image-smoke-test`` starts the three images on a private network and
-checks the admin login, static files, Celery through Redis, and the Leshan
+checks ``/healthz``, static files, Celery through Redis, and the Leshan
 health route from Django. CI runs the same test before it publishes the images.
 
 
@@ -224,6 +224,14 @@ The playbook installs these quadlets in ``~flownexus/.config/containers/systemd`
 * ``flownexus-leshan``: LwM2M server, publishes 5683/udp
 * ``flownexus-django``: web application (``web`` command of the Django image)
 * ``flownexus-celery``: Celery worker (``worker`` command of the same image)
+* ``flownexus-victorialogs-ops``: operational log store (``127.0.0.1:9428``,
+  90-day retention, 2 GiB cap)
+* ``flownexus-victorialogs-audit``: security audit log store
+  (``127.0.0.1:9429``, 100-year retention)
+
+The host also runs ``vector`` as a systemd service to ship ``journald`` and
+nginx logs into VictoriaLogs. See :ref:`architecture-observability` for the
+logging rules and SSH tunnel access on ``127.0.0.1:9430``.
 
 The migrations run in a one-off container (``migrate`` command) before the
 services restart. Into an empty database, ``migrate`` also loads the initial
@@ -353,9 +361,11 @@ Add ``--check --diff --tags host,nginx`` to the ``ansible-playbook`` command to
 preview the host and nginx changes without applying them. The ``stack`` tag
 cannot run in check mode, because it needs the pulled images.
 
-``make deploy-test`` lints the playbook and tests the rendered nginx site in a
-container for a customer setup (dashboard and firmware only) and for all four
-sites. CI runs it on each pull request.
+``make deploy-test`` lints the playbook, tests the rendered nginx site
+(including the read-only ``127.0.0.1:9430`` observability proxy) in an nginx
+container for both customer and full setups, and validates the production and
+development Vector configurations in a Vector container. CI runs it on each
+pull request.
 
 Rollback and Restore
 ....................
@@ -413,6 +423,12 @@ File Locations
      - ``~flownexus/data/db.sqlite3``
    * - Database backups
      - ``~flownexus/backups/``
+   * - Operational and audit logs
+     - ``~flownexus/logs/ops/``, ``~flownexus/logs/audit/``
+   * - Vector configuration
+     - ``/etc/vector/vector.yaml``
+   * - nginx JSON access log
+     - ``/var/log/nginx/access.json.log``
    * - Firmware
      - ``/var/www/flownexus/binaries/``
    * - Landing page, documentation

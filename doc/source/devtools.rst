@@ -104,7 +104,13 @@ Run integrated development environment::
 
   host:~/flownexus$ make run-mock
 
-This starts Redis, Django, Celery, and Mock Simulation with a temporary database.
+This starts Redis, VictoriaLogs (``ops`` and ``audit``), Vector, Django,
+Celery, and the mock simulator with a temporary database. Open the dashboard at
+``http://localhost:8000`` and inspect live logs in VictoriaLogs ``vmui`` at
+``http://127.0.0.1:9428/ops/select/vmui/`` and
+``http://127.0.0.1:9429/audit/select/vmui/`` (see
+:ref:`architecture-observability`). Pass ``--no-observability`` to
+``devtools/mock/run_full_stack.py`` to skip VictoriaLogs and Vector.
 
 Standalone simulator::
 

@@ -1,0 +1,27 @@
+component horizontal
+size large
+
+node sources col=0 row=0 : Log Sources {
+  component containers col=0 row=0 : Containers | django, celery, leshan, redis
+  component journald col=0 row=1 : journald | 256M cap
+  component nginx_logs col=1 row=1 : nginx Logs | JSON & error
+}
+
+component vector col=1 row=0 : Vector | parse & route
+
+node stores col=2 row=0 : VictoriaLogs (127.0.0.1) {
+  component vl_ops col=0 row=0 : victorialogs-ops | :9428 (90d, 2 GiB)
+  component vl_audit col=0 row=1 : victorialogs-audit | :9429 (100y)
+}
+
+component ro_proxy col=1 row=1 : nginx RO Proxy | 127.0.0.1:9430
+block operator col=0 row=1 : Operator | SSH tunnel
+
+link containers -> journald : journald
+link journald -> vector : units
+link nginx_logs -> vector : file tail
+link vector -> vl_ops : all
+link vector -> vl_audit : audit
+uses ro_proxy -> vl_ops : /ops/select/*
+uses ro_proxy -> vl_audit : /audit/select/*
+uses operator -> ro_proxy : GET/POST

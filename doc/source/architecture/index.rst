@@ -11,3 +11,4 @@ interact with each other.
    communication_interfaces
    gateway_contract
    ota
+   observability
