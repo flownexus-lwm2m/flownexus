@@ -17,3 +17,5 @@
       tags: [static]
     - role: stack
       tags: [stack]
+    - role: observability
+      tags: [observability]

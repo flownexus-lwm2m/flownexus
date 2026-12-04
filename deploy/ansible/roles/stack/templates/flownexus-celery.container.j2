@@ -13,6 +13,7 @@ Requires=flownexus-redis.service
 ContainerName=flownexus-celery
 Image={{ stack_images.django }}
 Exec=worker
+LogDriver=journald
 Network=podman-flownexus-network
 Volume={{ flownexus_data_dir }}:/data:z
 Volume={{ flownexus_web_root }}/binaries:/var/www/flownexus/binaries:z

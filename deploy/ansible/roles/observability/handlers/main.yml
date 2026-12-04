@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+
+- name: Restart vector
+  become: true
+  ansible.builtin.systemd_service:
+    name: vector
+    state: restarted

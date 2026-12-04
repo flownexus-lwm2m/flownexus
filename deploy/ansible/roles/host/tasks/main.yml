@@ -47,6 +47,26 @@
   loop:
     - "{{ flownexus_data_dir }}"
     - "{{ flownexus_backup_dir }}"
+    - "{{ flownexus_logs_ops_dir }}"
+    - "{{ flownexus_logs_audit_dir }}"
+
+- name: Create journald drop-in directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Cap journald disk usage at 256M
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/flownexus.conf
+    content: |
+      # Managed by Ansible (flownexus)
+      [Journal]
+      SystemMaxUse=256M
+    mode: "0644"
+  notify: Restart systemd-journald
 
 - name: Configure the firewall
   when: flownexus_manage_firewall

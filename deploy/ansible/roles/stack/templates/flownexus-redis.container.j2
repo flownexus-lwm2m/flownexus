@@ -11,6 +11,7 @@ After=network-online.target
 [Container]
 ContainerName=flownexus-redis
 Image={{ stack_images.redis }}
+LogDriver=journald
 Network=podman-flownexus-network
 HealthCmd=redis-cli ping
 HealthInterval=10s

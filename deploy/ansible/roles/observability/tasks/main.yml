@@ -1,0 +1,144 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+
+- name: Deploy VictoriaLogs user quadlets
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
+  block:
+    - name: Create quadlet directory
+      ansible.builtin.file:
+        path: "{{ flownexus_home }}/.config/containers/systemd"
+        state: directory
+        mode: "0700"
+
+    - name: Pull VictoriaLogs image
+      containers.podman.podman_image:
+        name: "{{ flownexus_victorialogs_image }}"
+
+    - name: Inspect VictoriaLogs image digest
+      ansible.builtin.command:
+        argv: [podman, image, inspect, "{{ flownexus_victorialogs_image }}"]
+      register: observability_vl_inspect
+      changed_when: false
+
+    - name: Pin VictoriaLogs image by digest
+      ansible.builtin.set_fact:
+        observability_victorialogs_digest_image: >-
+          {{ flownexus_victorialogs_image | regex_replace('(:[^/:@]+)?(@sha256:[0-9a-f]+)?$', '') }}@{{
+             (observability_vl_inspect.stdout | from_json | first).Digest }}
+
+    - name: Install VictoriaLogs quadlets
+      ansible.builtin.template:
+        src: "flownexus-victorialogs-{{ item }}.container.j2"
+        dest: "{{ flownexus_home }}/.config/containers/systemd/flownexus-victorialogs-{{ item }}.container"
+        mode: "0644"
+      loop: [ops, audit]
+      register: observability_vl_quadlets
+
+    - name: Reload user systemd daemon
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+        scope: user
+
+    - name: Start VictoriaLogs services
+      ansible.builtin.systemd_service:
+        name: "flownexus-victorialogs-{{ item }}"
+        scope: user
+        state: "{{ 'restarted' if observability_vl_quadlets.changed else 'started' }}"
+      loop: [ops, audit]
+
+    - name: Wait for VictoriaLogs instances
+      ansible.builtin.uri:
+        url: "{{ item }}"
+      loop:
+        - http://127.0.0.1:9428/ops/health
+        - http://127.0.0.1:9429/audit/health
+      register: observability_vl_health
+      until: observability_vl_health.status == 200
+      retries: 15
+      delay: 2
+
+- name: Install and configure host Vector
+  become: true
+  block:
+    - name: Install Vector APT prerequisites
+      ansible.builtin.apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - gnupg
+        state: present
+
+    - name: Create Vector APT key fragment directory
+      ansible.builtin.file:
+        path: /usr/share/keyrings/datadog-vector-keys.d
+        state: directory
+        mode: "0755"
+
+    - name: Download Vector APT repository signing keys
+      ansible.builtin.get_url:
+        url: "https://keys.datadoghq.com/{{ item }}"
+        dest: "/usr/share/keyrings/datadog-vector-keys.d/{{ item }}"
+        mode: "0644"
+      loop:
+        - DATADOG_APT_KEY_CURRENT.public
+        - DATADOG_APT_KEY_C0962C7D.public
+        - DATADOG_APT_KEY_F14F620E.public
+
+    - name: Assemble Datadog/Vector APT keyring
+      ansible.builtin.assemble:
+        src: /usr/share/keyrings/datadog-vector-keys.d
+        dest: /usr/share/keyrings/datadog-archive-keyring.asc
+        remote_src: true
+        delimiter: "\n"
+        mode: "0644"
+
+    - name: Configure Vector APT repository
+      ansible.builtin.deb822_repository:
+        name: vector
+        types: [deb]
+        uris: https://apt.vector.dev
+        suites: [stable]
+        components: [vector-0]
+        signed_by: /usr/share/keyrings/datadog-archive-keyring.asc
+        state: present
+
+    - name: Install Vector package
+      ansible.builtin.apt:
+        name: vector
+        state: present
+        update_cache: true
+
+    - name: Grant Vector read access to journald and nginx logs
+      ansible.builtin.user:
+        name: vector
+        groups:
+          - systemd-journal
+          - adm
+        append: true
+      notify: Restart vector
+
+    - name: Ensure Vector data directory exists
+      ansible.builtin.file:
+        path: /var/lib/vector
+        state: directory
+        owner: vector
+        group: vector
+        mode: "0750"
+
+    - name: Install Vector configuration
+      ansible.builtin.template:
+        src: vector.yaml.j2
+        dest: /etc/vector/vector.yaml
+        owner: root
+        group: vector
+        mode: "0640"
+        validate: vector validate --no-environment --skip-healthchecks --config-yaml %s
+      notify: Restart vector
+
+    - name: Enable and start Vector service
+      ansible.builtin.systemd_service:
+        name: vector
+        state: started
+        enabled: true

@@ -1,0 +1,55 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Local development observability overlay (VictoriaLogs ops + audit + Vector).
+# Used by `make run-mock` to inspect structured logs and audit events in vmui:
+#   Ops UI:   http://127.0.0.1:9428/ops/select/vmui/
+#   Audit UI: http://127.0.0.1:9429/audit/select/vmui/
+
+version: "3.8"
+
+services:
+  victorialogs-ops:
+    container_name: flownexus-dev-victorialogs-ops
+    image: docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1
+    command:
+      - -storageDataPath=/victoria-logs-data
+      - -httpListenAddr=:9428
+      - -http.pathPrefix=/ops
+      - -retentionPeriod=7d
+    ports:
+      - "127.0.0.1:9428:9428"
+    networks:
+      - flownexus-obs-dev
+
+  victorialogs-audit:
+    container_name: flownexus-dev-victorialogs-audit
+    image: docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1
+    command:
+      - -storageDataPath=/victoria-logs-data
+      - -httpListenAddr=:9429
+      - -http.pathPrefix=/audit
+      - -retentionPeriod=7d
+    ports:
+      - "127.0.0.1:9429:9429"
+    networks:
+      - flownexus-obs-dev
+
+  vector:
+    container_name: flownexus-dev-vector
+    image: docker.io/timberio/vector:0.63.0-alpine@sha256:3c8d751cdcb7fa48c1324b72b224fcee8819db56019d7e5b0837db74da7ff2bf
+    command: ["-c", "/etc/vector/vector.yaml"]
+    volumes:
+      - ./observability/vector-dev.yaml:/etc/vector/vector.yaml:ro,z
+      - ${OBSERVABILITY_LOG_DIR:-./logs/obs}:/var/log/flownexus:ro,z
+    networks:
+      - flownexus-obs-dev
+    depends_on:
+      - victorialogs-ops
+      - victorialogs-audit
+
+networks:
+  flownexus-obs-dev:
+    driver: bridge

@@ -75,7 +75,7 @@
 
 - name: Wait for Django
   ansible.builtin.uri:
-    url: http://127.0.0.1:8000/admin/login/
+    url: http://127.0.0.1:8000/healthz
   register: stack_health
   until: stack_health.status == 200
   retries: 30
