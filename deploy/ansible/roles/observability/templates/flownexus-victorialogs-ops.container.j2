@@ -12,12 +12,12 @@ After=network-online.target
 ContainerName=flownexus-victorialogs-ops
 Image={{ observability_victorialogs_digest_image }}
 LogDriver=journald
-PublishPort=127.0.0.1:9428:9428
+Network=host
 Volume={{ flownexus_logs_ops_dir }}:/victoria-logs-data:z
-Exec=-storageDataPath=/victoria-logs-data -httpListenAddr=:9428 -http.pathPrefix=/ops -retentionPeriod=90d -retention.maxDiskSpaceUsageBytes=2GiB
+Exec=-storageDataPath=/victoria-logs-data -httpListenAddr=127.0.0.1:9428 -http.pathPrefix=/ops -retentionPeriod=90d -retention.maxDiskSpaceUsageBytes=2GiB -memory.allowedBytes=128MiB
 
 [Service]
-MemoryMax=512M
+MemoryMax=192M
 Restart=always
 RestartSec=10
 

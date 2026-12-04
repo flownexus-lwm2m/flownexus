@@ -68,6 +68,66 @@
     mode: "0644"
   notify: Restart systemd-journald
 
+- name: Configure swapfile
+  when: flownexus_swap_size_mb | int > 0
+  become: true
+  block:
+    - name: Check existing swapfile
+      ansible.builtin.stat:
+        path: /swapfile
+      register: host_swapfile
+
+    - name: Allocate swapfile
+      ansible.builtin.command:
+        argv:
+          - dd
+          - if=/dev/zero
+          - of=/swapfile
+          - bs=1M
+          - "count={{ flownexus_swap_size_mb | int }}"
+        creates: /swapfile
+      when: not host_swapfile.stat.exists
+
+    - name: Restrict swapfile permissions
+      ansible.builtin.file:
+        path: /swapfile
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Format swapfile
+      ansible.builtin.command:
+        argv: [mkswap, /swapfile]
+      when: not host_swapfile.stat.exists
+      changed_when: true
+
+    - name: Persist swapfile in fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^/swapfile\s'
+        line: "/swapfile none swap sw 0 0"
+
+    - name: Check active swap devices
+      ansible.builtin.command:
+        argv: [swapon, --show=NAME, --noheadings]
+      register: host_active_swap
+      changed_when: false
+
+    - name: Enable swapfile
+      ansible.builtin.command:
+        argv: [swapon, /swapfile]
+      when: "'/swapfile' not in host_active_swap.stdout_lines"
+      changed_when: true
+
+    - name: Tune swappiness for low-RAM host
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-flownexus-swap.conf
+        content: |
+          # Managed by Ansible (flownexus)
+          vm.swappiness = 10
+        mode: "0644"
+      notify: Apply swap sysctl
+
 - name: Configure the firewall
   when: flownexus_manage_firewall
   become: true

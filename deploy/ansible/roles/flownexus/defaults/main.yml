@@ -48,6 +48,8 @@ flownexus_fw_ssl_certificate: "{{ flownexus_tls_cert_dir }}/fullchain.pem"
 flownexus_fw_ssl_certificate_key: "{{ flownexus_tls_cert_dir }}/privkey.pem"
 
 flownexus_manage_firewall: true
+# Swapfile size in MiB (0 disables swapfile management)
+flownexus_swap_size_mb: 1024
 
 # Empty: generate a key on the server once and keep it
 flownexus_django_secret_key: ""

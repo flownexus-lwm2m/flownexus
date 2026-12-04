@@ -7,3 +7,9 @@
   ansible.builtin.systemd_service:
     name: systemd-journald
     state: restarted
+
+- name: Apply swap sysctl
+  become: true
+  ansible.builtin.command:
+    argv: [sysctl, -p, /etc/sysctl.d/99-flownexus-swap.conf]
+  changed_when: false

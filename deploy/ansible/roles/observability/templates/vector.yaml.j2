@@ -10,6 +10,7 @@ data_dir: /var/lib/vector
 sources:
   flownexus_journald:
     type: journald
+    since_now: true
     include_matches:
       _SYSTEMD_USER_UNIT:
         - flownexus-django.service
@@ -26,6 +27,7 @@ sources:
 
   nginx_error:
     type: file
+    read_from: end
     include:
       - /var/log/nginx/error.log
     fingerprint:
