@@ -1,0 +1,322 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+name: Release
+
+# Release pipeline triggered by v* tags: runs full CI (including Tier-2 Renode
+# FOTA), publishes container images to GHCR, deploys to production, and creates
+# the GitHub Release. Manual workflow_dispatch deploys or rolls back to an
+# existing published tag without rebuilding images.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing published release tag to deploy or roll back to (e.g. v0.3.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI (with Renode FOTA)
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+    with:
+      run_renode: true
+
+  publish:
+    name: Publish images to GHCR
+    needs: [ci]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      prefix: ${{ steps.image.outputs.prefix }}
+      tag: ${{ steps.image.outputs.tag }}
+      django_digest: ${{ steps.django.outputs.digest }}
+      redis_digest: ${{ steps.redis.outputs.digest }}
+      leshan_digest: ${{ steps.leshan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      # GHCR rejects upper case, and forks publish under their own owner.
+      - name: Image names and tags
+        id: image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "prefix=ghcr.io/${owner}/flownexus" >> "$GITHUB_OUTPUT"
+          echo "sha=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          echo "describe=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish Leshan image
+        id: leshan
+        uses: docker/build-push-action@v7
+        with:
+          context: server/leshan
+          file: server/leshan/Containerfile
+          build-args: REVISION=${{ github.sha }}
+          tags: |
+            ${{ steps.image.outputs.prefix }}-leshan:${{ steps.image.outputs.tag }}
+            ${{ steps.image.outputs.prefix }}-leshan:${{ steps.image.outputs.sha }}
+          push: true
+          cache-from: type=gha,scope=leshan
+
+      - name: Publish Django image
+        id: django
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/django/Dockerfile.django
+          build-args: |
+            APP_VERSION=${{ steps.image.outputs.describe }}
+            REVISION=${{ github.sha }}
+          tags: |
+            ${{ steps.image.outputs.prefix }}-django:${{ steps.image.outputs.tag }}
+            ${{ steps.image.outputs.prefix }}-django:${{ steps.image.outputs.sha }}
+          push: true
+          cache-from: type=gha,scope=django
+
+      - name: Publish Redis image
+        id: redis
+        uses: docker/build-push-action@v7
+        with:
+          context: server/redis
+          file: server/redis/Dockerfile.redis
+          build-args: REVISION=${{ github.sha }}
+          tags: |
+            ${{ steps.image.outputs.prefix }}-redis:${{ steps.image.outputs.tag }}
+            ${{ steps.image.outputs.prefix }}-redis:${{ steps.image.outputs.sha }}
+          push: true
+          cache-from: type=gha,scope=redis
+
+  deploy:
+    name: Deploy to production
+    needs: [publish]
+    # Forks without a configured dashboard host skip deployment.
+    if: >-
+      !cancelled() &&
+      vars.FLOWNEXUS_DASHBOARD_HOST != '' &&
+      ((github.event_name == 'push' && needs.publish.result == 'success') ||
+       github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://${{ vars.FLOWNEXUS_DASHBOARD_HOST }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      DASHBOARD_HOST: ${{ vars.FLOWNEXUS_DASHBOARD_HOST }}
+      FW_HOST: ${{ vars.FLOWNEXUS_FW_HOST }}
+      LANDING_HOST: ${{ vars.FLOWNEXUS_LANDING_HOST }}
+      DOCS_HOST: ${{ vars.FLOWNEXUS_DOCS_HOST }}
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST || vars.FLOWNEXUS_DASHBOARD_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER || 'flownexus' }}
+    steps:
+      - name: Validate release tag
+        run: |
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '${RELEASE_TAG}'. Expected SemVer tag such as v0.3.0."
+            exit 1
+          fi
+
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Image names and tag
+        id: image
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "prefix=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/flownexus" >> "$GITHUB_OUTPUT"
+          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check that the images exist
+        env:
+          IMAGE_PREFIX: ${{ steps.image.outputs.prefix }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          {
+            echo "### Images for ${IMAGE_TAG}"
+            echo
+            for service in django redis leshan; do
+              digest=$(docker buildx imagetools inspect \
+                "${IMAGE_PREFIX}-${service}:${IMAGE_TAG}" --format '{{json .Manifest.Digest}}')
+              echo "- \`${IMAGE_PREFIX}-${service}@${digest//\"/}\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Build documentation
+        if: vars.FLOWNEXUS_DOCS_HOST != ''
+        run: make doc-html
+
+      - name: Set up SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+        run: |
+          if [ -z "${SSH_KNOWN_HOSTS}" ]; then
+            echo "::error::Set the SSH_KNOWN_HOSTS variable (see doc/source/deploy.rst)"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > ~/.ssh/id_ed25519
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+
+      - name: Run the playbook
+        working-directory: deploy/ansible
+        env:
+          IMAGE_PREFIX: ${{ steps.image.outputs.prefix }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          REVISION: ${{ steps.image.outputs.sha }}
+          TLS_CERT_NAME: ${{ vars.FLOWNEXUS_TLS_CERT_NAME }}
+          LETSENCRYPT_EMAIL: ${{ vars.LETSENCRYPT_EMAIL }}
+          FW_RELATIVE_URI: ${{ vars.FLOWNEXUS_FIRMWARE_RELATIVE_URI == 'true' }}
+          DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          vars="${RUNNER_TEMP}/deploy-vars.json"
+          trap 'rm -f "$vars"' EXIT
+          jq -n \
+            --arg host "$DEPLOY_HOST" \
+            --arg user "$DEPLOY_USER" \
+            --arg dashboard "$DASHBOARD_HOST" \
+            --arg fw "$FW_HOST" \
+            --arg landing_host "$LANDING_HOST" \
+            --arg docs_host "$DOCS_HOST" \
+            --arg cert_name "${TLS_CERT_NAME:-$DASHBOARD_HOST}" \
+            --arg prefix "$IMAGE_PREFIX" \
+            --arg tag "$IMAGE_TAG" \
+            --arg revision "$REVISION" \
+            --arg email "$LETSENCRYPT_EMAIL" \
+            --arg secret "$DJANGO_SECRET_KEY" \
+            --arg registry_user "$REGISTRY_USERNAME" \
+            --arg registry_password "$REGISTRY_PASSWORD" \
+            --arg landing "${GITHUB_WORKSPACE}/utils/landing_page" \
+            --arg docs "${GITHUB_WORKSPACE}/doc/build/html" \
+            --argjson fw_relative_uri "$FW_RELATIVE_URI" \
+            '{
+              flownexus_dashboard_host: $dashboard,
+              flownexus_fw_host: $fw,
+              flownexus_firmware_relative_uri: $fw_relative_uri,
+              flownexus_landing_host: $landing_host,
+              flownexus_docs_host: $docs_host,
+              flownexus_tls_cert_name: $cert_name,
+              flownexus_image_prefix: $prefix,
+              flownexus_image_tag: $tag,
+              flownexus_revision: $revision,
+              flownexus_letsencrypt_email: $email,
+              flownexus_django_secret_key: $secret,
+              flownexus_registry_username: $registry_user,
+              flownexus_registry_password: $registry_password,
+              flownexus_landing_src: $landing,
+              flownexus_docs_src: $docs
+            }' > "$vars"
+          printf 'flownexus:\n  hosts:\n    %s:\n      ansible_user: %s\n' \
+            "$DEPLOY_HOST" "$DEPLOY_USER" > "${RUNNER_TEMP}/inventory.yml"
+          uv run --only-group deploy ansible-playbook \
+            -i "${RUNNER_TEMP}/inventory.yml" -e "@${vars}" --diff site.yml
+
+      - name: Check the public endpoints
+        run: |
+          check() {
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors "$1")
+            echo "$1 -> ${code}"
+            [ "$code" = "$2" ]
+          }
+          check "https://${DASHBOARD_HOST}/admin/login/" 200
+          # The firmware host serves files only; TLS must still verify.
+          check "https://${FW_HOST}/" 404
+          if [ -n "$LANDING_HOST" ]; then check "https://${LANDING_HOST}/" 200; fi
+          if [ -n "$DOCS_HOST" ]; then check "https://${DOCS_HOST}/" 200; fi
+
+  github-release:
+    name: Create GitHub Release
+    needs: [publish, deploy]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      needs.publish.result == 'success' &&
+      (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          IMAGE_PREFIX: ${{ needs.publish.outputs.prefix }}
+          DJANGO_DIGEST: ${{ needs.publish.outputs.django_digest }}
+          REDIS_DIGEST: ${{ needs.publish.outputs.redis_digest }}
+          LESHAN_DIGEST: ${{ needs.publish.outputs.leshan_digest }}
+        run: |
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          gh api --method POST \
+            "/repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f tag_name="${TAG}" \
+            -q .body > "${notes_file}"
+          {
+            echo
+            echo "## Published Container Images"
+            echo
+            echo "- \`${IMAGE_PREFIX}-django:${TAG}\` (\`${DJANGO_DIGEST}\`)"
+            echo "- \`${IMAGE_PREFIX}-redis:${TAG}\` (\`${REDIS_DIGEST}\`)"
+            echo "- \`${IMAGE_PREFIX}-leshan:${TAG}\` (\`${LESHAN_DIGEST}\`)"
+          } >> "${notes_file}"
+          extra_args=()
+          if [[ "${TAG}" == *-* ]]; then
+            extra_args+=(--prerelease)
+          fi
+          gh release create "${TAG}" \
+            --title "${TAG}" \
+            --notes-file "${notes_file}" \
+            --verify-tag \
+            "${extra_args[@]}"
