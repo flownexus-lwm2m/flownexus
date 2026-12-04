@@ -1,7 +1,7 @@
 # Flownexus Makefile
 #
-# "checks" and "system-test" run what the CI workflows checks.yml and
-# system_test.yml run; the other targets are their single steps.
+# "checks" and "system-test" run what the CI workflow ci.yml runs; the other
+# targets are their single steps. "release" cuts a SemVer tag locally.
 
 # Runtime for the image builds, e.g. make leshan-image CONTAINER_RUNTIME=docker
 CONTAINER_RUNTIME ?= podman
@@ -21,17 +21,17 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 	test-django test-leshan test-unit compliance doc-build doc-html doc-generate deploy-test \
 	checkpatch build-sim test-sim build-renode leshan-image django-image redis-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
-	doc run-mock run-mock-multi-site server-build server-run deploy
+	doc run-mock run-mock-multi-site server-build server-run deploy release
 
 # --- CI workflows ---
 
 # Run all tests and checks
 test-all: checks system-test
 
-# checks.yml: everything that needs only the source checkout
+# ci.yml (checks job): everything that needs only the source checkout
 checks: test-unit compliance doc-build deploy-test
 
-# system_test.yml: client checks, images, gateway contract and E2E
+# ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
 system-test: checkpatch build-sim test-sim leshan-image django-image redis-image \
 	test-contract image-smoke-test test-e2e
 
@@ -53,7 +53,7 @@ test-leshan:
 # Run all tests that need only the source checkout and a container runtime
 test-unit: test-django test-leshan
 	PYTHONPATH=.:server/django uv run --extra test pytest \
-		--pyargs devtools.zephyr.e2e.test_harness -n 0
+		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release -n 0
 
 # Run compliance checks (linting, formatting, git history)
 compliance:
@@ -185,13 +185,18 @@ server-run:
 	echo "Shutting down containers..."; \
 	podman-compose -f server/compose.yml down
 
-# --- Deployment ---
+# --- Deployment & Releases ---
 
-# Deploy published images with Ansible (normally done by .github/workflows/deploy.yml)
-# Usage: make deploy IMAGE_TAG=sha-<short sha>, with deploy/ansible/inventory.yml
+# Deploy published images with Ansible (normally done by .github/workflows/release.yml)
+# Usage: make deploy IMAGE_TAG=vX.Y.Z, with deploy/ansible/inventory.yml
 deploy:
 	@test -f deploy/ansible/inventory.yml || \
 		{ echo "Create deploy/ansible/inventory.yml from inventory.example.yml"; exit 1; }
-	@test -n "$(IMAGE_TAG)" || { echo "Usage: make deploy IMAGE_TAG=sha-<short sha>"; exit 1; }
+	@test -n "$(IMAGE_TAG)" || { echo "Usage: make deploy IMAGE_TAG=vX.Y.Z"; exit 1; }
 	cd deploy/ansible && uv run --only-group deploy ansible-playbook -i inventory.yml \
 		-e flownexus_image_tag=$(IMAGE_TAG) --diff site.yml
+
+# Verify the repository, run all tests (including Renode FOTA), and push a v* tag
+# Usage: make release [RELEASE_ARGS="--dry-run --skip-checks"]
+release:
+	python3 devtools/release.py $(RELEASE_ARGS)
