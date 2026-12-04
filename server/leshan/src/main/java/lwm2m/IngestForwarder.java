@@ -46,21 +46,29 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         if (expired != null) {
             node.put("expired", expired);
         }
-        ingest.post(IngestClient.REGISTRATION, node);
+        ingest.post(IngestClient.REGISTRATION, node, endpoint);
     }
 
     @Override
     public void registered(Registration registration, Registration previousReg,
                            Collection<Observation> previousObservations) {
-        log.trace("Registered: {}", registration.getEndpoint());
-        registrationEvent(registration.getEndpoint(), "registered",
+        String endpoint = registration.getEndpoint();
+        log.atInfo()
+                .addKeyValue("event", "device.registered")
+                .addKeyValue("device_id", endpoint)
+                .log("Device registered: {}", endpoint);
+        registrationEvent(endpoint, "registered",
                 registration.getRegistrationDate().toInstant(), null);
     }
 
     @Override
     public void updated(RegistrationUpdate update, Registration updatedReg, Registration previousReg) {
-        log.trace("Updated: {}", updatedReg.getEndpoint());
-        registrationEvent(updatedReg.getEndpoint(), "updated", updatedReg.getLastUpdate().toInstant(), null);
+        String endpoint = updatedReg.getEndpoint();
+        log.atDebug()
+                .addKeyValue("event", "device.updated")
+                .addKeyValue("device_id", endpoint)
+                .log("Device registration updated: {}", endpoint);
+        registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant(), null);
     }
 
     @Override
@@ -71,13 +79,22 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         if (newReg != null) {
             return;
         }
-        log.trace("Unregistered: {} (expired: {})", registration.getEndpoint(), expired);
-        registrationEvent(registration.getEndpoint(), "unregistered", Instant.now(), expired);
+        String endpoint = registration.getEndpoint();
+        log.atInfo()
+                .addKeyValue("event", "device.unregistered")
+                .addKeyValue("device_id", endpoint)
+                .addKeyValue("expired", expired)
+                .log("Device unregistered: {} (expired={})", endpoint, expired);
+        registrationEvent(endpoint, "unregistered", Instant.now(), expired);
     }
 
     @Override
     public void dataReceived(Registration registration, TimestampedLwM2mNodes data, SendRequest request) {
-        log.trace("Send from: {}", registration.getEndpoint());
+        String endpoint = registration.getEndpoint();
+        log.atDebug()
+                .addKeyValue("event", "device.send_received")
+                .addKeyValue("device_id", endpoint)
+                .log("LwM2M Send received from {}", endpoint);
 
         ArrayNode values = mapper.createArrayNode();
         for (Instant ts : data.getTimestamps()) {
@@ -94,13 +111,18 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         }
 
         ObjectNode root = mapper.createObjectNode();
-        root.put("ep", registration.getEndpoint());
+        root.put("ep", endpoint);
         root.set("val", values);
-        ingest.post(IngestClient.TIMESTAMPED, root);
+        ingest.post(IngestClient.TIMESTAMPED, root, endpoint);
     }
 
     @Override
     public void onError(Registration registration, String errorMessage, Exception error) {
-        log.error("Unable to handle Send from {}: {}", registration.getEndpoint(), errorMessage, error);
+        String endpoint = registration.getEndpoint();
+        log.atError()
+                .addKeyValue("event", "device.send_error")
+                .addKeyValue("device_id", endpoint)
+                .setCause(error)
+                .log("Unable to handle Send from {}: {}", endpoint, errorMessage);
     }
 }

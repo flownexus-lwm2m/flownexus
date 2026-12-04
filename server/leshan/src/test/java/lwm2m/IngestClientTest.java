@@ -6,6 +6,8 @@
 package lwm2m;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -22,16 +24,21 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 
+import lwm2m.logging.RequestId;
+
 /** Runs IngestClient against a local HTTP server that answers with a list of status codes. */
 class IngestClientTest {
     private HttpServer server;
     private IngestClient client;
     private final BlockingQueue<String> bodies = new LinkedBlockingQueue<>();
+    private final BlockingQueue<String> requestIds = new LinkedBlockingQueue<>();
 
     private void start(List<Integer> statuses) throws IOException {
         BlockingQueue<Integer> answers = new LinkedBlockingQueue<>(statuses);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
+            String reqId = exchange.getRequestHeaders().getFirst(RequestId.HEADER);
+            requestIds.add(reqId == null ? "" : reqId);
             bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             Integer status = answers.poll();
             exchange.sendResponseHeaders(status == null ? 201 : status, -1);
@@ -86,5 +93,22 @@ class IngestClientTest {
         client.post(IngestClient.REGISTRATION, Map.of("ep", "a"));
 
         assertEquals(IngestClient.ATTEMPTS, received(IngestClient.ATTEMPTS).size());
+    }
+
+    @Test
+    void sendsConsistentRequestIdAcrossRetriesAndFreshIdsPerPost() throws Exception {
+        start(List.of(503, 201, 201));
+        client.post(IngestClient.REGISTRATION, Map.of("ep", "dev-1"), "dev-1");
+        assertEquals(2, received(2).size());
+        String attempt1 = requestIds.poll(1, TimeUnit.SECONDS);
+        String attempt2 = requestIds.poll(1, TimeUnit.SECONDS);
+        assertNotNull(RequestId.validate(attempt1));
+        assertEquals(attempt1, attempt2);
+
+        client.post(IngestClient.REGISTRATION, Map.of("ep", "dev-1"), "dev-1");
+        assertEquals(1, received(1).size());
+        String secondPost = requestIds.poll(1, TimeUnit.SECONDS);
+        assertNotNull(RequestId.validate(secondPost));
+        assertNotEquals(attempt1, secondPost);
     }
 }
