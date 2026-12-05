@@ -62,6 +62,5 @@ backups/
 
 # Build artifacts from simulate.py script
 
-AGENTS.md
 CLAUDE.md
 devtools/zephyr/e2e-artifacts/
