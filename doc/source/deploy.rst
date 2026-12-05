@@ -441,8 +441,31 @@ File Locations
      - ``~flownexus/.local/state/flownexus/``
    * - nginx site
      - ``/etc/nginx/sites-enabled/flownexus.conf``
+   * - SSH observability forwarding
+     - ``/etc/ssh/sshd_config.d/99-flownexus-observability.conf``
    * - Certificate
      - ``/etc/letsencrypt/live/<FLOWNEXUS_TLS_CERT_NAME>/``
+
+Accessing Logs
+..............
+
+Operational and audit logs are stored in VictoriaLogs behind a localhost-only
+read-only nginx proxy on ``127.0.0.1:9430``. The playbook configures scoped
+SSH local port forwarding for ``flownexus_user`` to that port by default.
+
+Open a local port forward from a workstation:
+
+.. code-block:: console
+
+   local:~$ ssh -N -L 9430:127.0.0.1:9430 flownexus@<DEPLOY_HOST>
+
+Then open the VictoriaLogs web interface in a browser:
+
+- Operational logs: ``http://127.0.0.1:9430/ops/select/vmui/``
+- Audit logs: ``http://127.0.0.1:9430/audit/select/vmui/``
+
+See :ref:`security` to disable or harden SSH forwarding, and
+:ref:`architecture-observability` for query examples and the logging pipeline.
 
 Troubleshooting
 ...............

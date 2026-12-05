@@ -28,6 +28,7 @@ sizes.
    overview
    architecture/index
    access_control
+   security
    application_guide/index
    deploy
    devtools
