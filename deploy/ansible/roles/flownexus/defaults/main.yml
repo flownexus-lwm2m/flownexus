@@ -61,6 +61,7 @@ flownexus_firmware_relative_uri: false
 # Observability (VictoriaLogs + Vector + localhost read-only proxy)
 flownexus_victorialogs_image: "docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1"
 flownexus_observability_proxy_port: 9430
+flownexus_manage_ssh_observability: true
 
 # Registry login for private images; empty for public images
 flownexus_registry_username: ""

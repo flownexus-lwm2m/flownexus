@@ -148,3 +148,30 @@
         state: enabled
         policy: deny
         direction: incoming
+
+- name: Configure scoped SSH forwarding for observability
+  when: flownexus_manage_ssh_observability
+  become: true
+  block:
+    - name: Ensure sshd drop-in directory exists
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Allow local SSH forwarding strictly to the observability proxy
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-flownexus-observability.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (flownexus)
+          Match User {{ flownexus_user }}
+              AllowTcpForwarding local
+              PermitOpen 127.0.0.1:{{ flownexus_observability_proxy_port }}
+          Match All
+        validate: /usr/sbin/sshd -t -f %s
+      notify: Reload ssh
