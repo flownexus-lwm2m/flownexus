@@ -23,6 +23,7 @@ tags
 .envrc
 .vscode
 sanity-out*
+twister-out*
 .classpath
 .settings
 target
@@ -63,5 +64,4 @@ backups/
 
 AGENTS.md
 CLAUDE.md
-devtools/zephyr/twister-out/
 devtools/zephyr/e2e-artifacts/
