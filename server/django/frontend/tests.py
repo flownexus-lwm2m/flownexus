@@ -109,6 +109,23 @@ class TestFrontendViews:
         assert response.context["view_mode"] == "five_min"
         assert len(response.context["chart_labels"]) == 48
 
+    def test_dashboard_firmware_labels_cannot_break_out_of_script(self, client):
+        user = UserFactory()
+        site = SiteFactory()
+        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        client.force_login(user)
+        fw_type = ResourceTypeFactory(
+            object_id=3, resource_id=3, name="fw_version", data_type=ResourceType.STRING
+        )
+        payload = "</script><script>alert(1)</script>"
+        endpoint = EndpointFactory(site=site)
+        ResourceFactory(endpoint=endpoint, resource_type=fw_type, str_value=payload)
+
+        response = client.get(reverse("frontend:dashboard"))
+
+        assert response.context["fw_labels"] == [payload]
+        assert payload.encode() not in response.content
+
     def test_firmware_list_view(self, client):
         user = UserFactory()
         site = SiteFactory()

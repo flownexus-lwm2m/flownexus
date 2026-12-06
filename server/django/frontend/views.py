@@ -231,7 +231,9 @@ def dashboard(request):
     offline_devices = total_devices - registered_devices
 
     # Graph Data: Added values over time
-    view_mode = request.GET.get("view", "hourly")  # 'hourly', 'daily', or 'five_min'
+    view_mode = request.GET.get("view")
+    if view_mode not in ("hourly", "daily", "five_min"):
+        view_mode = "hourly"
     now = timezone.now()
 
     if view_mode == "daily":

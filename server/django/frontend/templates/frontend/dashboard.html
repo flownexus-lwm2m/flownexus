@@ -47,8 +47,13 @@
 {% endblock %}
 
 {% block extra_js %}
+{{ chart_labels|json_script:"chart-labels" }}
+{{ chart_data|json_script:"chart-data" }}
+{{ fw_labels|json_script:"fw-labels" }}
+{{ fw_data|json_script:"fw-data" }}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
+  const readJson = (id) => JSON.parse(document.getElementById(id).textContent);
   let viewMode = "{{ view_mode }}";
   let chart;
   let fwChart;
@@ -58,10 +63,10 @@
     chart = new Chart(ctx, {
       type: 'bar',
       data: {
-        labels: {{ chart_labels|safe }},
+        labels: readJson('chart-labels'),
         datasets: [{
           label: 'Added Values',
-          data: {{ chart_data|safe }},
+          data: readJson('chart-data'),
           backgroundColor: 'rgba(32, 107, 196, 0.2)',
           borderColor: 'rgba(32, 107, 196, 1)',
           borderWidth: 1
@@ -88,10 +93,10 @@
     fwChart = new Chart(fwCtx, {
       type: 'bar',
       data: {
-        labels: {{ fw_labels|safe }},
+        labels: readJson('fw-labels'),
         datasets: [{
           label: 'Devices',
-          data: {{ fw_data|safe }},
+          data: readJson('fw-data'),
           backgroundColor: 'rgba(47, 179, 68, 0.2)',
           borderColor: 'rgba(47, 179, 68, 1)',
           borderWidth: 1
