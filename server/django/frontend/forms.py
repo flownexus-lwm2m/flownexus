@@ -12,32 +12,39 @@ from sensordata.models import Endpoint, Firmware, FirmwareUpdate, Site, SiteMemb
 
 User = get_user_model()
 
+PERMISSION_LABELS = {
+    "can_view_overview": "Overview",
+    "can_view_firmware": "Firmware",
+    "can_view_data_analysis": "Data",
+    "can_manage_firmware": "Manage firmware",
+    "can_perform_operations": "Perform operations",
+}
 
-class TablerStyledFormMixin:
-    def _apply_tabler_styles(self) -> None:
-        for field in getattr(self, "fields", {}).values():
-            widget = field.widget
-            if isinstance(widget, forms.HiddenInput):
-                continue
+
+class TablerBoundField(forms.BoundField):
+    def build_widget_attrs(self, attrs, widget=None):
+        widget = widget or self.field.widget
+        if not widget.is_hidden and "class" not in widget.attrs:
             if isinstance(widget, forms.CheckboxInput):
                 css_class = "form-check-input"
-            elif isinstance(widget, forms.Select | forms.SelectMultiple):
+            elif isinstance(widget, forms.Select):
                 css_class = "form-select"
             else:
                 css_class = "form-control"
-            widget.attrs["class"] = css_class
+            attrs = {"class": css_class, **attrs}
+        return super().build_widget_attrs(attrs, widget)
 
 
-class GlobalAdminUserCreationForm(TablerStyledFormMixin, UserCreationForm):
+class TablerFormMixin:
+    bound_field_class = TablerBoundField
+
+
+class GlobalAdminUserCreationForm(TablerFormMixin, UserCreationForm):
     email = forms.EmailField(required=False)
 
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ("username", "email", "password1", "password2")
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._apply_tabler_styles()
 
     def save(self, commit: bool = True):
         user = super().save(commit=False)
@@ -47,38 +54,14 @@ class GlobalAdminUserCreationForm(TablerStyledFormMixin, UserCreationForm):
         return user
 
 
-class SiteMembershipCreateForm(TablerStyledFormMixin, forms.ModelForm):
+class SiteMembershipCreateForm(TablerFormMixin, forms.ModelForm):
+    user = forms.ModelChoiceField(queryset=User.objects.order_by("username"))
+    site = forms.ModelChoiceField(queryset=Site.objects.filter(is_active=True).order_by("name"))
+
     class Meta:
         model = SiteMembership
-        fields = [
-            "user",
-            "site",
-            "role",
-            "can_view_overview",
-            "can_view_firmware",
-            "can_view_data_analysis",
-            "can_manage_firmware",
-            "can_perform_operations",
-        ]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["can_view_overview"].label = "Overview"
-        self.fields["can_view_firmware"].label = "Firmware"
-        self.fields["can_view_data_analysis"].label = "Data"
-        self.fields["can_manage_firmware"].label = "Manage firmware"
-        self.fields["can_perform_operations"].label = "Perform operations"
-        self.fields["user"].queryset = User.objects.order_by("username")
-        self.fields["site"].queryset = Site.objects.filter(is_active=True).order_by("name")
-        self._apply_tabler_styles()
-
-    def clean(self):
-        cleaned_data = super().clean()
-        user = cleaned_data.get("user")
-        site = cleaned_data.get("site")
-        if user and site and SiteMembership.objects.filter(user=user, site=site).exists():
-            raise forms.ValidationError("This user already has a membership for the selected site.")
-        return cleaned_data
+        fields = ["user", "site", "role", *PERMISSION_LABELS]
+        labels = PERMISSION_LABELS
 
     def save(self, commit: bool = True):
         membership = super().save(commit=False)
@@ -88,102 +71,62 @@ class SiteMembershipCreateForm(TablerStyledFormMixin, forms.ModelForm):
         return membership
 
 
-class SiteMembershipUpdateForm(TablerStyledFormMixin, forms.ModelForm):
+class SiteMembershipUpdateForm(TablerFormMixin, forms.ModelForm):
     class Meta:
         model = SiteMembership
-        fields = [
-            "role",
-            "can_view_overview",
-            "can_view_firmware",
-            "can_view_data_analysis",
-            "can_manage_firmware",
-            "can_perform_operations",
-        ]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["can_view_overview"].label = "Overview"
-        self.fields["can_view_firmware"].label = "Firmware"
-        self.fields["can_view_data_analysis"].label = "Data"
-        self.fields["can_manage_firmware"].label = "Manage firmware"
-        self.fields["can_perform_operations"].label = "Perform operations"
-        self._apply_tabler_styles()
+        fields = ["role", *PERMISSION_LABELS]
+        labels = PERMISSION_LABELS
 
 
-class SiteCreateForm(TablerStyledFormMixin, forms.ModelForm):
+class SiteCreateForm(TablerFormMixin, forms.ModelForm):
     class Meta:
         model = Site
         fields = ["name", "description"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["description"].widget = forms.Textarea(attrs={"rows": 3})
-        self._apply_tabler_styles()
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}
 
 
-class DeviceAssignmentForm(TablerStyledFormMixin, forms.Form):
-    endpoint = forms.ModelChoiceField(queryset=Endpoint.objects.none(), label="Unassigned device")
-    site = forms.ModelChoiceField(queryset=Site.objects.none())
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["endpoint"].queryset = Endpoint.objects.filter(site__isnull=True).order_by(
-            "endpoint"
-        )
-        self.fields["site"].queryset = Site.objects.filter(is_active=True).order_by("name")
-        self._apply_tabler_styles()
+class DeviceAssignmentForm(TablerFormMixin, forms.Form):
+    endpoint = forms.ModelChoiceField(
+        queryset=Endpoint.objects.filter(site__isnull=True).order_by("endpoint"),
+        label="Unassigned device",
+    )
+    site = forms.ModelChoiceField(queryset=Site.objects.filter(is_active=True).order_by("name"))
 
 
-class DeviceTransferForm(TablerStyledFormMixin, forms.Form):
-    site = forms.ModelChoiceField(queryset=Site.objects.none(), label="Destination site")
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["site"].queryset = Site.objects.filter(is_active=True).order_by("name")
-        self._apply_tabler_styles()
+class DeviceTransferForm(TablerFormMixin, forms.Form):
+    site = forms.ModelChoiceField(
+        queryset=Site.objects.filter(is_active=True).order_by("name"), label="Destination site"
+    )
 
 
-class BulkDeviceAssignmentForm(TablerStyledFormMixin, forms.Form):
+class BulkDeviceAssignmentForm(TablerFormMixin, forms.Form):
     endpoints = forms.ModelMultipleChoiceField(
-        queryset=Endpoint.objects.none(),
+        queryset=Endpoint.objects.filter(site__isnull=True).order_by("endpoint"),
         widget=forms.SelectMultiple(attrs={"size": 15}),
         label="Unassigned devices",
     )
-    site = forms.ModelChoiceField(queryset=Site.objects.none())
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["endpoints"].queryset = Endpoint.objects.filter(site__isnull=True).order_by(
-            "endpoint"
-        )
-        self.fields["site"].queryset = Site.objects.filter(is_active=True).order_by("name")
-        self._apply_tabler_styles()
+    site = forms.ModelChoiceField(queryset=Site.objects.filter(is_active=True).order_by("name"))
 
 
-class FirmwareUploadForm(forms.ModelForm):
+class FirmwareUploadForm(TablerFormMixin, forms.ModelForm):
     class Meta:
         model = Firmware
         fields = ["version", "binary"]
         widgets = {
-            "version": forms.TextInput(attrs={"class": "form-control", "placeholder": "v1.0.0"}),
-            "binary": forms.FileInput(attrs={"class": "form-control"}),
+            "version": forms.TextInput(attrs={"placeholder": "v1.0.0"}),
+            "binary": forms.FileInput,
         }
 
 
-class FirmwareUpdateForm(forms.ModelForm):
+class FirmwareUpdateForm(TablerFormMixin, forms.ModelForm):
     class Meta:
         model = FirmwareUpdate
         fields = ["endpoint", "firmware"]
-        widgets = {
-            "endpoint": forms.Select(attrs={"class": "form-select"}),
-            "firmware": forms.Select(attrs={"class": "form-select"}),
-        }
 
 
-class ProfilePasswordChangeForm(TablerStyledFormMixin, PasswordChangeForm):
+class ProfilePasswordChangeForm(TablerFormMixin, PasswordChangeForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["old_password"].label = "Current Password"
         self.fields["new_password1"].label = "New Password"
         self.fields["new_password2"].label = "Confirm New Password"
-        self._apply_tabler_styles()
