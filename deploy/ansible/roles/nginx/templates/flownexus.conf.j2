@@ -22,6 +22,8 @@ map $status $flownexus_log_level {
     default INFO;
 }
 
+limit_req_zone $binary_remote_addr zone=flownexus_login:10m rate=10r/m;
+
 log_format flownexus_json escape=json
     '{"ts":"$time_iso8601",'
     '"level":"$flownexus_log_level",'
@@ -199,6 +201,26 @@ server {
     # Block hidden/dot files
     location ~ /\. {
         return 404;
+    }
+
+    # Block internal ingest API on the public dashboard host
+    location ^~ /flownexus/ingest {
+        return 403;
+    }
+
+    # Rate-limit login endpoints
+    location ~ ^/(accounts|admin)/login/?$ {
+        limit_req zone=flownexus_login burst=10 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://127.0.0.1:8000;
+
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Request-ID      $request_id;
     }
 
     gzip on;

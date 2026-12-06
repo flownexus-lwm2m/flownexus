@@ -37,13 +37,35 @@ expect() {
     host="$2"
     port="$3"
     want="$4"
-    code=$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
+    code=$(curl --path-as-is -sS -o /dev/null -w '%{http_code}' --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
         --resolve "$host:$port:127.0.0.1" "$url")
     if [ "$code" != "$want" ]; then
         printf 'FAIL %s: got %s, expected %s\n' "$url" "$code" "$want" >&2
         exit 1
     fi
     printf 'ok   %s -> %s\n' "$url" "$code"
+}
+
+check_ingest_blocked() {
+    host="$1"
+    expect "https://$host:$https_port/flownexus/ingest" "$host" "$https_port" 403
+    expect "https://$host:$https_port/flownexus/ingest/" "$host" "$https_port" 403
+    expect "https://$host:$https_port/flownexus/ingest/registration" "$host" "$https_port" 403
+    expect "https://$host:$https_port/flownexus/ingest/endpoints/" "$host" "$https_port" 403
+    expect "https://$host:$https_port/foo/../flownexus/ingest/endpoints/" "$host" "$https_port" 403
+    expect "https://$host:$https_port/foo/%2e%2e/flownexus/ingest/endpoints/" "$host" "$https_port" 403
+}
+
+check_login_rate_limit() {
+    host="$1"
+    # Exhaust burst=10 (plus 1 already used by the /admin/login/ check), then expect 429.
+    i=0
+    while [ "$i" -lt 10 ]; do
+        expect "https://$host:$https_port/accounts/login/" "$host" "$https_port" 502 > /dev/null
+        i=$((i + 1))
+    done
+    expect "https://$host:$https_port/accounts/login/" "$host" "$https_port" 429
+    expect "https://$host:$https_port/admin/login/" "$host" "$https_port" 429
 }
 
 # $1: name, then key=value extra variables for the playbook
@@ -141,6 +163,8 @@ if grep -q 'root /var/www/flownexus/landing\|root /var/www/flownexus/docs' "$wor
     exit 1
 fi
 expect "https://dashboard.customer.test:$https_port/admin/login/" dashboard.customer.test "$https_port" 502
+check_ingest_blocked dashboard.customer.test
+check_login_rate_limit dashboard.customer.test
 expect "https://updates.customer.test:$https_port/binaries/test.bin" updates.customer.test "$https_port" 200
 expect "https://updates.customer.test:$https_port/" updates.customer.test "$https_port" 404
 expect "http://updates.customer.test:$http_port/binaries/test.bin" updates.customer.test "$http_port" 301
@@ -154,6 +178,8 @@ run_case all-sites \
 expect "https://example.test:$https_port/" example.test "$https_port" 200
 expect "https://docs.example.test:$https_port/guide" docs.example.test "$https_port" 200
 expect "https://dashboard.example.test:$https_port/admin/login/" dashboard.example.test "$https_port" 502
+check_ingest_blocked dashboard.example.test
+check_login_rate_limit dashboard.example.test
 expect "https://fw.example.test:$https_port/binaries/test.bin" fw.example.test "$https_port" 200
 expect "http://docs.example.test:$http_port/" docs.example.test "$http_port" 301
 check_observability_proxy
