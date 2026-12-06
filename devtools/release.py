@@ -15,6 +15,7 @@ previews commits since the latest SemVer ``vX.Y.Z`` tag, prompts for
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -183,8 +184,26 @@ def preflight_checks(*, remote: str, fetch: bool) -> str:
     return local_sha
 
 
-def list_commits_since(prev_tag: str | None) -> list[CommitInfo]:
-    rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
+def find_previous_semver_tag(tags: list[str], current_tag: str) -> str | None:
+    current_ver = parse_semver_tag(current_tag)
+    parsed: list[tuple[SemVer, str]] = []
+    for raw in tags:
+        tag = raw.strip()
+        if tag == current_tag:
+            continue
+        ver = parse_semver_tag(tag)
+        if ver is None:
+            continue
+        if current_ver is not None and ver >= current_ver:
+            continue
+        parsed.append((ver, tag))
+    if not parsed:
+        return None
+    return max(parsed, key=lambda item: item[0])[1]
+
+
+def list_commits_since(prev_tag: str | None, *, end_ref: str = "HEAD") -> list[CommitInfo]:
+    rev_range = f"{prev_tag}..{end_ref}" if prev_tag else end_ref
     raw = run_cmd(
         ["git", "log", rev_range, "--format=%h%x1f%s%x1f%b%x1e"],
     ).stdout
@@ -239,6 +258,18 @@ def verify_tag_unused(tag: str, *, remote: str, check_remote: bool) -> None:
             raise ReleaseError(f"Tag '{tag}' already exists on '{remote}'.")
 
 
+def render_release_notes(tag: str, *, repo: str | None = None) -> str:
+    tags_out = run_cmd(["git", "tag", "-l"]).stdout.splitlines()
+    prev_tag = find_previous_semver_tag(tags_out, tag)
+    commits = list_commits_since(prev_tag, end_ref=tag)
+    parts: list[str] = []
+    if commits:
+        parts.append("## What's Changed\n\n" + format_commit_summary(group_commits(commits)))
+    if repo and prev_tag:
+        parts.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev_tag}...{tag}")
+    return "\n\n".join(parts)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Run local release checks, choose the next SemVer tag, and push it.",
@@ -268,6 +299,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Skip fetching main and tags from the remote before pre-flight checks.",
     )
+    parser.add_argument(
+        "--render-notes",
+        metavar="TAG",
+        help="Print Markdown release notes for TAG (since the previous SemVer tag) and exit.",
+    )
+    parser.add_argument(
+        "--repo",
+        default=os.getenv("GITHUB_REPOSITORY", ""),
+        help="GitHub repository slug (owner/name) for the Full Changelog link.",
+    )
     return parser.parse_args(argv)
 
 
@@ -275,6 +316,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
     try:
+        if args.render_notes:
+            print(render_release_notes(args.render_notes, repo=args.repo or None))
+            return 0
+
         head_sha = preflight_checks(remote=args.remote, fetch=not args.no_fetch)
 
         tags_out = run_cmd(["git", "tag", "-l"]).stdout.splitlines()

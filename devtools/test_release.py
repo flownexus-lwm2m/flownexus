@@ -189,3 +189,41 @@ def test_real_release_creates_and_pushes_tag(
     assert rc == 0
     assert _git(work, "tag", "-l", "v0.2.1") == "v0.2.1"
     assert "refs/tags/v0.2.1" in _git(origin, "show-ref", "--tags")
+
+
+def test_render_notes_groups_commits_and_links_previous_tag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    work, _origin = _init_repo_with_origin(tmp_path)
+    _git(work, "tag", "-a", "v0.2.0", "-m", "Release v0.2.0")
+
+    (work / "README.md").write_text("v0.2.1\n", encoding="utf-8")
+    _git(work, "add", "README.md")
+    _git(work, "commit", "-m", "fix(fota): handle retry")
+    (work / "README.md").write_text("v0.2.1 docs\n", encoding="utf-8")
+    _git(work, "add", "README.md")
+    _git(work, "commit", "-m", "docs: update guide")
+    _git(work, "tag", "-a", "v0.2.1", "-m", "Release v0.2.1")
+
+    # Later tag should be ignored when rendering notes for v0.2.1.
+    (work / "README.md").write_text("v0.3.0\n", encoding="utf-8")
+    _git(work, "add", "README.md")
+    _git(work, "commit", "-m", "feat: later feature")
+    _git(work, "tag", "-a", "v0.3.0", "-m", "Release v0.3.0")
+
+    monkeypatch.chdir(work)
+    rc = release.main(["--render-notes", "v0.2.1", "--repo", "flownexus-lwm2m/flownexus"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "## What's Changed" in out
+    assert "### Fixes" in out
+    assert "fix(fota): handle retry" in out
+    assert "### Documentation" in out
+    assert "docs: update guide" in out
+    assert "later feature" not in out
+    assert (
+        "**Full Changelog**: https://github.com/flownexus-lwm2m/flownexus/compare/v0.2.0...v0.2.1"
+        in out
+    )
