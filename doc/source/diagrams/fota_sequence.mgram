@@ -1,0 +1,33 @@
+sequence
+size tall
+
+participant op : Operator
+participant django : Django | & Celery
+participant leshan : Leshan
+participant dev : Device
+participant nginx : nginx | /binaries/
+
+send op -> django : start update
+divider : PENDING
+call django -> leshan : PUT 5/0/1 (URI)
+send leshan -> dev : Write 5/0/1 (2.04)
+reply leshan -> django : 200 OK
+divider : URI_SENT
+send dev -> leshan : Send 5/0/3=1
+send leshan -> django : POST timestamped
+divider : DOWNLOADING
+call dev -> nginx : HTTPS GET /binaries/
+reply nginx -> dev : firmware binary
+send dev -> leshan : Send 5/0/3=2
+send leshan -> django : POST timestamped
+divider : DOWNLOADED
+call django -> leshan : POST 5/0/2
+send leshan -> dev : Exec 5/0/2 (2.04)
+reply leshan -> django : 200 OK
+divider : UPDATING
+send dev -> leshan : reboot & Register
+send leshan -> django : POST /registration
+call django -> leshan : GET /3
+send leshan -> dev : Read /3 (2.05)
+reply leshan -> django : 200 (3/0/3 match)
+divider : SUCCEEDED

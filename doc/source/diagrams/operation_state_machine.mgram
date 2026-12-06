@@ -1,0 +1,29 @@
+state
+size medium
+
+initial start
+
+state active : Pending {
+  initial a0
+  state queued col=0 : QUEUED
+  state sending col=1 : SENDING
+  state ambiguous col=2 : AMBIGUOUS
+  align queued sending ambiguous
+
+  transition a0 -> queued
+  transition queued.s -> sending.n : claim
+  transition sending.n -> queued.s : 404, 503 | or retry [<3]
+  transition sending.s -> ambiguous.n : 504 / timeout | [exec, 5/0/1]
+  transition ambiguous.w -> queued.w : obj 5 | [idle, <3]
+}
+
+state failed row=0 : FAILED
+state cancelled row=1 : CANCELLED
+state confirmed row=2 : CONFIRMED
+
+transition start -> active
+transition sending.w -> failed.n : 400, 502 (CoAP), | or 3 tries
+transition ambiguous.w -> failed.n : obj 5 | [idle, >=3]
+transition active.s -> cancelled.n : operator | cancel
+transition sending.e -> confirmed.n : 2xx
+transition ambiguous.e -> confirmed.n : obj 5/3 | [applied]

@@ -21,10 +21,41 @@
         font-display: swap;
         src: url("../_static/fonts/inter-latin-wght-italic.woff2") format("woff2-variations");
       }
-      body { margin: 0; padding: 0; }
+      body {
+        margin: 0;
+        padding: 0;
+        font-family: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: #182433;
+      }
+      .fn-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 44px;
+        padding: 0 20px;
+        background: #ffffff;
+        border-bottom: 1px solid #e2e8f0;
+        font-size: 14px;
+      }
+      .fn-topbar a {
+        color: #206bc4;
+        text-decoration: none;
+        font-weight: 500;
+      }
+      .fn-topbar a:hover {
+        text-decoration: underline;
+      }
+      .fn-topbar-title {
+        color: #182433;
+        font-weight: 600;
+      }
     </style>
   </head>
   <body>
+    <nav class="fn-topbar" aria-label="Documentation navigation">
+      <a href="apis.html">&larr; Back to API Reference</a>
+      <span class="fn-topbar-title">flownexus Internal Django OpenAPI</span>
+    </nav>
     <div id="redoc"></div>
     <script type="application/json" id="spec">{{ spec }}</script>
     <script src="{{ redoc_uri }}"></script>

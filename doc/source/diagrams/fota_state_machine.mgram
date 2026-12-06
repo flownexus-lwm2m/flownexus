@@ -1,28 +1,26 @@
 state
-size tall
+size medium
 
 initial start
 
 state active : Active {
-  initial a0
-  state pending : PENDING
-  state uri_sent : URI_SENT
-  state downloading : DOWNLOADING
-  state downloaded : DOWNLOADED
-  state updating : UPDATING
+  state pending col=0 row=0 : PENDING
+  state uri_sent col=0 row=1 : URI_SENT
+  state downloading col=1 row=0 : DOWNLOADING
+  state downloaded col=1 row=1 : DOWNLOADED
+  state updating col=1 row=2 : UPDATING
 
-  transition a0 -> pending
   transition pending -> uri_sent : 5/0/1 confirmed
   transition uri_sent -> downloading : 5/0/3=1
-  transition downloading -> downloaded : 5/0/3=2 (queue 5/0/2)
-  transition downloaded -> updating : 5/0/2 confirmed / 5/0/3=3
+  transition downloading -> downloaded : 5/0/3=2 | (queue 5/0/2)
+  transition downloaded -> updating : 5/0/2 confirmed | / 5/0/3=3
 }
 
-state succeeded row=0 : SUCCEEDED
-state cancelled row=1 : CANCELLED
-state failed row=2 : FAILED
+state cancelled row=0 : CANCELLED
+state failed row=1 : FAILED
+state succeeded row=2 : SUCCEEDED
 
-transition start -> active
-transition updating.s -> succeeded.n : 5/0/5=1 or 3/0/3 match
-transition active.e -> cancelled.n : operator cancel
-transition active.e -> failed.n : 5/0/5 (2–9), 3/0/3 mismatch, | command error, or mid-download 5/0/3=0
+transition start -> pending
+transition updating -> succeeded : 5/0/5=1 or | 3/0/3 match
+transition active -> cancelled : operator cancel
+transition active -> failed : 5/0/5 (2–9), 3/0/3 mismatch, | cmd error, or 5/0/3=0

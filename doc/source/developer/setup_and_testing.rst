@@ -1,0 +1,203 @@
+.. SPDX-License-Identifier: Apache-2.0
+   Copyright (c) 2026 Jonas Remmert
+
+.. _dev-setup:
+
+Setup, Test, and Release
+========================
+
+This page documents the local contributor toolchain, standalone service
+commands, automated test tiers, CI jobs, and the release pipeline. For the
+quickest local sandbox, start with :ref:`quickstart-mock`.
+
+Prerequisites
+-------------
+
+flownexus development is tested on native Linux hosts with:
+
+- **Python tooling:** ``uv`` (authoritative dependencies in ``pyproject.toml``
+  and ``Makefile``).
+- **Container runtime:** Podman (default) or Docker (override with
+  ``CONTAINER_RUNTIME=docker``).
+- **Zephyr toolchain (optional):** Required only for building or testing the
+  ``native_sim`` and Renode clients. Install the `Zephyr Software Development
+  Kit (SDK)
+  <https://docs.zephyrproject.org/latest/develop/toolchains/zephyr_sdk.html>`_
+  and initialize a ``west`` workspace:
+
+  .. code-block:: console
+
+     host:~$ mkdir workspace && cd workspace
+     host:~/workspace$ uv tool install west
+     host:~/workspace$ west init -m https://github.com/flownexus-lwm2m/flownexus --mr main
+     host:~/workspace$ west update
+
+.. _dev-local-run:
+
+Running Services Locally
+------------------------
+
+Use :ref:`quickstart-mock` for the full mock environment or
+:ref:`quickstart-containers` for the Compose stack with ``native_sim``. To run
+individual components directly during development:
+
+Django without Containers
+.........................
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ uv sync --no-dev
+   host:~/workspace/flownexus$ cd server/django
+   host:~/workspace/flownexus/server/django$ uv run --no-dev ./django_start.sh migrate web
+
+The admin interface is available at ``http://localhost:8000/admin``.
+
+Leshan Standalone Image
+.......................
+
+``server/leshan/Containerfile`` compiles Leshan with Maven (including Java
+unit tests) and packages only the JRE and ``leshan-svr.jar``:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make leshan-image
+   host:~/workspace/flownexus$ podman run --rm -p 5683:5683/udp -p 8080:8080 \
+       -e DATA_SENDER_URI=http://host.containers.internal:8000 \
+       -e FLOWNEXUS_GATEWAY_TOKEN=dev-gateway-token \
+       localhost/flownexus-leshan:latest
+
+Documentation Build and Live Reload
+...................................
+
+Build the Sphinx HTML documentation (generating the OpenAPI schema first) into
+``doc/build/html/index.html``, or serve it with live reload on
+``http://localhost:8001``:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make docs-html
+   host:~/workspace/flownexus$ make docs
+
+.. _dev-testing:
+
+Testing and CI
+--------------
+
+The ``Makefile`` targets mirror the read-only CI workflow
+``.github/workflows/ci.yml``:
+
+.. list-table:: Make Targets and CI Parity
+   :header-rows: 1
+   :widths: 26 74
+
+   * - Target
+     - Scope
+   * - ``make checks``
+     - Mirrors the CI ``checks`` job: ``test-unit``, ``compliance``,
+       ``docs-html``, and ``deploy-test``.
+   * - ``make system-test``
+     - Mirrors CI ``zephyr-build`` and ``system-test``: ``checkpatch``,
+       ``build-sim``, ``test-sim``, container image builds, ``test-contract``,
+       ``image-smoke-test``, and ``test-e2e``.
+   * - ``make test-all``
+     - Runs ``checks`` followed by ``system-test``.
+   * - ``make compliance``
+     - Runs ``ruff check``, ``ruff format --check``, and ``gitlint`` on local
+       commits.
+   * - ``make checkpatch``
+     - Runs Zephyr ``checkpatch.pl`` on ``devtools/zephyr/client/src/*``
+       (requires ``../zephyr``).
+   * - ``make test-django``
+     - Runs Django pytest suites under ``server/django``.
+   * - ``make test-leshan``
+     - Runs Leshan Maven unit tests inside the ``Containerfile`` Maven image
+       (needs Podman or Docker; no local Java required).
+   * - ``make test-unit``
+     - Runs ``test-django``, ``test-leshan``, the End-to-End (E2E) harness unit
+       tests, and release helper tests.
+   * - ``make deploy-test``
+     - Runs ``ansible-lint``, tests rendered nginx configurations (both
+       customer and full setups, including the ``127.0.0.1:9430`` read-only
+       proxy) in an nginx container, and validates production and development
+       Vector configurations in a Vector container.
+   * - ``make test-sim``
+     - Runs ``native_sim`` Twister shell tests and overlay builds without the
+       server stack.
+   * - ``make test-contract``
+     - Checks the Leshan image against the golden files in
+       ``contract/gateway/``.
+   * - ``make image-smoke-test``
+     - Starts the Django, Redis, and Leshan images on a private network and
+       verifies ``/healthz``, static files, Celery through Redis, and Leshan
+       health from Django.
+   * - ``make test-e2e``
+     - Runs full-stack E2E scenarios with ``native_sim`` against isolated
+       Django, Redis, Celery, and Leshan instances.
+   * - ``make build-renode`` / ``make test-fota-renode``
+     - Builds signed ``nucleo_h753zi`` MCUboot images and runs Tier-2 Renode
+       Firmware Over-the-Air (FOTA) E2E tests (requires
+       ``antmicro/renode:latest``, ``/dev/net/tun``, and the Zephyr ARM SDK).
+
+``test-contract`` and ``test-e2e`` build the ``native_sim`` binary
+automatically unless ``FLOWNEXUS_ZEPHYR_BINARY`` points to a prebuilt binary.
+Set ``FLOWNEXUS_LESHAN_IMAGE`` to test against a different Leshan image (such
+as one pulled from GitHub Container Registry (GHCR)).
+
+CI Workflows
+............
+
+``.github/workflows/ci.yml`` runs on pull requests, pushes to ``main``, and
+manual dispatches (with ``run_renode`` defaulting to ``true`` on
+``workflow_dispatch`` so Tier-2 Renode tests can run on any branch before
+tagging). ``ci.yml`` is read-only and never pushes container images or deploys.
+
+.. _dev-release-flow:
+
+Release Flow
+------------
+
+Production releases are tag-driven and start when an annotated Semantic
+Versioning (SemVer) tag (``vX.Y.Z``) is pushed to ``origin``. Container images
+are published to GHCR only from ``.github/workflows/release.yml`` on ``v*``
+tags, never on pushes to ``main``.
+
+To cut a release from a clean, synced ``main`` checkout, run ``make release``
+(backed by ``devtools/release.py``). It runs pre-flight checks, executes
+``make test-all build-renode test-fota-renode``, groups commits since the last
+``vX.Y.Z`` tag, prompts for ``fix``, ``minor``, or ``major``, and pushes the
+annotated tag after confirmation. To preview the next version and commit list
+without running tests or modifying git state:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make release RELEASE_ARGS="--dry-run --skip-checks"
+
+Pushing a ``v*`` tag runs ``.github/workflows/release.yml`` in five stages:
+
+1. **Full CI gate:** Calls ``ci.yml`` with ``run_renode: true`` (unit tests,
+   compliance, documentation, deployment lint, Zephyr builds, contract checks,
+   image smoke tests, E2E scenarios, and Tier-2 Renode MCUboot FOTA tests).
+2. **Publish images:** Only after all ``ci`` jobs pass, pushes Django, Redis,
+   and Leshan images to GHCR as
+   ``ghcr.io/<owner>/flownexus-<service>:vX.Y.Z`` and ``sha-<short sha>``,
+   where ``<owner>`` is the lowercase repository owner.
+3. **Deploy:** Checks out the tag, skips deployment if
+   ``FLOWNEXUS_DASHBOARD_HOST`` is empty (so forks without a server do not
+   fail), verifies the three images exist and writes their digests to the job
+   summary, builds documentation when ``FLOWNEXUS_DOCS_HOST`` is set, and runs
+   ``deploy/ansible/site.yml`` over SSH.
+4. **Host rollout:** The playbook configures the host, nginx, and TLS, syncs
+   optional static sites, pulls images by digest, stops Django and Celery,
+   backs up SQLite, runs migrations once, restarts all services, and fails if
+   Django or Celery do not answer.
+5. **Verify and publish release:** Checks each enabled site over HTTPS from the
+   runner, then creates the GitHub Release for ``vX.Y.Z`` with generated
+   release notes and image digests.
+
+GHCR creates new organization packages as private by default. The deploy job
+pulls with its ``GITHUB_TOKEN``; to allow unauthenticated pulls, a maintainer
+must set package visibility to public once after the first push.
+
+Deployments do not overlap. To roll back or retry a failed deployment of an
+existing published tag without rebuilding images, run ``release.yml`` via
+``workflow_dispatch`` with the ``tag`` input (see :ref:`admin-rollback`).

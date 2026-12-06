@@ -1,15 +1,15 @@
 ---
 name: release
 description: >
-  Prepare and cut a FlowNexus release tag on main. Use when the user asks to
-  release FlowNexus, cut a new version, check release readiness, or roll back
+  Prepare and cut a flownexus release tag on main. Use when the user asks to
+  release flownexus, cut a new version, check release readiness, or roll back
   a release. Reviews commits since the last v* tag, proposes a SemVer bump
   (fix, minor, or major), verifies docs and local checks via `make release`,
   pushes the tag only after user confirmation, and monitors the Release GitHub
   Actions workflow.
 ---
 
-# FlowNexus Release Skill
+# flownexus Release Skill
 
 Cutting a release creates an annotated SemVer tag (`vX.Y.Z`) on `main` and
 pushes it to `origin`. Pushing a `v*` tag triggers
@@ -41,7 +41,8 @@ Before running `make release`, verify:
 3. **Check docs and migration readiness.**
    Verify that any new Django migrations, Ansible/env variables, or breaking
    configuration changes since the previous tag are documented in
-   `doc/source/deploy.rst` or the relevant guide.
+   `doc/source/reference/configuration.rst`, `doc/source/admin/deployment.rst`,
+   or the relevant guide.
 4. **Run the release verification gate and tag.**
    Run `make release` (or `python3 devtools/release.py --bump <kind>`).
    - By default, `make release` runs `make test-all build-renode
@@ -70,4 +71,4 @@ tag without rebuilding images:
    `tag` set to the target published release (for example `v0.2.0`).
 2. If the newer release applied incompatible database migrations, restore the
    pre-migration SQLite backup on the server as documented in
-   `doc/source/deploy.rst` (*Rollback and Restore*).
+   `doc/source/admin/deployment.rst` (*Rollback, Backups, and Troubleshooting*).

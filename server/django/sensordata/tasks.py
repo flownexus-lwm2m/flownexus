@@ -51,7 +51,7 @@ def _device_rejection(response) -> str | None:
     """Return the CoAP error code if the device rejected the request.
 
     The gateway answers 502 with the CoAP code in the body for a device error
-    (doc/source/architecture/gateway_contract.rst).
+    (doc/source/reference/leshan_contract.rst).
     """
     if response.status_code != 502:
         return None

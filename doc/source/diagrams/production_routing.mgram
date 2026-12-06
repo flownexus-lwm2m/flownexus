@@ -1,0 +1,20 @@
+component horizontal
+size medium
+
+block clients col=0 row=0 : Browsers | HTTPS
+block devices col=0 row=1 : Devices | LwM2M & HTTPS
+
+node host col=1 : Production Host {
+  component nginx col=0 row=0 : nginx | 80/443 TCP
+  component django col=1 row=0 : Django | 127.0.0.1:8000
+  component binaries col=1 row=1 : Firmware | /var/www/.../binaries
+  component static col=1 row=2 : Optional Sites | landing & docs
+  component leshan col=0 row=2 : Leshan | 5683/udp
+}
+
+link clients -> nginx : HTTPS
+uses nginx -> django : DASHBOARD_HOST
+uses nginx -> binaries : FW_HOST (IoT TLS)
+uses nginx -> static : LANDING / DOCS
+link devices.n -> nginx.w : HTTPS /binaries/
+link devices -> leshan : 5683/udp (CoAP)

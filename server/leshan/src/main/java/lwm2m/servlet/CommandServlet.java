@@ -50,7 +50,7 @@ import org.slf4j.MDC;
  * Command API for Django: /api/clients/{endpoint}/{path}.
  *
  * GET reads a path, PUT writes a single resource, POST executes a resource.
- * doc/source/architecture/gateway_contract.rst describes the status codes.
+ * doc/source/reference/leshan_contract.rst describes the status codes.
  */
 public class CommandServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;

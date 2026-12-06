@@ -1,0 +1,77 @@
+.. SPDX-License-Identifier: Apache-2.0
+   Copyright (c) 2026 Jonas Remmert
+
+.. _ref-glossary:
+
+Glossary
+========
+
+This glossary defines the core Lightweight M2M (LwM2M) and flownexus domain
+terms referenced across the documentation with the ``:term:`` role.
+
+.. glossary::
+
+   Backend
+     Django server responsible for the internal REST API, SQLite database,
+     Celery task dispatch, and web frontend.
+
+   Endpoint
+     IoT device registered over LwM2M, identified by a unique primary key such
+     as ``urn:imei:123456789012345``.
+
+   EndpointOperation
+     Queued or executed downlink command targeted at an :term:`Endpoint`,
+     tracking ``operation_type``, ``instance_id``, ``status``,
+     ``transmit_counter``, and timestamps.
+
+   Event
+     Collection of associated :term:`Resource` values reported together by an
+     :term:`Endpoint` (for example, a multi-path or multi-timestamp LwM2M Send).
+
+   EventResource
+     Junction table implementing the many-to-many link between :term:`Event`
+     and :term:`Resource` rows.
+
+   Firmware
+     Uploaded firmware binary record storing ``version``, ``binary`` file,
+     ``created_at``, and soft-delete flag ``is_deleted``.
+
+   FirmwareUpdate
+     Lifecycle record for a Firmware Over-the-Air (FOTA) update on one
+     :term:`Endpoint`. A database partial unique constraint permits at most one
+     active update per endpoint. Stores server-owned ``status``,
+     ``failure_reason``, ``completed_at``, raw device-reported ``state``
+     (``5/0/3``) and ``result`` (``5/0/5``), and references to the ``5/0/1``
+     write and ``5/0/2`` execute operations.
+
+   Frontend
+     Tabler-based web application integrated into the Django :term:`Backend`.
+
+   Leshan
+     Eclipse Leshan LwM2M server operating as a stateless protocol server
+     between devices and the Django :term:`Backend`.
+
+   LwM2M
+     Open Mobile Alliance (OMA) Lightweight Machine to Machine device
+     management protocol.
+
+   Object
+     Logical grouping of one or more :term:`Resource` definitions in LwM2M,
+     identified by an integer Object ID (for example Object ``3`` for Device).
+
+   Resource
+     Individual typed data value or action within an LwM2M :term:`Object`. In
+     Django, a ``Resource`` row links one value and timestamp to an
+     :term:`Endpoint` and a :term:`ResourceType`.
+
+   ResourceType
+     Catalog entry mapping an ``(object_id, resource_id)`` pair to a
+     human-readable ``name`` and expected ``data_type``.
+
+   Site
+     Internal organizational unit for grouping :term:`Endpoint` records within
+     a single-tenant flownexus deployment.
+
+   SiteMembership
+     Record linking a Django user to a :term:`Site` with a role (``ADMIN`` or
+     ``USER``) and six boolean view and operational permissions.

@@ -4,7 +4,8 @@ Gateway contract golden files
 The files record the behavior of the Leshan gateway for a set of device
 scenarios:
 
-- ``ingest/``: the requests the gateway sends to the Django ingest API.
+- ``ingest/``: requests the gateway sends to the Django ingest Application
+  Programming Interface (API).
 - ``command/``: the gateway's responses to Django's command requests, and
   any ingest requests they cause.
 
@@ -19,8 +20,8 @@ Both sides check against them:
   and the read of ``/3`` with the recorded responses, and checks the
   database.
 
-``doc/source/architecture/gateway_contract.rst`` describes the contract that
-these files record.
+``doc/source/reference/leshan_contract.rst`` specifies the contract that these
+files record.
 
 A contract change shows up as a diff of these files. Do not edit them by
 hand. Re-record them from the repository root after building the Leshan
@@ -40,11 +41,11 @@ Each file holds one scenario:
   client.
 ``steps``
   A list of steps. ``device`` lists the commands of the step, and
-  ``requests`` lists the HTTP requests (``method``, ``path``, ``body``) the
-  gateway sent after them, in order. A command is a device shell command,
-  ``sleep <seconds>`` on the host, or ``http <METHOD> <path> [json]``
-  against the gateway command API. ``responses`` lists the ``status`` and
-  ``body`` of each ``http`` command.
+  ``requests`` lists the Hypertext Transfer Protocol (HTTP) requests
+  (``method``, ``path``, ``body``) the gateway sent after them, in order. A
+  command is a device shell command, ``sleep <seconds>`` on the host, or
+  ``http <METHOD> <path> [json]`` against the gateway command API.
+  ``responses`` lists the ``status`` and ``body`` of each ``http`` command.
 
 The recorder replaces volatile values with placeholders:
 

@@ -193,7 +193,7 @@ jobs:
 
       - name: Build documentation
         if: vars.FLOWNEXUS_DOCS_HOST != ''
-        run: make doc-html
+        run: make docs-html
 
       - name: Set up SSH
         env:
@@ -201,7 +201,7 @@ jobs:
           SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
         run: |
           if [ -z "${SSH_KNOWN_HOSTS}" ]; then
-            echo "::error::Set the SSH_KNOWN_HOSTS variable (see doc/source/deploy.rst)"
+            echo "::error::Set the SSH_KNOWN_HOSTS variable (see doc/source/reference/configuration.rst)"
             exit 1
           fi
           install -d -m 700 ~/.ssh

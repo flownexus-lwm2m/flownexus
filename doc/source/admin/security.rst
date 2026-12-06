@@ -1,40 +1,45 @@
-.. _security:
+.. SPDX-License-Identifier: Apache-2.0
+   Copyright (c) 2026 Jonas Remmert
+
+.. _sec-overview:
 
 Security
 ========
 
-This chapter documents security boundaries, defaults, and operator controls in
-the single-host production deployment.
+This chapter documents security boundaries, production defaults, secret
+management, and operator hardening controls for a single-host production
+deployment.
+
+.. _sec-boundaries:
 
 Security Boundaries and Defaults
 --------------------------------
 
-.. mgram:: diagrams/security_boundaries.mgram
+.. mgram:: ../diagrams/security_boundaries.mgram
    :caption: Network and authentication boundaries on a production host
 
 The Ansible deployment isolates internal services on the host and applies
 fail-closed production defaults:
 
-- **Host firewall:** ``ufw`` allows only Secure Shell (SSH), ``80/tcp``,
-  ``443/tcp``, and ``5683/udp``.
-- **Public web edge:** nginx terminates Hypertext Transfer Protocol Secure
-  (HTTPS), redirects plain Hypertext Transfer Protocol (HTTP) to HTTPS, blocks
-  ``/flownexus/ingest`` on the dashboard host with HTTP ``403``, and
-  rate-limits ``/accounts/login/`` and ``/admin/login/`` to 10 requests/min
-  per IP (burst 10, HTTP ``429``).
+- **Host firewall:** ``ufw`` allows only SSH, ``80/tcp``, ``443/tcp``, and
+  ``5683/udp``.
+- **Public web edge:** nginx terminates HTTPS, redirects plain HTTP to HTTPS,
+  blocks ``/flownexus/ingest`` on the dashboard host with HTTP ``403``, and
+  rate-limits ``/accounts/login/`` and ``/admin/login/`` to 10 requests/min per
+  IP address (burst 10, HTTP ``429``).
 - **Internal API access:** ``/flownexus/ingest/endpoints/`` requires a Global
   Admin account in all modes and is reachable only on the host. Leshan
   authenticates ingest requests to Django with ``FLOWNEXUS_GATEWAY_TOKEN``
-  (see :doc:`/architecture/gateway_contract`); on a token mismatch Django
-  returns ``403`` and Leshan drops the request without retry.
-- **Dashboard authentication:** Django requires a logged-in user for every view
-  (``LoginRequiredMiddleware``). Apart from the login views, only ``/healthz``,
-  ``/favicon.ico`` and the ``DEBUG`` media view for ``/binaries/`` are public.
+  (see :doc:`/reference/leshan_contract`); on a token mismatch Django returns
+  ``403`` and Leshan drops the request without retry.
+- **Dashboard authentication:** Every web page requires a logged-in user. Apart
+  from the login pages and token-authenticated ingest routes, only ``/healthz``,
+  ``/favicon.ico``, and the debug media route for ``/binaries/`` are public.
 - **Production Django defaults (``DJANGO_DEBUG=False``):**
 
   - Marks session and Cross-Site Request Forgery (CSRF) cookies ``Secure`` and
     trusts ``X-Forwarded-Proto`` from nginx.
-  - Refuses to start if ``DJANGO_SECRET_KEY`` is the development default, if
+  - Refuses to start if ``DJANGO_SECRET_KEY`` uses the development default, if
     ``FLOWNEXUS_GATEWAY_TOKEN`` is empty, or if ``DJANGO_ALLOWED_HOSTS`` is
     empty or contains ``*``.
 
@@ -42,27 +47,28 @@ Known Limitations
 .................
 
 - **Unencrypted CoAP (``5683/udp``):** Lightweight M2M (LwM2M) Constrained
-  Application Protocol (CoAP) traffic reaches Leshan without Datagram
-  Transport Layer Security (DTLS). Restrict access at the firewall or network
-  layer if your deployment requires device-level transport protection.
+  Application Protocol (CoAP) traffic reaches Leshan without Datagram Transport
+  Layer Security (DTLS). Restrict access at the firewall or network layer if
+  your deployment requires device-level transport protection.
 - **Trusted container network:** Leshan's command API (``:8080``) and Redis
   (``:6379``) have no authentication; isolation relies on the private Podman
   network and ``ufw``.
 - **Public firmware downloads:** The firmware host serves concrete files under
   ``/binaries/`` without authentication.
 
+.. _sec-secrets:
+
 First-Boot Checklist and Secret Management
 ------------------------------------------
 
-Operators should verify these credentials and secret files on a production
-host (see :doc:`/deploy` for full file locations):
+Verify these credentials and secret files on a production host (see
+:ref:`ref-host-paths` for all host paths):
 
-- **Default admin password:** When the database has no users,
-  ``django_start.sh migrate`` loads ``db_initial_data.json``, which creates an
-  ``admin`` superuser with a default password. Change it immediately after the
-  first deployment on the profile page or in Django admin.
-- **Gateway token:** On the first deployment, Ansible generates a host-local
-  64-character ``FLOWNEXUS_GATEWAY_TOKEN`` in
+- **Default admin password:** On first boot with an empty database, migrations
+  create an ``admin`` superuser with a default password. Change it immediately
+  after the first deployment on the profile page or in Django admin.
+- **Leshan ingest token:** On the first deployment, Ansible generates a
+  host-local 64-character ``FLOWNEXUS_GATEWAY_TOKEN`` in
   ``~flownexus/.config/flownexus/gateway.env`` (mode ``0600``) and keeps it
   across upgrades. To rotate the token, remove ``gateway.env`` on the host and
   redeploy so Ansible generates a new value and restarts Django, Celery, and
@@ -72,12 +78,14 @@ host (see :doc:`/deploy` for full file locations):
   file to Leshan. Override or rotate it through the ``DJANGO_SECRET_KEY``
   deployment secret.
 
+.. _sec-ssh-hardening:
+
 SSH Port Forwarding for Log Access
 ----------------------------------
 
 The Ansible playbook enables scoped SSH local port forwarding for the deploy
 user by default so operators can inspect VictoriaLogs without exposing a public
-log endpoint.
+log endpoint (see :ref:`admin-log-access`).
 
 Default Configuration
 .....................
@@ -116,7 +124,7 @@ Operators who want stricter separation can use one of these alternatives:
   while keeping ``AllowTcpForwarding no`` for ``flownexus``.
 - **External log sink:** Configure Vector to ship operational and audit logs to
   an external log server instead of querying local VictoriaLogs over SSH.
-  FlowNexus does not enable this by default because the default deployment is
+  flownexus does not enable this by default because the default deployment is
   self-contained on a single Virtual Private Server (VPS).
 - **Outbound tunnel or private mesh:** Expose the localhost read-only proxy
   through an outbound tunnel or private mesh network (such as Cloudflare

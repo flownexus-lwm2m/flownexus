@@ -1,0 +1,24 @@
+sequence
+size medium
+
+participant dev : Device | Zephyr
+participant leshan : Leshan | LwM2M Server
+participant django : Django | & Celery
+
+send dev -> leshan : Register (CoAP)
+send leshan -> django : POST /registration
+call django -> leshan : GET /3
+call leshan -> dev : Read /3
+reply dev -> leshan : 2.05 Device info
+reply leshan -> django : 200 JSON
+
+send dev -> leshan : Send (SenML CBOR)
+send leshan -> django : POST /resource/timestamped
+delay : Queue Mode sleep
+
+send dev -> leshan : Update (CoAP)
+send leshan -> django : POST /registration (updated)
+call django -> leshan : PUT or POST cmd
+call leshan -> dev : Write / Execute
+reply dev -> leshan : 2.04 Changed
+reply leshan -> django : 200 OK

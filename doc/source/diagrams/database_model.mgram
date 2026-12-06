@@ -1,5 +1,5 @@
 class horizontal
-size large
+size medium
 
 class res_type col=0 row=2 : ResourceType
   | object_id: int
@@ -10,8 +10,8 @@ class res_type col=0 row=2 : ResourceType
 class event_res col=1 row=1 : EventResource
 
 class resource col=1 row=2 : Resource
-  | value: int/float/str/bin
-  | timestamp_created: dt
+  | value: typed
+  | created: dt
 
 class operation col=1 row=3 : EndpointOperation
   | operation_type: str
@@ -37,7 +37,7 @@ class user col=3 row=0 : User
 
 class membership col=3 row=1 : SiteMembership
   | role: Role
-  | permissions: bool[6]
+  | perms: bool[6]
 
 class site col=3 row=2 : Site
   | name: str
@@ -54,7 +54,7 @@ directed event.s -> endpoint.n to=1
 directed resource.w -> res_type.e to=1
 directed resource.e -> endpoint.w to=1
 directed operation.n -> resource.s to=1
-directed fw_update.w -> operation.e to=0..2 : send_uri | execute
+directed fw_update.w -> operation.e to=0..2 : uri | exec
 directed fw_update.n -> endpoint.s to=1
 directed fw_update.e -> firmware.w to=1
 directed endpoint.e -> site.w to=0..1

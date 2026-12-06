@@ -1,0 +1,18 @@
+component horizontal
+size medium
+
+block operator col=0 row=0 : Operator | SSH tunnel
+block admin col=0 row=1 : Global Admin | localhost
+block public col=0 row=2 : Public nginx | :443
+block leshan_c col=0 row=3 : Leshan | LwM2M Server
+block celery_c col=0 row=4 : Celery | Worker
+
+component ro_proxy col=1 row=0 : LogsQL Proxy | 127.0.0.1:9430
+component django_api col=1 row=2 : Django API | 127.0.0.1:8000
+component leshan_api col=1 row=4 : Leshan API | :8080 (private)
+
+uses operator -> ro_proxy : /ops/select/*, /audit/select/* | read-only
+uses admin -> django_api : /flownexus/ingest/endpoints/ | Global Admin
+uses public -> django_api : /flownexus/ingest | blocked (403)
+uses leshan_c -> django_api : /flownexus/ingest/ | X-Flownexus-Token
+uses celery_c -> leshan_api : /api/clients/ | no auth

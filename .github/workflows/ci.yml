@@ -78,7 +78,7 @@ jobs:
           uv run --group dev gitlint --commits "origin/${BASE_REF}..${PR_HEAD_SHA}"
 
       - name: Build documentation
-        run: make doc-build
+        run: make docs-html
 
       - name: Lint deployment and test nginx config
         env:

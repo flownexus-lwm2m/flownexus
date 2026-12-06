@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Settings for a flownexus host, at the lowest precedence. The deploy workflow
-# sets them from GitHub configuration; see doc/source/deploy.rst.
+# sets them from GitHub configuration; see doc/source/reference/configuration.rst
+# and doc/source/admin/deployment.rst.
 
 # Required
 flownexus_dashboard_host: ""  # e.g. dashboard.example.org

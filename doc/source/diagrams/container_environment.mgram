@@ -1,17 +1,17 @@
 component horizontal
-size large
+size medium
 
 node compose : Podman Compose (flownexus-network) {
   component leshan col=0 row=0 : Leshan | :5683/udp, :8080
-  component django col=1 row=0 : Django Web | :8000
-  component celery col=1 row=1 : Celery Worker | background tasks
+  component django col=1 row=0 : Django | :8000
+  component celery col=1 row=1 : Celery | worker
   component redis col=2 row=1 : Redis | :6379
 }
 
-block storage : Host Volumes | SQLite DB & firmware
+block storage : Volumes | SQLite & FW
 
-link leshan -> django : HTTP / JSON
-uses celery.w -> leshan.s : commands
+link leshan -> django : HTTP/JSON
+uses celery.w -> leshan.s : cmds
 uses django.s -> redis.n : broker
 uses celery.e -> redis.w : broker
 uses django.e -> storage.n

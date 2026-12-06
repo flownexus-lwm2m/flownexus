@@ -1,49 +1,78 @@
+.. SPDX-License-Identifier: Apache-2.0
+   Copyright (c) 2026 Jonas Remmert
+
 flownexus Documentation
 =======================
 
-**Introduction**
+flownexus is a self-hosted, open-source Lightweight M2M (LwM2M) device
+management framework for IoT deployments. It pairs an Eclipse Leshan LwM2M
+server with a Django backend, Celery task queue, SQLite database, Tabler web
+interface, and VictoriaLogs observability stack, with no external cloud broker
+or SaaS dependencies.
 
-Welcome to flownexus, your comprehensive solution for small to medium scale
-IoT deployments. This platform is designed to streamline the setup,
-configuration, and use of IoT devices, making it easy to manage your IoT
-ecosystem.
+.. mgram:: diagrams/overview.mgram
+   :caption: flownexus system architecture (select marked components for detail diagrams)
 
-This project aims to provide a minimal and standalone Open Source IoT platform.
-The focus is on systems with a deployment of up to a few thousand devices; it
-does not aim to be scalable to millions of devices. The goal is to build a
-system that receives, for example, regular temperature samples from remote IoT
-devices. These temperature samples will be sent to a backend and stored in a
-database. The data is then visualized in a web application.
+Where to Start
+--------------
 
-Our vision for flownexus is to create a user-friendly, efficient, and robust
-Open Source platform for IoT management. We aim to simplify the complexities of
-IoT deployments, making them accessible and manageable for businesses of all
-sizes.
+Choose the section that matches your role:
 
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Documentation
-
-   overview
-   architecture/index
-   access_control
-   security
-   application_guide/index
-   deploy
-   devtools
-   glossary
-
+- **Evaluate locally:** Start the mock stack or the containerized stack with
+  Zephyr ``native_sim`` in :doc:`getting_started/quickstart`.
+- **Connect devices and manage the fleet:** Review the supported LwM2M
+  feature matrix in :doc:`devices/lwm2m_guide`, configure Kconfig in
+  :doc:`devices/zephyr_client`, set up Firmware Over-the-Air (FOTA) updates
+  in :doc:`devices/fota`, and manage Sites and roles in
+  :doc:`devices/access_control`.
+- **Operate a production server:** Deploy with Ansible and systemd Quadlets in
+  :doc:`admin/deployment`, review security boundaries in :doc:`admin/security`,
+  and inspect logs in :doc:`admin/observability`.
+- **Contribute to flownexus:** Set up the test suites and release pipeline in
+  :doc:`developer/setup_and_testing`, explore internal architecture in
+  :doc:`developer/architecture`, and follow structured logging rules in
+  :doc:`developer/logging`.
+- **Look up specifications:** Find the API map, Leshan wire contract, built-in
+  LwM2M objects, configuration knobs, and glossary under :doc:`reference/apis`
+  and the Reference section.
 
 .. toctree::
    :maxdepth: 1
-   :caption: APIs
+   :caption: Getting Started
 
-   api_doc/api
-
+   getting_started/quickstart
 
 .. toctree::
    :maxdepth: 1
-   :caption: News and Updates
+   :caption: Devices & Fleet
 
-   news/weblog
+   devices/lwm2m_guide
+   devices/zephyr_client
+   devices/fota
+   devices/access_control
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Server Administration
+
+   admin/deployment
+   admin/security
+   admin/observability
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Developer Guide
+
+   developer/setup_and_testing
+   developer/architecture
+   developer/logging
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Reference
+
+   reference/apis
+   reference/leshan_contract
+   reference/lwm2m_objects
+   reference/configuration
+   reference/glossary

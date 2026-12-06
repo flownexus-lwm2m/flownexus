@@ -18,7 +18,7 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 
 .PHONY: test-all checks system-test \
-	test-django test-leshan test-unit compliance doc-build doc-html doc-generate deploy-test \
+	test-django test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
 	checkpatch build-sim test-sim build-renode leshan-image django-image redis-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site server-build server-run deploy release
@@ -29,7 +29,7 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 test-all: checks system-test
 
 # ci.yml (checks job): everything that needs only the source checkout
-checks: test-unit compliance doc-build deploy-test
+checks: test-unit compliance docs-html deploy-test
 
 # ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
 system-test: checkpatch build-sim test-sim leshan-image django-image redis-image \
@@ -64,13 +64,11 @@ compliance:
 	uv run --group dev gitlint --commits "origin/HEAD..HEAD"
 
 # Build the documentation as HTML
-doc-build: doc-html
-
-doc-html: doc-generate
+docs-html: docs-generate
 	uv run --group docs sphinx-build -E -W --keep-going -b html doc/source doc/build/html
 
 # Generate documentation artifacts (OpenAPI schema)
-doc-generate:
+docs-generate:
 	mkdir -p doc/build/generated
 	uv run --group docs python server/django/manage.py generate_openapi -o doc/build/generated/openapi-schema.yaml
 
@@ -160,7 +158,7 @@ test-fota-renode:
 # --- Development ---
 
 # Serve documentation with live reload
-doc: doc-generate
+docs: docs-generate
 	uv run --group docs sphinx-autobuild doc/source doc/build/html --port 8001 --host 0.0.0.0
 
 # Start a mock simulation session for frontend development (default scenario)

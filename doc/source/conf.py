@@ -41,8 +41,8 @@ html_css_files = [
     "custom.css",
 ]
 
-# The HTML build replaces api_doc/api with a standalone ReDoc page that embeds
-# the generated OpenAPI schema. Other builders keep the placeholder text.
+# The HTML build replaces reference/api_redoc with a standalone ReDoc page that
+# embeds the generated OpenAPI schema. Other builders keep the placeholder text.
 openapi_spec = "../build/generated/openapi-schema.yaml"
 redoc_uri = "https://cdn.jsdelivr.net/npm/redoc@2.5.0/bundles/redoc.standalone.js"
 
@@ -50,7 +50,7 @@ redoc_uri = "https://cdn.jsdelivr.net/npm/redoc@2.5.0/bundles/redoc.standalone.j
 def redoc_page(app):
     with open(os.path.join(app.confdir, openapi_spec), encoding="utf-8") as f:
         spec = json.dumps(yaml.safe_load(f)).replace("</", "<\\/")
-    yield "api_doc/api", {"spec": spec, "redoc_uri": redoc_uri}, "redoc.html"
+    yield "reference/api_redoc", {"spec": spec, "redoc_uri": redoc_uri}, "redoc.html"
 
 
 def setup(app):

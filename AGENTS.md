@@ -21,7 +21,7 @@ mock) talk LwM2M to a Leshan server, which forwards data to a Django backend
 - Logs go to VictoriaLogs (`ops` and `audit`), read-only on the VPS at
   `127.0.0.1:9430` (LogsQL API: `/ops/select/logsql/query`,
   `/audit/select/logsql/query`).
-- See `doc/source/architecture/observability.rst` and `doc/source/security.rst`
+- See `doc/source/admin/observability.rst` and `doc/source/admin/security.rst`
   for SSH tunnel access; check `flownexus_meta/deployment.md` for this
   deployment's host, user, and SSH key.
 
