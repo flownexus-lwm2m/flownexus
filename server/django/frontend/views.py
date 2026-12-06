@@ -310,7 +310,7 @@ def dashboard(request):
     }
 
     if request.headers.get("HX-Request"):
-        return render(request, "frontend/dashboard_stats.html", context)
+        return render(request, "frontend/dashboard.html#stats", context)
 
     return render(request, "frontend/dashboard.html", context)
 

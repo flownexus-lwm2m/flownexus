@@ -126,6 +126,21 @@ class TestFrontendViews:
         assert response.context["fw_labels"] == [payload]
         assert payload.encode() not in response.content
 
+    def test_dashboard_htmx_request_renders_stats_partial(self, client):
+        user = UserFactory()
+        site = SiteFactory()
+        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        client.force_login(user)
+
+        response = client.get(
+            reverse("frontend:dashboard") + "?view=bogus", headers={"HX-Request": "true"}
+        )
+
+        assert response.status_code == 200
+        assert response.context["view_mode"] == "hourly"
+        assert response.content.lstrip().startswith(b'<div id="stats-container"')
+        assert b"Total Devices" in response.content
+
     def test_firmware_list_view(self, client):
         user = UserFactory()
         site = SiteFactory()
