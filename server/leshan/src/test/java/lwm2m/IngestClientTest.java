@@ -8,6 +8,7 @@ package lwm2m;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -32,26 +33,38 @@ class IngestClientTest {
     private IngestClient client;
     private final BlockingQueue<String> bodies = new LinkedBlockingQueue<>();
     private final BlockingQueue<String> requestIds = new LinkedBlockingQueue<>();
+    private final BlockingQueue<String> tokens = new LinkedBlockingQueue<>();
 
     private void start(List<Integer> statuses) throws IOException {
+        start(statuses, "test-token");
+    }
+
+    private void start(List<Integer> statuses, String gatewayToken) throws IOException {
         BlockingQueue<Integer> answers = new LinkedBlockingQueue<>(statuses);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             String reqId = exchange.getRequestHeaders().getFirst(RequestId.HEADER);
             requestIds.add(reqId == null ? "" : reqId);
+            String token = exchange.getRequestHeaders().getFirst(IngestClient.GATEWAY_TOKEN_HEADER);
+            tokens.add(token == null ? "" : token);
             bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             Integer status = answers.poll();
             exchange.sendResponseHeaders(status == null ? 201 : status, -1);
             exchange.close();
         });
         server.start();
-        client = new IngestClient("http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), 10);
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), gatewayToken, 10);
     }
 
     @AfterEach
     void stop() {
-        client.stop();
-        server.stop(0);
+        if (client != null) {
+            client.stop();
+        }
+        if (server != null) {
+            server.stop(0);
+        }
     }
 
     private List<String> received(int count) throws InterruptedException {
@@ -110,5 +123,22 @@ class IngestClientTest {
         String secondPost = requestIds.poll(1, TimeUnit.SECONDS);
         assertNotNull(RequestId.validate(secondPost));
         assertNotEquals(attempt1, secondPost);
+    }
+
+    @Test
+    void sendsGatewayTokenHeaderIncludingRetries() throws Exception {
+        start(List.of(503, 201), "secret-gateway-token");
+        client.post(IngestClient.REGISTRATION, Map.of("ep", "dev-1"), "dev-1");
+
+        assertEquals(2, received(2).size());
+        assertEquals("secret-gateway-token", tokens.poll(1, TimeUnit.SECONDS));
+        assertEquals("secret-gateway-token", tokens.poll(1, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void rejectsBlankGatewayToken() {
+        ObjectMapper mapper = new ObjectMapper();
+        assertThrows(IllegalArgumentException.class, () -> new IngestClient("http://127.0.0.1:8000", mapper, null));
+        assertThrows(IllegalArgumentException.class, () -> new IngestClient("http://127.0.0.1:8000", mapper, "   "));
     }
 }

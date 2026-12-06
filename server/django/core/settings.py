@@ -31,12 +31,30 @@ SECRET_KEY = os.getenv(
 
 DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
 
-if not DEBUG and SECRET_KEY.startswith("django-insecure-"):
-    raise ImproperlyConfigured(
-        "Production (DEBUG=False) requires a proper DJANGO_SECRET_KEY. Generate one with: "
-        'python -c "from django.core.management.utils import get_random_secret_key; '
-        'print(get_random_secret_key())"'
-    )
+GATEWAY_TOKEN = os.getenv("FLOWNEXUS_GATEWAY_TOKEN", "").strip()
+
+ALLOWED_HOSTS = [
+    host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",") if host.strip()
+]
+
+if not DEBUG:
+    if SECRET_KEY.startswith("django-insecure-"):
+        raise ImproperlyConfigured(
+            "Production (DEBUG=False) requires a proper DJANGO_SECRET_KEY. Generate one with: "
+            'python -c "from django.core.management.utils import get_random_secret_key; '
+            'print(get_random_secret_key())"'
+        )
+    if not GATEWAY_TOKEN:
+        raise ImproperlyConfigured(
+            "Production (DEBUG=False) requires a non-empty FLOWNEXUS_GATEWAY_TOKEN."
+        )
+    if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
+        raise ImproperlyConfigured(
+            "Production (DEBUG=False) requires explicit DJANGO_ALLOWED_HOSTS without '*'."
+        )
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
@@ -137,11 +155,6 @@ LOGGING = {
     },
 }
 
-ALLOWED_HOSTS = [
-    host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",") if host.strip()
-]
-
-
 # Application definition
 
 INSTALLED_APPS = [
@@ -171,15 +184,21 @@ MIDDLEWARE = [
 ]
 
 REST_FRAMEWORK = {
+    "DEFAULT_PERMISSION_CLASSES": [
+        "core.permissions.IsGlobalAdmin",
+    ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
 # Automatic ReST API documentation
 SPECTACULAR_SETTINGS = {
     "TITLE": "Flownexus Ingest API",
-    "DESCRIPTION": "The flownexus ingest API is hosted by Django. The API allows the\
-                    LwM2M server to add LwM2M resource data to Django. It is \
-                    an internal API and must not be exposed to the internet.",
+    "DESCRIPTION": (
+        "Internal Django API for the LwM2M gateway and host-local inspection. "
+        "nginx blocks /flownexus/ingest on the public dashboard host. Ingest "
+        "routes require X-Flownexus-Token, and /flownexus/ingest/endpoints/ "
+        "routes require a Global Admin account."
+    ),
     "VERSION": "1.0.0",
 }
 

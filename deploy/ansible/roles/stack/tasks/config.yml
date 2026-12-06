@@ -23,6 +23,16 @@
     mode: "0600"
   no_log: true
 
+# Generated once per host and kept across upgrades; remove the file to rotate.
+- name: Write the gateway token
+  ansible.builtin.copy:
+    dest: "{{ flownexus_config_dir }}/gateway.env"
+    content: >
+      FLOWNEXUS_GATEWAY_TOKEN={{ lookup('ansible.builtin.password', '/dev/null', length=64, chars=['ascii_letters', 'digits']) }}
+    force: false
+    mode: "0600"
+  no_log: true
+
 - name: Write the Django settings
   ansible.builtin.template:
     src: django.env.j2

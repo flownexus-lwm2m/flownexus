@@ -423,23 +423,36 @@ class DjangoApi:
     base_url: str
     endpoint: str
     db_path: Path | None = None
+    gateway_token: str = ""
+    auth: tuple[str, str] = ("admin", "password")
+    _session: requests.Session = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._session = requests.Session()
+        self._session.auth = self.auth
+        if self.gateway_token:
+            self._session.headers["X-Flownexus-Token"] = self.gateway_token
 
     def endpoint_data(self) -> dict:
-        response = requests.get(f"{self.base_url}/endpoints/{self.endpoint}/", timeout=2)
+        response = self._session.get(f"{self.base_url}/endpoints/{self.endpoint}/", timeout=2)
         if response.status_code == 404:
             return {}
         response.raise_for_status()
         return response.json()
 
     def resources(self) -> list[dict]:
-        response = requests.get(f"{self.base_url}/endpoints/{self.endpoint}/resources/", timeout=2)
+        response = self._session.get(
+            f"{self.base_url}/endpoints/{self.endpoint}/resources/", timeout=2
+        )
         if response.status_code == 404:
             return []
         response.raise_for_status()
         return response.json()
 
     def operations(self) -> list[dict]:
-        response = requests.get(f"{self.base_url}/endpoints/{self.endpoint}/operations/", timeout=2)
+        response = self._session.get(
+            f"{self.base_url}/endpoints/{self.endpoint}/operations/", timeout=2
+        )
         if response.status_code == 404:
             return []
         response.raise_for_status()
@@ -459,7 +472,7 @@ class DjangoApi:
         return [{"id": row[0], "event_type": row[1], "time": row[2]} for row in rows]
 
     def seed_resource(self, object_id: int, resource_id: int, data_type: str, value: str) -> None:
-        response = requests.post(
+        response = self._session.post(
             f"{self.base_url}/resource/single",
             json={
                 "ep": self.endpoint,
@@ -476,7 +489,7 @@ class DjangoApi:
         response.raise_for_status()
 
     def create_operation(self, resource_id: int, operation_type: str = "send") -> dict:
-        response = requests.post(
+        response = self._session.post(
             f"{self.base_url}/endpoints/{self.endpoint}/operations/",
             json={"resource": resource_id, "operation_type": operation_type},
             timeout=2,
@@ -485,7 +498,7 @@ class DjangoApi:
         return response.json()
 
     def create_firmware_update(self, version: str, binary: bytes) -> dict:
-        response = requests.post(
+        response = self._session.post(
             f"{self.base_url}/endpoints/{self.endpoint}/firmware/",
             data={"version": version},
             files={"binary": (f"{version}.bin", binary)},
@@ -495,7 +508,9 @@ class DjangoApi:
         return response.json()
 
     def firmware_updates(self) -> list[dict]:
-        response = requests.get(f"{self.base_url}/endpoints/{self.endpoint}/firmware/", timeout=2)
+        response = self._session.get(
+            f"{self.base_url}/endpoints/{self.endpoint}/firmware/", timeout=2
+        )
         if response.status_code == 404:
             return []
         response.raise_for_status()

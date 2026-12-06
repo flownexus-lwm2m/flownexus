@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 
 from core import audit
 from core.logging import actor_from_user, get_logger, log_context
+from core.permissions import HasGatewayToken
 
 from .fota import start_firmware_update
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
@@ -48,7 +49,12 @@ def _api_actor(request) -> str:
     return "system"
 
 
-class PostRegistrationEventView(APIView):
+class IngestView(APIView):
+    authentication_classes = []
+    permission_classes = [HasGatewayToken]
+
+
+class PostRegistrationEventView(IngestView):
     """API View for a registration, registration update, or deregistration."""
 
     serializer_class = RegistrationEventSerializer
@@ -69,7 +75,7 @@ class PostRegistrationEventView(APIView):
         return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
 
 
-class PostSingleResourceView(APIView):
+class PostSingleResourceView(IngestView):
     """API View for posting a single resource."""
 
     serializer_class = SingleResourceSerializer
@@ -92,7 +98,7 @@ class PostSingleResourceView(APIView):
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
-class PostCompositeResourceView(APIView):
+class PostCompositeResourceView(IngestView):
     """API View for posting a composite resource."""
 
     serializer_class = CompositeResourceSerializer
@@ -115,7 +121,7 @@ class PostCompositeResourceView(APIView):
             return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
 
 
-class PostTimestampedResourceView(APIView):
+class PostTimestampedResourceView(IngestView):
     serializer_class = TimestampedResourceSerializer
 
     def post(self, request):

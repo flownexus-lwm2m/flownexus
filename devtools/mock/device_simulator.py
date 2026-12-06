@@ -151,6 +151,13 @@ class MockBackend:
         self.fota_states = {}  # ep -> current_fota_info
         self.enable_leshan_api = config.get("enable_leshan_api", True)
         self.leshan_api_port = config.get("leshan_api_port", 8081)
+        token = (
+            os.getenv("FLOWNEXUS_GATEWAY_TOKEN", "").strip()
+            or config.get("gateway_token")
+            or "dev-gateway-token"
+        )
+        self._session = requests.Session()
+        self._session.headers["X-Flownexus-Token"] = token
 
     def _register_device(self, imei):
         urn = f"urn:imei:{imei}"
@@ -161,7 +168,9 @@ class MockBackend:
         }
 
         try:
-            response = requests.post(f"{self.target_url}/registration", json=payload, timeout=5)
+            response = self._session.post(
+                f"{self.target_url}/registration", json=payload, timeout=5
+            )
             if response.status_code != 201:
                 print(f"Failed to register {urn}: {response.status_code}")
                 logger.error(f"Failed to register {urn}: {response.status_code} {response.text}")
@@ -207,7 +216,7 @@ class MockBackend:
         }
         try:
             url = f"{self.target_url}/resource/timestamped"
-            requests.post(url, json=payload, timeout=5)
+            self._session.post(url, json=payload, timeout=5)
         except Exception as e:
             logger.error(f"Error sending telemetry for {urn}: {e}")
 
@@ -224,7 +233,7 @@ class MockBackend:
         }
         url = f"{self.target_url}/resource/single"
         try:
-            requests.post(url, json=payload, timeout=5)
+            self._session.post(url, json=payload, timeout=5)
             logger.info(f"Reported FOTA state {state} for {endpoint}")
         except Exception as e:
             logger.error(f"Error reporting FOTA state: {e}")
@@ -292,7 +301,7 @@ class MockBackend:
         }
         url = f"{self.target_url}/resource/single"
         try:
-            requests.post(url, json=payload, timeout=5)
+            self._session.post(url, json=payload, timeout=5)
             logger.info(f"Reported new version {version} for {endpoint}")
         except Exception as e:
             logger.error(f"Error reporting new version: {e}")
@@ -304,7 +313,7 @@ class MockBackend:
 
         # Start Mock Leshan API
         if self.enable_leshan_api:
-            server_address = ("", self.leshan_api_port)
+            server_address = ("127.0.0.1", self.leshan_api_port)
             try:
                 httpd = http.server.HTTPServer(server_address, MockLeshanHandler)
                 httpd.mock_backend = self

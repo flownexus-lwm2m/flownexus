@@ -221,7 +221,12 @@ def e2e_context(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixtur
         )
         server = f"coap://127.0.0.1:{config.leshan_coap_port}"
         device.shell.command(ShellContract.start(config.endpoint, server))
-        api = DjangoApi(stack.ingest_url, config.endpoint, config.artifact_dir / "db.sqlite3")
+        api = DjangoApi(
+            stack.ingest_url,
+            config.endpoint,
+            config.artifact_dir / "db.sqlite3",
+            gateway_token=stack.gateway_token,
+        )
         yield E2EContext(config, stack, supervisor, device, api, proxy)
     finally:
         if device is not None:

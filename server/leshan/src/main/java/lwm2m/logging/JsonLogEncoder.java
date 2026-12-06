@@ -44,8 +44,8 @@ public class JsonLogEncoder extends EncoderBase<ILoggingEvent> {
     private static final Pattern AUTH_HEADER_PATTERN = Pattern.compile(
             "(?i)(authorization\\s*[:=]\\s*(?:bearer|basic|token)\\s+)\\S+");
     private static final Pattern SECRET_KV_PATTERN = Pattern.compile(
-            "(?i)(['\"]?\\b(?:sessionid|csrftoken|password|passwd|secret_key|django_secret_key|"
-                    + "api_key|access_token|refresh_token|token)\\b['\"]?\\s*[:=]\\s*['\"]?)([^'\"\\s;,}\\]]+)");
+            "(?i)(['\"]?\\b(?:sessionid|passw(?:or)?d|api_key|\\w*secret_key|\\w*token)\\b['\"]?"
+                    + "\\s*[:=]\\s*['\"]?)([^'\"\\s;,}\\]]+)");
     private static final Pattern PEM_PRIVATE_KEY_PATTERN = Pattern.compile(
             "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----");
 

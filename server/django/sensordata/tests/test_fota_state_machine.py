@@ -62,14 +62,14 @@ class TestFotaStateMachine:
     def load_resource_types(self):
         call_command("load_initial_resource_types")
 
-    def _post_timestamped(self, client, ep: str, nodes: dict):
-        return client.post(
+    def _post_timestamped(self, gateway_client, ep: str, nodes: dict):
+        return gateway_client.post(
             reverse("post-timestamped-resource"),
             {"ep": ep, "val": [{"null": {"nodes": nodes}}]},
             content_type="application/json",
         )
 
-    def test_happy_path_via_5_0_5_success(self, client):
+    def test_happy_path_via_5_0_5_success(self, gateway_client):
         ep = EndpointFactory(endpoint="urn:fota:happy505")
         fw_update = _advance_update(ep, FirmwareFactory(version="v2.0.0"))
         assert fw_update.status == FirmwareUpdate.Status.PENDING
@@ -80,7 +80,7 @@ class TestFotaStateMachine:
 
         # 5/0/3=1 (DOWNLOADING) + 5/0/5=0 (DEFAULT) together must NOT abort
         resp = self._post_timestamped(
-            client,
+            gateway_client,
             ep.endpoint,
             {"/5/0/3": _obj5_node(3, "1"), "/5/0/5": _obj5_node(5, "0")},
         )
@@ -91,7 +91,7 @@ class TestFotaStateMachine:
         assert fw_update.result == FirmwareUpdate.Result.RESULT_DEFAULT
 
         # 5/0/3=2 (DOWNLOADED) creates exactly one execute op
-        resp = self._post_timestamped(client, ep.endpoint, {"/5/0/3": _obj5_node(3, "2")})
+        resp = self._post_timestamped(gateway_client, ep.endpoint, {"/5/0/3": _obj5_node(3, "2")})
         assert resp.status_code == 201
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADED
@@ -99,7 +99,7 @@ class TestFotaStateMachine:
         first_exec_id = fw_update.execute_operation_id
 
         # Repeated 5/0/3=2 does NOT create a second execute op
-        resp = self._post_timestamped(client, ep.endpoint, {"/5/0/3": _obj5_node(3, "2")})
+        resp = self._post_timestamped(gateway_client, ep.endpoint, {"/5/0/3": _obj5_node(3, "2")})
         assert resp.status_code == 201
         fw_update.refresh_from_db()
         assert fw_update.execute_operation_id == first_exec_id
@@ -119,7 +119,7 @@ class TestFotaStateMachine:
 
         # Co-reported 5/0/5=1 + 5/0/3=0 returns 201 and SUCCEEDS
         resp = self._post_timestamped(
-            client,
+            gateway_client,
             ep.endpoint,
             {"/5/0/5": _obj5_node(5, "1"), "/5/0/3": _obj5_node(3, "0")},
         )
@@ -131,14 +131,16 @@ class TestFotaStateMachine:
         assert fw_update.completed_at is not None
 
     @pytest.mark.parametrize("order", [("/5/0/3", "/5/0/5"), ("/5/0/5", "/5/0/3")])
-    def test_co_reported_downloading_and_default_result_order_independent(self, client, order):
+    def test_co_reported_downloading_and_default_result_order_independent(
+        self, gateway_client, order
+    ):
         ep = EndpointFactory(endpoint=f"urn:fota:order-{order[0][-1]}")
         fw_update = _advance_update(
             ep, FirmwareFactory(version=f"v2.1.{order[0][-1]}"), FirmwareUpdate.Status.URI_SENT
         )
 
         raw = {"/5/0/3": _obj5_node(3, "1"), "/5/0/5": _obj5_node(5, "0")}
-        resp = self._post_timestamped(client, ep.endpoint, {k: raw[k] for k in order})
+        resp = self._post_timestamped(gateway_client, ep.endpoint, {k: raw[k] for k in order})
         assert resp.status_code == 201
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
@@ -171,11 +173,11 @@ class TestFotaStateMachine:
         assert fw_update.result == FirmwareUpdate.Result.RESULT_INVALID_URI
 
     def test_out_of_band_object5_report_without_active_update_is_stored_and_returns_201(
-        self, client
+        self, gateway_client
     ):
         ep = EndpointFactory(endpoint="urn:fota:oob")
         resp = self._post_timestamped(
-            client,
+            gateway_client,
             ep.endpoint,
             {
                 "/5/0/3": _obj5_node(3, "0"),
@@ -352,7 +354,7 @@ class TestFotaStateMachine:
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
         assert fw_update.completed_at is None
 
-    def test_co_reported_success_and_idle_in_reverse_key_order(self, client):
+    def test_co_reported_success_and_idle_in_reverse_key_order(self, gateway_client):
         ep = EndpointFactory(endpoint="urn:fota:rev-order")
         fw_update = _advance_update(
             ep, FirmwareFactory(version="v2.9.0"), FirmwareUpdate.Status.UPDATING
@@ -360,7 +362,7 @@ class TestFotaStateMachine:
 
         # Key 3 (IDLE) appears before key 5 (SUCCESS)
         resp = self._post_timestamped(
-            client,
+            gateway_client,
             ep.endpoint,
             {"/5/0/3": _obj5_node(3, "0"), "/5/0/5": _obj5_node(5, "1")},
         )

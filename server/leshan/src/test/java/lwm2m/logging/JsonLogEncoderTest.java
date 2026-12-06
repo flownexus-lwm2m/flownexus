@@ -69,7 +69,8 @@ class JsonLogEncoderTest {
         Logger logger = ctx.getLogger("lwm2m.IngestClient");
         LoggingEvent event = new LoggingEvent(
                 Logger.FQCN, logger, Level.ERROR,
-                "Failed with Authorization: Bearer super-secret-jwt \"password\": \"pw999\" token=abc123",
+                "Failed with Authorization: Bearer super-secret-jwt X-Flownexus-Token: gw-tok-123 "
+                        + "FLOWNEXUS_GATEWAY_TOKEN=gw-env-456 \"password\": \"pw999\" token=abc123",
                 new IllegalStateException("bad state"),
                 null);
         event.setKeyValuePairs(List.of(
@@ -89,6 +90,8 @@ class JsonLogEncoderTest {
         assertEquals("ERROR", json.get("level").asText());
         assertNotEquals("spoofed", json.get("ts").asText());
         assertFalse(json.get("msg").asText().contains("super-secret-jwt"));
+        assertFalse(json.get("msg").asText().contains("gw-tok-123"));
+        assertFalse(json.get("msg").asText().contains("gw-env-456"));
         assertFalse(json.get("msg").asText().contains("pw999"));
         assertFalse(json.get("msg").asText().contains("abc123"));
         assertTrue(json.get("msg").asText().contains("[REDACTED]"));

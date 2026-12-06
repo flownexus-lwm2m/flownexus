@@ -42,8 +42,16 @@ public class LeshanSvr {
 
     public static void main(String[] args) {
         String ingestUri = System.getenv().getOrDefault("DATA_SENDER_URI", "http://0.0.0.0:8000");
+        String rawToken = System.getenv("FLOWNEXUS_GATEWAY_TOKEN");
+        String gatewayToken = rawToken == null ? "" : rawToken.trim();
+        if (gatewayToken.isEmpty()) {
+            log.atError()
+                    .addKeyValue("event", "gateway.start_failed")
+                    .log("FLOWNEXUS_GATEWAY_TOKEN must be set and non-empty");
+            System.exit(1);
+        }
         ObjectMapper mapper = createMapper();
-        IngestClient ingest = new IngestClient(ingestUri, mapper);
+        IngestClient ingest = new IngestClient(ingestUri, mapper, gatewayToken);
         LeshanServer lwm2m = createLeshanServer(new IngestForwarder(ingest, mapper));
         Server web = createWebServer(lwm2m, mapper);
 

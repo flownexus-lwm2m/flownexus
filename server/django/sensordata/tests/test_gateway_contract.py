@@ -123,23 +123,23 @@ def _ingest_names():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("name", _ingest_names())
-def test_every_golden_request_is_accepted(client, name):
-    replay(client, name)
+def test_every_golden_request_is_accepted(gateway_client, name):
+    replay(gateway_client, name)
 
 
 @pytest.mark.django_db
 class TestRegistrationLifecycle:
-    def test_registration_marks_endpoint_registered(self, client):
-        replay(client, "registration_lifecycle", step=0)
+    def test_registration_marks_endpoint_registered(self, gateway_client):
+        replay(gateway_client, "registration_lifecycle", step=0)
 
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
         assert values(10240, 0) == [TIME_MS]
 
     def test_registration_reads_device_object(
-        self, client, gateway_read, django_capture_on_commit_callbacks
+        self, gateway_client, gateway_read, django_capture_on_commit_callbacks
     ):
         with django_capture_on_commit_callbacks(execute=True):
-            replay(client, "registration_lifecycle", step=0)
+            replay(gateway_client, "registration_lifecycle", step=0)
 
         assert gateway_read.call_args.args[0].endswith(f"/api/clients/{ENDPOINT}/3")
         assert values(3, 0) == ["Zephyr"]
@@ -147,25 +147,25 @@ class TestRegistrationLifecycle:
         assert Event.objects.filter(endpoint_id=ENDPOINT, event_type="3").count() == 1
 
     def test_update_and_deregistration(
-        self, client, gateway_read, django_capture_on_commit_callbacks
+        self, gateway_client, gateway_read, django_capture_on_commit_callbacks
     ):
         with django_capture_on_commit_callbacks(execute=True):
-            replay(client, "registration_lifecycle", step=0)
-            replay(client, "registration_lifecycle", step=1)
+            replay(gateway_client, "registration_lifecycle", step=0)
+            replay(gateway_client, "registration_lifecycle", step=1)
         assert values(10240, 2) == [TIME_MS]
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
 
         with django_capture_on_commit_callbacks(execute=True):
-            replay(client, "registration_lifecycle", step=2)
+            replay(gateway_client, "registration_lifecycle", step=2)
         assert values(10240, 1) == [TIME_MS]
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is False
         assert gateway_read.call_count == 1
 
-    def test_late_event_does_not_change_the_state(self, client):
-        replay(client, "registration_lifecycle", step=0)
+    def test_late_event_does_not_change_the_state(self, gateway_client):
+        replay(gateway_client, "registration_lifecycle", step=0)
         late = {"ep": ENDPOINT, "event": "unregistered", "time": "2025-12-31T23:59:59Z"}
         url = "/flownexus/ingest/registration"
-        response = client.post(url, late, content_type="application/json")
+        response = gateway_client.post(url, late, content_type="application/json")
 
         assert response.status_code == 201
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
@@ -174,27 +174,27 @@ class TestRegistrationLifecycle:
 
 @pytest.mark.django_db
 class TestSend:
-    def test_single_resource(self, client):
-        replay(client, "send_single_resource")
+    def test_single_resource(self, gateway_client):
+        replay(gateway_client, "send_single_resource")
 
         assert values(3303, 5700) == [21.5]
         assert not Event.objects.filter(endpoint_id=ENDPOINT).exists()
 
-    def test_multiple_resources_form_one_event(self, client):
-        replay(client, "send_multiple_resources")
+    def test_multiple_resources_form_one_event(self, gateway_client):
+        replay(gateway_client, "send_multiple_resources")
 
         assert values(3303, 5700) == [17.25]
         assert values(3304, 5700) == [45.5]
         event = Event.objects.get(endpoint_id=ENDPOINT)
         assert event.resources.count() == 2
 
-    def test_object_instance_stores_known_resources(self, client):
-        replay(client, "send_object_instance")
+    def test_object_instance_stores_known_resources(self, gateway_client):
+        replay(gateway_client, "send_object_instance")
 
         assert values(3303, 5700) == [20.0]
 
-    def test_cached_timeseries_keeps_device_timestamps(self, client):
-        replay(client, "send_cached_timeseries")
+    def test_cached_timeseries_keeps_device_timestamps(self, gateway_client):
+        replay(gateway_client, "send_cached_timeseries")
 
         rows = Resource.objects.filter(endpoint__endpoint=ENDPOINT).order_by("timestamp_created")
         assert [r.get_value() for r in rows] == [10.5, 11.5, 12.5]
@@ -202,7 +202,7 @@ class TestSend:
             datetime.fromisoformat(ts).replace(tzinfo=UTC) for ts in TIMESTAMPS
         ]
 
-    def test_fota_state_and_result_transitions_active_update(self, client):
+    def test_fota_state_and_result_transitions_active_update(self, gateway_client):
         endpoint = Endpoint.objects.create(endpoint=ENDPOINT, registered=True)
         firmware = Firmware.objects.create(
             version="2.0.0",
@@ -210,13 +210,13 @@ class TestSend:
         )
         update = start_firmware_update(endpoint, firmware)
 
-        replay(client, "send_fota_state_and_result", step=0)
+        replay(gateway_client, "send_fota_state_and_result", step=0)
         update.refresh_from_db()
         assert update.status == FirmwareUpdate.Status.DOWNLOADING
         assert update.state == 1
         assert update.result == 0
 
-        replay(client, "send_fota_state_and_result", step=1)
+        replay(gateway_client, "send_fota_state_and_result", step=1)
         update.refresh_from_db()
         assert update.status == FirmwareUpdate.Status.FAILED
         assert update.state == 0

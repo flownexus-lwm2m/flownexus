@@ -50,6 +50,7 @@ redis="flownexus-redis-$id"
 leshan="flownexus-leshan-$id"
 django="flownexus-django-$id"
 celery="flownexus-celery-$id"
+gateway_token="smoke-gateway-token-$id"
 
 cleanup() {
     status=$?
@@ -66,9 +67,13 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-django_get() {
-    "$runtime" exec "$django" python -c \
-        "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)" "$1"
+expect_status() {
+    "$runtime" exec "$django" python -c '
+import sys, requests
+method, url, want = sys.argv[1], sys.argv[2], int(sys.argv[3])
+resp = requests.request(method, url, json={} if method == "POST" else None, timeout=5)
+assert resp.status_code == want, f"{method} {url}: got {resp.status_code}, expected {want}"
+' "$1" "$2" "$3"
 }
 
 "$runtime" network create "$network" > /dev/null
@@ -76,7 +81,9 @@ django_get() {
 
 "$runtime" run -d --name "$redis" --network "$network" "$redis_image" > /dev/null
 "$runtime" run -d --name "$leshan" --network "$network" \
-    -e DATA_SENDER_URI="http://$django:8000" "$leshan_image" > /dev/null
+    -e DATA_SENDER_URI="http://$django:8000" \
+    -e FLOWNEXUS_GATEWAY_TOKEN="$gateway_token" \
+    "$leshan_image" > /dev/null
 django_run() {
     name="$1"
     shift
@@ -92,6 +99,7 @@ django_run() {
         -e DJANGO_DEBUG=False \
         -e DJANGO_SECRET_KEY=image-smoke-test \
         -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
+        -e FLOWNEXUS_GATEWAY_TOKEN="$gateway_token" \
         "$django_image" "$@" > /dev/null
 }
 
@@ -99,7 +107,7 @@ django_run "$django" migrate web
 
 printf '%s\n' "Waiting for Django..."
 elapsed=0
-until django_get http://127.0.0.1:8000/healthz 2> /dev/null; do
+until expect_status GET http://127.0.0.1:8000/healthz 200 2> /dev/null; do
     if [ "$("$runtime" inspect -f '{{.State.Running}}' "$django")" != "true" ]; then
         printf '%s\n' "Django container exited" >&2
         exit 1
@@ -113,7 +121,7 @@ until django_get http://127.0.0.1:8000/healthz 2> /dev/null; do
 done
 
 printf '%s\n' "Checking static files..."
-django_get http://127.0.0.1:8000/static/img/flownexus_logo_dark.svg
+expect_status GET http://127.0.0.1:8000/static/img/flownexus_logo_dark.svg 200
 
 printf '%s\n' "Checking Celery through Redis..."
 django_run "$celery" worker
@@ -128,7 +136,11 @@ until "$runtime" exec "$django" celery -A core inspect ping --timeout=2 2> /dev/
 done
 
 printf '%s\n' "Checking Leshan from Django..."
-django_get "http://$leshan:8080/health"
+expect_status GET "http://$leshan:8080/health" 200
+
+printf '%s\n' "Checking unauthenticated internal API rejection..."
+expect_status POST http://127.0.0.1:8000/flownexus/ingest/registration 403
+expect_status GET http://127.0.0.1:8000/flownexus/ingest/endpoints/ 403
 
 printf '%s\n' "Checking that migrate keeps an existing admin password..."
 "$runtime" exec "$django" python manage.py shell -c \

@@ -6,10 +6,28 @@
 
 from __future__ import annotations
 
+import hmac
+
+from django.conf import settings
 from django.db.models import QuerySet
+from rest_framework.permissions import BasePermission
 
 from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata.models import Endpoint, Site, SiteMembership
+
+GATEWAY_TOKEN_HEADER = "X-Flownexus-Token"
+
+
+class IsGlobalAdmin(BasePermission):
+    def has_permission(self, request, view) -> bool:
+        return bool(request.user and request.user.is_superuser)
+
+
+class HasGatewayToken(BasePermission):
+    def has_permission(self, request, view) -> bool:
+        expected = settings.GATEWAY_TOKEN.encode()
+        provided = request.headers.get(GATEWAY_TOKEN_HEADER, "").encode()
+        return bool(expected) and hmac.compare_digest(provided, expected)
 
 
 def has_site_permission(user, request_context, permission_name: str) -> bool:

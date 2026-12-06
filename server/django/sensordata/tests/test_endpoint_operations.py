@@ -23,7 +23,8 @@ class TestEndpointOperations:
             str_value="+02:00",
         )
 
-    def test_create_operation_is_queued(self, client, resource):
+    def test_create_operation_is_queued(self, client, admin_user, resource):
+        client.force_login(admin_user)
         url = reverse("endpoint-operations", args=[resource.endpoint.endpoint])
         payload = {"resource": resource.id, "operation_type": "send"}
 
@@ -34,7 +35,10 @@ class TestEndpointOperations:
         assert operation.resource_id == resource.id
         assert operation.status == EndpointOperation.Status.QUEUED
 
-    def test_create_operation_rejects_resource_from_another_endpoint(self, client, resource):
+    def test_create_operation_rejects_resource_from_another_endpoint(
+        self, client, admin_user, resource
+    ):
+        client.force_login(admin_user)
         other_resource = ResourceFactory(
             endpoint=EndpointFactory(endpoint="urn:imei:other-operation-device"),
             resource_type=resource.resource_type,

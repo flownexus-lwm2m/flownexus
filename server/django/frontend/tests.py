@@ -9,6 +9,7 @@ from datetime import timedelta
 from io import BytesIO
 
 import pytest
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
@@ -1962,7 +1963,10 @@ class TestEventArrayAndRawElements:
             "val": {"kind": "singleResource", "id": 0, "type": "OPAQUE", "value": "deadbeef"},
         }
         response = client.post(
-            reverse("post-single-resource"), payload, content_type="application/json"
+            reverse("post-single-resource"),
+            payload,
+            content_type="application/json",
+            headers={"X-Flownexus-Token": settings.GATEWAY_TOKEN},
         )
         assert response.status_code == 201
         resource = Resource.objects.get(

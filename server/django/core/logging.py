@@ -41,8 +41,7 @@ _SENSITIVE_TEXT_PATTERNS = (
     ),
     (
         re.compile(
-            r"(?i)(['\"]?\b(?:sessionid|csrftoken|password|passwd|secret_key|"
-            r"django_secret_key|api_key|access_token|refresh_token|token)\b['\"]?"
+            r"(?i)(['\"]?\b(?:sessionid|passw(?:or)?d|api_key|\w*secret_key|\w*token)\b['\"]?"
             r"\s*[:=]\s*['\"]?)([^'\"\s;,}\]]+)"
         ),
         r"\1[REDACTED]",

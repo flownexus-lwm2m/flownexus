@@ -10,6 +10,7 @@ import sys
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../../")))
 
 
+from django.conf import settings
 from django.test import LiveServerTestCase, override_settings
 
 from devtools.mock.device_simulator import MockBackend
@@ -28,6 +29,7 @@ class MockSimulationIntegrationTest(LiveServerTestCase):
         config = {
             "type": "mock",
             "url": f"{self.live_server_url}/flownexus/ingest",
+            "gateway_token": settings.GATEWAY_TOKEN,
             "device_count": 2,
             "interval": 0.1,
             "duration": 0.5,  # Run for 0.5 seconds

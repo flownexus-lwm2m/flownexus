@@ -20,6 +20,7 @@ Volume={{ flownexus_data_dir }}:/data:z
 Volume={{ flownexus_web_root }}/binaries:/var/www/flownexus/binaries:z
 EnvironmentFile={{ flownexus_config_dir }}/django.env
 EnvironmentFile={{ flownexus_config_dir }}/env
+EnvironmentFile={{ flownexus_config_dir }}/gateway.env
 HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"
 HealthInterval=30s
 HealthTimeout=10s

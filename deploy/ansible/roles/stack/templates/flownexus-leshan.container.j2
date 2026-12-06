@@ -14,9 +14,9 @@ Image={{ stack_images.leshan }}
 LogDriver=journald
 Network=podman-flownexus-network
 PublishPort=0.0.0.0:5683:5683/udp
-PublishPort=127.0.0.1:8080:8080
 Environment=DATA_SENDER_URI=http://flownexus-django:8000
 Environment=LOG_LEVEL={{ flownexus_log_level }}
+EnvironmentFile={{ flownexus_config_dir }}/gateway.env
 HealthCmd=curl -fsS http://localhost:8080/health
 HealthInterval=30s
 HealthTimeout=10s

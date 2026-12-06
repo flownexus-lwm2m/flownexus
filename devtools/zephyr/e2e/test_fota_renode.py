@@ -141,7 +141,12 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
             endpoint=endpoint,
             server=f"coap://{RENODE_HOST_IP}:{config.leshan_coap_port}",
             device=device,
-            api=DjangoApi(stack.ingest_url, endpoint, config.artifact_dir / "db.sqlite3"),
+            api=DjangoApi(
+                stack.ingest_url,
+                endpoint,
+                config.artifact_dir / "db.sqlite3",
+                gateway_token=stack.gateway_token,
+            ),
             v2_bin=v2_bin,
             v2_unconfirmed_bin=v2_unconfirmed_bin,
         )

@@ -101,8 +101,9 @@ class TestFotaDispatchAndReliability:
         call_command("load_initial_resource_types")
 
     def test_api_firmware_creation_schedules_process_pending_operations_on_commit(
-        self, client, django_capture_on_commit_callbacks
+        self, client, admin_user, django_capture_on_commit_callbacks
     ):
+        client.force_login(admin_user)
         ep = EndpointFactory(endpoint="urn:fota:api-dispatch")
         binary = SimpleUploadedFile("fw.bin", b"\x01\x02\x03\x04")
 
@@ -263,7 +264,7 @@ class TestFotaDispatchAndReliability:
         mock_send.assert_not_called()
         mock_read5.assert_called_once_with(ep.endpoint)
 
-    def test_atomic_ingest_rolls_back_on_mid_batch_error(self, client):
+    def test_atomic_ingest_rolls_back_on_mid_batch_error(self, gateway_client):
         ep = EndpointFactory(endpoint="urn:fota:atomic")
         # First node is valid (3303/0/5700 FLOAT), second has mismatched type (STRING for FLOAT)
         payload = {
@@ -289,7 +290,7 @@ class TestFotaDispatchAndReliability:
                 }
             ],
         }
-        resp = client.post(
+        resp = gateway_client.post(
             reverse("post-timestamped-resource"),
             payload,
             content_type="application/json",
