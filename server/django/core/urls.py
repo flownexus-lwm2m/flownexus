@@ -7,14 +7,17 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.contrib.auth.decorators import login_not_required
 from django.http import HttpResponse
 from django.template import loader
 from django.urls import include, path
 from django.views.generic.base import RedirectView
+from django.views.static import serve
 
 from core.logging import get_request_id
 
 
+@login_not_required
 def healthz(_request):
     """Quiet liveness probe for container healthchecks."""
     return HttpResponse("ok", content_type="text/plain")
@@ -42,9 +45,11 @@ urlpatterns = [
     path("healthz", healthz, name="healthz"),
     path(
         "favicon.ico",
-        RedirectView.as_view(
-            url=f"{settings.STATIC_URL}img/flownexus_favicon.svg",
-            permanent=True,
+        login_not_required(
+            RedirectView.as_view(
+                url=f"{settings.STATIC_URL}img/flownexus_favicon.svg",
+                permanent=True,
+            )
         ),
     ),
     path("admin/", admin.site.urls),
@@ -54,4 +59,6 @@ urlpatterns = [
 ]
 
 # Serve static firmware files
-urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+urlpatterns += static(
+    settings.MEDIA_URL, view=login_not_required(serve), document_root=settings.MEDIA_ROOT
+)

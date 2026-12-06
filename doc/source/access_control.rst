@@ -294,17 +294,20 @@ Context Processors
 Views
 ......
 
-Each view checks permissions before processing:
+``LoginRequiredMiddleware`` requires a logged-in user for every view and
+redirects other requests to ``/accounts/login/``. Apart from the Django login
+views, only ``/healthz``, ``/favicon.ico`` and the ``DEBUG`` media view for
+``/binaries/`` opt out with ``login_not_required``. Django REST Framework
+(DRF) views apply their own authentication and permission classes.
+
+Each view checks the Site permission before processing:
 
 .. code-block:: python
 
-   def _check_site_permission(request, permission_name):
-       if request.user.is_superuser:
-           return True
-       # Check site membership permissions
-       if hasattr(request, 'site_membership') and request.site_membership:
-           return getattr(request.site_membership, permission_name, False)
-       return False
+   from core.permissions import has_site_permission
+
+   if not has_site_permission(request.user, request, "can_view_firmware"):
+       return HttpResponseForbidden()
 
 Implementation Hints
 ....................

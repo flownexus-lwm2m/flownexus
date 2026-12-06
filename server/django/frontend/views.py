@@ -10,7 +10,6 @@ from typing import Any
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Max, OuterRef, Subquery, Value
 from django.db.models.functions import Coalesce, Length
@@ -175,12 +174,8 @@ def _build_permissions_context(
     }
 
 
-@login_required
 def switch_site(request, site_id):
     """Switch the current site context for the user."""
-    if not request.user.is_authenticated:
-        return redirect("login")
-
     # Handle "all" devices option (available if user has access to >1 site)
     if site_id == "all":
         available_sites = getattr(request, "available_sites", [])
@@ -218,7 +213,6 @@ def switch_site(request, site_id):
     return redirect(referer)
 
 
-@login_required
 def dashboard(request):
     # Check permission
     if not _check_site_permission(request, "can_view_overview"):
@@ -321,7 +315,6 @@ def dashboard(request):
     return render(request, "frontend/dashboard.html", context)
 
 
-@login_required
 def devices(request):
     if not _check_site_permission(request, "can_view_overview"):
         return HttpResponseForbidden("You don't have permission to view this page.")
@@ -352,7 +345,6 @@ def devices(request):
     )
 
 
-@login_required
 def firmware_list(request):
     # Check permission
     if not _check_site_permission(request, "can_view_firmware"):
@@ -505,7 +497,6 @@ def firmware_list(request):
     )
 
 
-@login_required
 def permissions(request):
     if not request.user.is_superuser:
         return HttpResponseForbidden("You don't have permission to view this page.")
@@ -643,7 +634,6 @@ def permissions(request):
 EVENT_SORT_WHITELIST = {"time", "endpoint", "event_type"}
 
 
-@login_required
 def data_analysis(request):
     # Check permission
     if not _check_site_permission(request, "can_view_data_analysis"):
@@ -904,7 +894,6 @@ def _parse_export_filters(request: Any) -> dict[str, Any]:
     }
 
 
-@login_required
 def data_analysis_export(request):
     """Stream an Excel (.xlsx) export of all rows matching the current filter.
 
@@ -1199,7 +1188,6 @@ def _build_pm_queryset(
     return events
 
 
-@login_required
 def pump_monitor(request):
     """Pump Monitor page — lists pump-monitoring events (10300) and provides
     a detail view with a pressure-gradient chart."""
@@ -1295,7 +1283,6 @@ PUMP_EXPORT_ROW_LIMIT = 20_000  # max samples per event (= max Excel rows in out
 PUMP_EXPORT_EVENT_LIMIT = 500  # max events (= max event columns in output)
 
 
-@login_required
 def pump_monitor_export(request):
     """Export pump-monitoring events as a single Excel sheet in wide format.
 
@@ -1377,7 +1364,6 @@ def pump_monitor_export(request):
     return response
 
 
-@login_required
 def profile(request):
     """Display user profile with memberships and password change form."""
     memberships = (

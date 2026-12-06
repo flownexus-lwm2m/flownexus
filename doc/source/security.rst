@@ -27,6 +27,9 @@ fail-closed production defaults:
   authenticates ingest requests to Django with ``FLOWNEXUS_GATEWAY_TOKEN``
   (see :doc:`/architecture/gateway_contract`); on a token mismatch Django
   returns ``403`` and Leshan drops the request without retry.
+- **Dashboard authentication:** Django requires a logged-in user for every view
+  (``LoginRequiredMiddleware``). Apart from the login views, only ``/healthz``,
+  ``/favicon.ico`` and the ``DEBUG`` media view for ``/binaries/`` are public.
 - **Production Django defaults (``DJANGO_DEBUG=False``):**
 
   - Marks session and Cross-Site Request Forgery (CSRF) cookies ``Secure`` and
