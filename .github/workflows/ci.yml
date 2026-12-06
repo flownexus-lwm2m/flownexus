@@ -50,9 +50,17 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Cache Maven repository
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/m2
+          key: maven-${{ hashFiles('server/leshan/pom.xml', 'server/leshan/Containerfile') }}
+          restore-keys: maven-
+
       - name: Run unit tests
         env:
           CONTAINER_RUNTIME: docker
+          MAVEN_CACHE: ${{ runner.temp }}/m2
         run: make test-unit
 
       - name: Run ruff checks
@@ -83,6 +91,10 @@ jobs:
     timeout-minutes: 30
     container:
       image: ghcr.io/zephyrproject-rtos/ci-base:v0.29.4
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 500M
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -129,6 +141,16 @@ jobs:
         working-directory: flownexus
         run: make checkpatch
 
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-zephyr-${{ github.sha }}
+          restore-keys: ccache-zephyr-
+
+      - name: Reset ccache statistics
+        run: ccache -z
+
       - name: Build native_sim
         working-directory: flownexus
         env:
@@ -145,6 +167,10 @@ jobs:
         run: |
           west twister -T devtools/zephyr/client -p native_sim/native/64 \
             -O twister-out --inline-logs
+
+      - name: Show ccache statistics
+        if: always()
+        run: ccache -s
 
       - name: Upload native_sim binary
         uses: actions/upload-artifact@v7

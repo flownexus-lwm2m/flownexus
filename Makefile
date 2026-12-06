@@ -42,12 +42,14 @@ test-django:
 	cd server/django && uv run --extra test pytest sensordata/tests/ frontend/tests.py
 
 # Run the Leshan gateway unit tests with the Maven image of the Containerfile.
-# The sources are copied inside the container; downloads stay in a volume.
+# The sources are copied inside the container; downloads stay in MAVEN_CACHE
+# (a volume, or a host directory that CI caches).
+MAVEN_CACHE ?= flownexus-maven-cache
 MAVEN_IMAGE := $(shell sed -n 's/^FROM \(.*maven[^ ]*\) AS build$$/\1/p' server/leshan/Containerfile)
 test-leshan:
 	$(CONTAINER_RUNTIME) run --rm \
 		-v $(CURDIR)/server/leshan:/src:ro,Z \
-		-v flownexus-maven-cache:/root/.m2 \
+		-v $(MAVEN_CACHE):/root/.m2 \
 		$(MAVEN_IMAGE) sh -c 'cp -r /src /tmp/leshan && cd /tmp/leshan && mvn -B test'
 
 # Run all tests that need only the source checkout and a container runtime
