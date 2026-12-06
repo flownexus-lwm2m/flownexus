@@ -9,6 +9,7 @@ from pathlib import Path
 
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.db.models import Count
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils import timezone
@@ -41,13 +42,14 @@ class EndpointAdmin(admin.ModelAdmin):
     search_fields = ("endpoint", "registered")
     readonly_fields = ("endpoint", "registered")
 
-    def get_model_perms(self, request):
-        return {
-            "add": False,
-            "change": False,
-            "delete": False,
-            "view": True,
-        }
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(ResourceType)
@@ -55,13 +57,11 @@ class ResourceTypeAdmin(admin.ModelAdmin):
     list_display = ("object_id", "resource_id", "name", "data_type")
     search_fields = ("object_id", "resource_id", "name")
 
-    def get_model_perms(self, request):
-        return {
-            "add": True,
-            "change": False,
-            "delete": False,
-            "view": True,
-        }
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class EventResourceInline(admin.TabularInline):
@@ -140,15 +140,13 @@ class FirmwareAdmin(admin.ModelAdmin):
     list_filter = ("is_deleted", "created_at")
     search_fields = ("version",)
 
+    @admin.display(description="File Name")
     def file_name(self, obj):
         return Path(obj.binary.name).name
 
-    file_name.short_description = "File Name"
-
+    @admin.display(description="Relative DL-Link")
     def file_link(self, obj):
         return obj.binary.url
-
-    file_link.short_description = "Relative DL-Link"
 
     # Override the get_form method to make the binary field read-only when
     # editing an existing record
@@ -227,16 +225,11 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
             cancelled += 1
         self.message_user(request, f"Cancelled {cancelled} active firmware update(s).")
 
-    def get_queryset(self, request):
-        # Ensure all entries are shown
-        return super().get_queryset(request).all()
-
+    @admin.display(description="Firmware")
     def display_firmware(self, obj):
         if obj.firmware.is_deleted:
             return f"{obj.firmware.version} (deleted)"
         return obj.firmware.version
-
-    display_firmware.short_description = "Firmware"
 
     def save_model(self, request, obj, form, change):
         if not change:
@@ -277,15 +270,23 @@ class SiteAdmin(admin.ModelAdmin):
     inlines = [SiteMembershipInline]
     readonly_fields = ("created_at",)
 
+    def get_queryset(self, request):
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(
+                member_count=Count("memberships", distinct=True),
+                endpoint_count=Count("endpoints", distinct=True),
+            )
+        )
+
+    @admin.display(description="Members", ordering="member_count")
     def member_count(self, obj):
-        return obj.memberships.count()
+        return obj.member_count
 
-    member_count.short_description = "Members"
-
+    @admin.display(description="Endpoints", ordering="endpoint_count")
     def endpoint_count(self, obj):
-        return obj.endpoints.count()
-
-    endpoint_count.short_description = "Endpoints"
+        return obj.endpoint_count
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
