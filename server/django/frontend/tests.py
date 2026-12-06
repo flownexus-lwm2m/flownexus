@@ -2459,3 +2459,81 @@ class TestPumpMonitorSorting:
         # Falls back to time desc — latest first (2 samples)
         assert data["events"][0]["sample_count"] == 2
         assert data["events"][1]["sample_count"] == 1
+
+
+@pytest.mark.django_db
+class TestFrontendSecurityHardening:
+    def test_profile_requires_login(self, client):
+        url = reverse("frontend:profile")
+        get_resp = client.get(url)
+        assert get_resp.status_code == 302
+        assert reverse("login") in get_resp.url
+
+        post_resp = client.post(url, {})
+        assert post_resp.status_code == 302
+        assert reverse("login") in post_resp.url
+
+        user = UserFactory()
+        client.force_login(user)
+        assert client.get(url).status_code == 200
+
+    @pytest.mark.parametrize("bad_sort", ["invalid_field", "endpoint__site__name", "-time"])
+    def test_data_analysis_events_rejects_unwhitelisted_sort(self, client, bad_sort):
+        user = UserFactory()
+        site = SiteFactory()
+        SiteMembershipFactory(
+            user=user,
+            site=site,
+            role=SiteMembership.Role.USER,
+            can_view_data_analysis=True,
+        )
+        ep = EndpointFactory(site=site)
+        now = timezone.now()
+        older = EventFactory(endpoint=ep, event_type="3303", time=now - timedelta(minutes=10))
+        newer = EventFactory(endpoint=ep, event_type="3304", time=now - timedelta(minutes=1))
+        client.force_login(user)
+
+        resp = client.get(
+            reverse("frontend:data_analysis"),
+            {
+                "format": "json",
+                "mode": "events",
+                "time_range": "all",
+                "sort": bad_sort,
+                "dir": "desc",
+            },
+        )
+        assert resp.status_code == 200
+        ids = [item["id"] for item in resp.json()["events"]]
+        assert ids == [newer.id, older.id]
+
+    @pytest.mark.parametrize(
+        ("referer", "secure", "expected"),
+        [
+            ("https://evil.example/phish", False, "/"),
+            ("http://evil.example/phish", False, "/"),
+            ("//evil.example/phish", False, "/"),
+            ("javascript:alert(1)", False, "/"),
+            ("http://testserver/devices/", True, "/"),
+            ("/devices/", False, "/devices/"),
+            (
+                "http://testserver/devices/?selected=1",
+                False,
+                "http://testserver/devices/?selected=1",
+            ),
+            ("https://testserver/devices/", True, "https://testserver/devices/"),
+        ],
+    )
+    def test_switch_site_validates_referer(self, client, referer, secure, expected):
+        user = UserFactory()
+        site = SiteFactory()
+        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.USER)
+        client.force_login(user)
+
+        resp = client.get(
+            reverse("frontend:switch_site", kwargs={"site_id": site.id}),
+            HTTP_REFERER=referer,
+            secure=secure,
+        )
+        assert resp.status_code == 302
+        assert resp.url == expected

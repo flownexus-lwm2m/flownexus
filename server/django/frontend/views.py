@@ -18,6 +18,7 @@ from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.http import url_has_allowed_host_and_scheme
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
@@ -209,9 +210,12 @@ def switch_site(request, site_id):
         except SiteMembership.DoesNotExist, ValueError:
             pass
 
-    # Redirect back to referring page or dashboard
-    next_url = request.META.get("HTTP_REFERER", "/")
-    return redirect(next_url)
+    referer = request.META.get("HTTP_REFERER", "")
+    if not url_has_allowed_host_and_scheme(
+        referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        referer = "/"
+    return redirect(referer)
 
 
 @login_required
@@ -634,6 +638,9 @@ def permissions(request):
     )
 
 
+EVENT_SORT_WHITELIST = {"time", "endpoint", "event_type"}
+
+
 @login_required
 def data_analysis(request):
     # Check permission
@@ -745,6 +752,8 @@ def data_analysis(request):
 
         elif mode == "events":
             sort_col = request.GET.get("sort", "time")
+            if sort_col not in EVENT_SORT_WHITELIST:
+                sort_col = "time"
             sort_dir = request.GET.get("dir", "desc")
             order_string = f"{'' if sort_dir == 'asc' else '-'}{sort_col}"
 
@@ -1366,6 +1375,7 @@ def pump_monitor_export(request):
     return response
 
 
+@login_required
 def profile(request):
     """Display user profile with memberships and password change form."""
     memberships = (
