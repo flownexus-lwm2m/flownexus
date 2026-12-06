@@ -4,16 +4,18 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from io import BytesIO
 from typing import Any
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Max, OuterRef, Subquery, Value
 from django.db.models.functions import Coalesce, Length
-from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.http import FileResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -26,13 +28,16 @@ from core import audit
 from core.logging import log_audit
 from core.middleware import UNASSIGNED_SITE_KEY
 from core.permissions import get_site_filtered_endpoints, has_site_permission
+from sensordata.fota import cancel_firmware_update, start_firmware_update
 from sensordata.models import (
     Endpoint,
     Event,
     EventResource,
     Firmware,
+    FirmwareUpdate,
     Resource,
     ResourceType,
+    Site,
     SiteMembership,
 )
 
@@ -60,16 +65,6 @@ DEVICE_DETAIL_RESOURCES: dict[tuple[int, int], str] = {
     (3, 7): "power_source_v",
     (3, 9): "battery_level",
 }
-
-
-def _get_site_filtered_endpoints(request):
-    """Get endpoints filtered by the user's current site context."""
-    return get_site_filtered_endpoints(request)
-
-
-def _check_site_permission(request, permission_name):
-    """Check if user has specific permission for the current site."""
-    return has_site_permission(request.user, request, permission_name)
 
 
 def _resource_display_value(resource: Resource) -> Any:
@@ -187,16 +182,12 @@ def switch_site(request, site_id):
     elif request.user.is_superuser:
         # Global admin can switch to any site
         try:
-            from sensordata.models import Site
-
             site = Site.objects.get(id=site_id, is_active=True)
             request.session["current_site_id"] = site.id
         except Site.DoesNotExist, ValueError:
             pass
     else:
         # Check if user has membership to this site
-        from sensordata.models import SiteMembership
-
         try:
             membership = SiteMembership.objects.get(
                 user=request.user, site_id=site_id, site__is_active=True
@@ -215,7 +206,7 @@ def switch_site(request, site_id):
 
 def dashboard(request):
     # Check permission
-    if not _check_site_permission(request, "can_view_overview"):
+    if not has_site_permission(request.user, request, "can_view_overview"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
     # Device Statistics - filtered by site
@@ -255,14 +246,13 @@ def dashboard(request):
 
     # Fill all steps from start_date to end_date
     current_step = start_date
-    site_endpoints = get_site_filtered_endpoints(request, "can_view_overview")
     for _ in range(num_steps):
         next_step = current_step + delta
         # Optimized: Iterative range count is significantly faster than Trunc/GroupBy on SQLite
         val = Resource.objects.filter(
             timestamp_created__gte=current_step,
             timestamp_created__lt=next_step,
-            endpoint__in=site_endpoints,
+            endpoint__in=endpoints_qs,
         ).count()
 
         labels.append(current_step.strftime(date_format))
@@ -271,12 +261,11 @@ def dashboard(request):
 
     # Firmware Distribution (latest version for devices in current site)
     # Get the latest firmware version (Object 3, Resource 3) for each device
-    site_endpoints = get_site_filtered_endpoints(request, "can_view_overview")
     latest_firmware_ids = (
         Resource.objects.filter(
             resource_type__object_id=3,
             resource_type__resource_id=3,
-            endpoint__in=site_endpoints,
+            endpoint__in=endpoints_qs,
         )
         .values("endpoint")
         .annotate(max_id=Max("id"))
@@ -316,7 +305,7 @@ def dashboard(request):
 
 
 def devices(request):
-    if not _check_site_permission(request, "can_view_overview"):
+    if not has_site_permission(request.user, request, "can_view_overview"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
     selected_endpoint_id = request.GET.get("selected")
@@ -347,16 +336,11 @@ def devices(request):
 
 def firmware_list(request):
     # Check permission
-    if not _check_site_permission(request, "can_view_firmware"):
+    if not has_site_permission(request.user, request, "can_view_firmware"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
-    from django.core.exceptions import ValidationError as DjangoValidationError
-
-    from sensordata.fota import cancel_firmware_update, start_firmware_update
-    from sensordata.models import FirmwareUpdate
-
-    can_manage_firmware = _check_site_permission(request, "can_manage_firmware")
-    can_perform_operations = _check_site_permission(request, "can_perform_operations")
+    can_manage_firmware = has_site_permission(request.user, request, "can_manage_firmware")
+    can_perform_operations = has_site_permission(request.user, request, "can_perform_operations")
 
     upload_form = FirmwareUploadForm()
     update_form = FirmwareUpdateForm()
@@ -385,7 +369,7 @@ def firmware_list(request):
                         update_form.cleaned_data["firmware"],
                     )
                     return redirect("frontend:firmware_list")
-                except DjangoValidationError as exc:
+                except ValidationError as exc:
                     update_form.add_error(None, exc)
         elif "cancel_update" in request.POST:
             if not can_perform_operations:
@@ -457,7 +441,7 @@ def firmware_list(request):
                             update_form.cleaned_data["firmware"],
                         )
                         return redirect("frontend:firmware_list")
-                    except DjangoValidationError as exc:
+                    except ValidationError as exc:
                         update_form.add_error(None, exc)
 
     # Filter out soft-deleted firmwares for the frontend list
@@ -632,106 +616,155 @@ def permissions(request):
 
 
 EVENT_SORT_WHITELIST = {"time", "endpoint", "event_type"}
+NUMERIC_DATA_TYPES = ["INTEGER", "FLOAT", "TIME", "BOOLEAN"]
+TIME_RANGE_DELTAS = {
+    "1h": timedelta(hours=1),
+    "24h": timedelta(hours=24),
+    "7d": timedelta(days=7),
+    "30d": timedelta(days=30),
+}
+XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _filter_value(value: str | None) -> str | None:
+    return value if value and value != "all" else None
+
+
+def _aware_datetime(value: str | None) -> datetime | None:
+    try:
+        parsed = parse_datetime(value) if value else None
+    except ValueError:
+        return None
+    if parsed and timezone.is_naive(parsed):
+        return timezone.make_aware(parsed)
+    return parsed
+
+
+@dataclass(frozen=True)
+class DataFilters:
+    """Endpoint, resource type, event type and time range query parameters."""
+
+    endpoint_id: str | None
+    resource_type_id: str | None
+    event_type: str | None
+    start_date: datetime | None
+    end_date: datetime | None
+
+    @classmethod
+    def from_request(cls, request) -> DataFilters:
+        params = request.GET
+        time_range = params.get("time_range", "24h")
+        start_date = end_date = None
+        if time_range == "custom":
+            start_date = _aware_datetime(params.get("time_from"))
+            # Flatpickr resolution is 1 minute; include readings within the end minute.
+            if end_date := _aware_datetime(params.get("time_to")):
+                end_date += timedelta(minutes=1)
+        elif time_range != "all":
+            start_date = timezone.now() - TIME_RANGE_DELTAS.get(time_range, timedelta(hours=24))
+        return cls(
+            endpoint_id=_filter_value(params.get("endpoint")),
+            resource_type_id=_filter_value(params.get("resource_type")),
+            event_type=params.get("event_type") or None,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+    def lookups(self, time_field: str, **extra: Any) -> dict[str, Any]:
+        lookups = {
+            "endpoint_id": self.endpoint_id,
+            f"{time_field}__gte": self.start_date,
+            f"{time_field}__lte": self.end_date,
+            **extra,
+        }
+        return {key: value for key, value in lookups.items() if value}
+
+
+def _filtered_resources(site_endpoints, filters: DataFilters):
+    return (
+        Resource.objects.filter(
+            endpoint__in=site_endpoints,
+            **filters.lookups("timestamp_created", resource_type_id=filters.resource_type_id),
+        )
+        .order_by("timestamp_created")
+        .select_related("endpoint", "resource_type")
+    )
+
+
+def _filtered_events(site_endpoints, filters: DataFilters, order_by: str = "-time"):
+    return (
+        Event.objects.filter(
+            endpoint__in=site_endpoints, **filters.lookups("time", event_type=filters.event_type)
+        )
+        .select_related("endpoint")
+        .prefetch_related("resources__resource__resource_type")
+        .order_by(order_by)
+    )
+
+
+def _event_resource_data(event: Event) -> dict[str, Any]:
+    """Map resource names to values; repeated names collect into a list."""
+    data: dict[str, Any] = {}
+    for er in event.resources.all():
+        res = er.resource
+        if res.resource_type.data_type == ResourceType.OPAQUE:
+            size = res.get_binary_size()
+            value: Any = f"<raw: {size} bytes>" if size is not None else "<raw: N/A>"
+        else:
+            value = res.get_value()
+        name = res.resource_type.name
+        if name not in data:
+            data[name] = value
+        elif isinstance(data[name], list):
+            data[name].append(value)
+        else:
+            data[name] = [data[name], value]
+    return data
+
+
+def _xlsx_response(wb: Workbook, filename: str) -> FileResponse:
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    return FileResponse(
+        buffer, as_attachment=True, filename=filename, content_type=XLSX_CONTENT_TYPE
+    )
 
 
 def data_analysis(request):
-    # Check permission
-    if not _check_site_permission(request, "can_view_data_analysis"):
+    if not has_site_permission(request.user, request, "can_view_data_analysis"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
     # Filter endpoints by current site
     endpoints = get_site_filtered_endpoints(request, "can_view_data_analysis")
     resource_types = ResourceType.objects.all().order_by("name")
-
-    # Filters — treat "all" sentinel (from UI placeholder) as no filter
-    endpoint_id = request.GET.get("endpoint") or None
-    if endpoint_id == "all":
-        endpoint_id = None
-    resource_type_id = request.GET.get("resource_type") or None
-    if resource_type_id == "all":
-        resource_type_id = None
     time_range = request.GET.get("time_range", "24h")
     mode = request.GET.get("mode", "values")  # 'values' or 'events'
 
-    now = timezone.now()
-    start_date = None
-    end_date = None
-    if time_range == "1h":
-        start_date = now - timedelta(hours=1)
-    elif time_range == "7d":
-        start_date = now - timedelta(days=7)
-    elif time_range == "30d":
-        start_date = now - timedelta(days=30)
-    elif time_range == "custom":
-        time_from_str = request.GET.get("time_from")
-        time_to_str = request.GET.get("time_to")
-        if time_from_str:
-            try:
-                parsed = parse_datetime(time_from_str)
-                if parsed:
-                    start_date = (
-                        timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
-                    )
-            except ValueError, TypeError:
-                pass
-        if time_to_str:
-            try:
-                parsed = parse_datetime(time_to_str)
-                if parsed:
-                    end_date = timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
-                    # Flatpickr resolution is 1 minute; extend end by 1 minute so that
-                    # "12:00 – 12:01" includes readings timestamped at 12:01:xx.
-                    end_date = end_date + timedelta(minutes=1)
-            except ValueError, TypeError:
-                pass
-    elif time_range == "all":
-        start_date = None
-    else:  # default 24h
-        start_date = now - timedelta(hours=24)
-
     if request.GET.get("format") == "json":
+        filters = DataFilters.from_request(request)
+        page_number = request.GET.get("page", 1)
+
         if mode == "values":
-            # Filter resources by site through endpoints
-            site_endpoints = get_site_filtered_endpoints(request, "can_view_data_analysis")
-            resources = (
-                Resource.objects.filter(endpoint__in=site_endpoints)
-                .order_by("timestamp_created")
-                .select_related("endpoint")
-            )
-            if start_date:
-                resources = resources.filter(timestamp_created__gte=start_date)
-            if end_date:
-                resources = resources.filter(timestamp_created__lte=end_date)
-            if endpoint_id:
-                resources = resources.filter(endpoint_id=endpoint_id)
-            if resource_type_id:
-                resources = resources.filter(resource_type_id=resource_type_id)
-
             resource_type_obj = None
-            if resource_type_id:
-                resource_type_obj = ResourceType.objects.get(id=resource_type_id)
+            if filters.resource_type_id:
+                resource_type_obj = ResourceType.objects.get(id=filters.resource_type_id)
 
-            paginator = Paginator(resources, 100)
-            page_number = request.GET.get("page", 1)
+            paginator = Paginator(_filtered_resources(endpoints, filters), 100)
             page_obj = paginator.get_page(page_number)
-
-            data = []
-            for r in page_obj:
-                val = r.get_value()
-                data.append(
-                    {
-                        "t": r.timestamp_created.isoformat(),
-                        "y": val,
-                        "endpoint": r.endpoint.endpoint,
-                    }
-                )
 
             return JsonResponse(
                 {
-                    "data": data,
-                    "multi_endpoint": not bool(endpoint_id),
-                    "is_numeric": resource_type_obj.data_type
-                    in ["INTEGER", "FLOAT", "TIME", "BOOLEAN"]
+                    "data": [
+                        {
+                            "t": r.timestamp_created.isoformat(),
+                            "y": r.get_value(),
+                            "endpoint": r.endpoint.endpoint,
+                        }
+                        for r in page_obj
+                    ],
+                    "multi_endpoint": not filters.endpoint_id,
+                    "is_numeric": resource_type_obj.data_type in NUMERIC_DATA_TYPES
                     if resource_type_obj
                     else False,
                     "has_next": page_obj.has_next(),
@@ -749,60 +782,21 @@ def data_analysis(request):
             sort_dir = request.GET.get("dir", "desc")
             order_string = f"{'' if sort_dir == 'asc' else '-'}{sort_col}"
 
-            # Filter events by site through endpoints
-            site_endpoints = get_site_filtered_endpoints(request, "can_view_data_analysis")
-            events = (
-                Event.objects.filter(endpoint__in=site_endpoints)
-                .select_related("endpoint")
-                .prefetch_related("resources__resource__resource_type")
-                .order_by(order_string)
-            )
-            if start_date:
-                events = events.filter(time__gte=start_date)
-            if end_date:
-                events = events.filter(time__lte=end_date)
-            if endpoint_id:
-                events = events.filter(endpoint_id=endpoint_id)
-            event_type_filter = request.GET.get("event_type") or None
-            if event_type_filter:
-                events = events.filter(event_type=event_type_filter)
-
-            paginator = Paginator(events, 50)
-            page_number = request.GET.get("page", 1)
+            paginator = Paginator(_filtered_events(endpoints, filters, order_string), 50)
             page_obj = paginator.get_page(page_number)
-
-            event_list = []
-            for e in page_obj:
-                res_data: dict[str, Any] = {}
-                for er in e.resources.all():
-                    res = er.resource
-                    name = res.resource_type.name
-                    if res.resource_type.data_type == ResourceType.OPAQUE:
-                        size = res.get_binary_size()
-                        value: Any = f"<raw: {size} bytes>" if size is not None else "<raw: N/A>"
-                    else:
-                        value = res.get_value()
-                    if name in res_data:
-                        existing = res_data[name]
-                        if not isinstance(existing, list):
-                            res_data[name] = [existing]
-                        res_data[name].append(value)
-                    else:
-                        res_data[name] = value
-
-                event_list.append(
-                    {
-                        "id": e.id,
-                        "endpoint": e.endpoint.endpoint,
-                        "type": e.event_type,
-                        "time": e.time.isoformat(),
-                        "data": res_data,
-                    }
-                )
 
             return JsonResponse(
                 {
-                    "events": event_list,
+                    "events": [
+                        {
+                            "id": e.id,
+                            "endpoint": e.endpoint.endpoint,
+                            "type": e.event_type,
+                            "time": e.time.isoformat(),
+                            "data": _event_resource_data(e),
+                        }
+                        for e in page_obj
+                    ],
                     "has_next": page_obj.has_next(),
                     "has_previous": page_obj.has_previous(),
                     "number": page_obj.number,
@@ -837,116 +831,38 @@ def data_analysis(request):
 EXPORT_ROW_LIMIT = 50_000
 
 
-def _parse_export_filters(request: Any) -> dict[str, Any]:
-    """Parse and normalise the shared filter parameters used by both the data_analysis
-    view and the export view so the logic lives in exactly one place."""
-    endpoint_id = request.GET.get("endpoint") or None
-    if endpoint_id == "all":
-        endpoint_id = None
-    resource_type_id = request.GET.get("resource_type") or None
-    if resource_type_id == "all":
-        resource_type_id = None
-    event_type_filter = request.GET.get("event_type") or None
-    time_range = request.GET.get("time_range", "24h")
-    mode = request.GET.get("mode", "values")
-
-    now = timezone.now()
-    start_date = None
-    end_date = None
-    if time_range == "1h":
-        start_date = now - timedelta(hours=1)
-    elif time_range == "7d":
-        start_date = now - timedelta(days=7)
-    elif time_range == "30d":
-        start_date = now - timedelta(days=30)
-    elif time_range == "custom":
-        time_from_str = request.GET.get("time_from")
-        time_to_str = request.GET.get("time_to")
-        if time_from_str:
-            try:
-                parsed = parse_datetime(time_from_str)
-                if parsed:
-                    start_date = (
-                        timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
-                    )
-            except ValueError, TypeError:
-                pass
-        if time_to_str:
-            try:
-                parsed = parse_datetime(time_to_str)
-                if parsed:
-                    end_date = timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
-                    end_date = end_date + timedelta(minutes=1)
-            except ValueError, TypeError:
-                pass
-    elif time_range == "all":
-        start_date = None
-    else:  # default 24h
-        start_date = now - timedelta(hours=24)
-
-    return {
-        "endpoint_id": endpoint_id,
-        "resource_type_id": resource_type_id,
-        "event_type_filter": event_type_filter,
-        "mode": mode,
-        "start_date": start_date,
-        "end_date": end_date,
-    }
-
-
 def data_analysis_export(request):
     """Stream an Excel (.xlsx) export of all rows matching the current filter.
 
     Returns HTTP 400 JSON if the result set would exceed EXPORT_ROW_LIMIT rows.
     """
-    if not _check_site_permission(request, "can_view_data_analysis"):
+    if not has_site_permission(request.user, request, "can_view_data_analysis"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
-    filters = _parse_export_filters(request)
-    endpoint_id = filters["endpoint_id"]
-    resource_type_id = filters["resource_type_id"]
-    event_type_filter = filters["event_type_filter"]
-    mode = filters["mode"]
-    start_date = filters["start_date"]
-    end_date = filters["end_date"]
-
+    filters = DataFilters.from_request(request)
     site_endpoints = get_site_filtered_endpoints(request, "can_view_data_analysis")
+    values_mode = request.GET.get("mode", "values") == "values"
+
+    if values_mode:
+        rows = _filtered_resources(site_endpoints, filters)
+    else:
+        rows = _filtered_events(site_endpoints, filters)
+
+    if rows.count() > EXPORT_ROW_LIMIT:
+        msg = f"Export exceeds {EXPORT_ROW_LIMIT:,} rows. Narrow your filter and try again."
+        return JsonResponse({"error": msg}, status=400)
 
     wb = Workbook()
     ws = wb.active
-    bold = Font(bold=True)
 
-    if mode == "values":
-        resources = (
-            Resource.objects.filter(endpoint__in=site_endpoints)
-            .order_by("timestamp_created")
-            .select_related("endpoint", "resource_type")
-        )
-        if start_date:
-            resources = resources.filter(timestamp_created__gte=start_date)
-        if end_date:
-            resources = resources.filter(timestamp_created__lte=end_date)
-        if endpoint_id:
-            resources = resources.filter(endpoint_id=endpoint_id)
-        if resource_type_id:
-            resources = resources.filter(resource_type_id=resource_type_id)
-
-        count = resources.count()
-        if count > EXPORT_ROW_LIMIT:
-            msg = f"Export exceeds {EXPORT_ROW_LIMIT:,} rows. Narrow your filter and try again."
-            return JsonResponse({"error": msg}, status=400)
-
-        multi_endpoint = not bool(endpoint_id)
+    if values_mode:
+        multi_endpoint = not filters.endpoint_id
         if multi_endpoint:
-            headers = ["Time", "Endpoint", "Resource Type", "Value"]
+            ws.append(["Time", "Endpoint", "Resource Type", "Value"])
         else:
-            headers = ["Time", "Resource Type", "Value"]
+            ws.append(["Time", "Resource Type", "Value"])
 
-        ws.append(headers)
-        for cell in ws[1]:
-            cell.font = bold
-
-        for r in resources:
+        for r in rows:
             ts = r.timestamp_created.strftime("%Y-%m-%d %H:%M:%S") if r.timestamp_created else ""
             val = r.get_value()
             rt_name = r.resource_type.name if r.resource_type else ""
@@ -957,53 +873,13 @@ def data_analysis_export(request):
 
         ws.title = "Sensor Values"
 
-    else:  # events mode
-        events = (
-            Event.objects.filter(endpoint__in=site_endpoints)
-            .select_related("endpoint")
-            .prefetch_related("resources__resource__resource_type")
-            .order_by("-time")
-        )
-        if start_date:
-            events = events.filter(time__gte=start_date)
-        if end_date:
-            events = events.filter(time__lte=end_date)
-        if endpoint_id:
-            events = events.filter(endpoint_id=endpoint_id)
-        if event_type_filter:
-            events = events.filter(event_type=event_type_filter)
-
-        count = events.count()
-        if count > EXPORT_ROW_LIMIT:
-            msg = f"Export exceeds {EXPORT_ROW_LIMIT:,} rows. Narrow your filter and try again."
-            return JsonResponse({"error": msg}, status=400)
-
+    else:
         # Two-pass: collect all column names first (with array expansion), then write rows.
         # Array resources produce indexed columns: name[0], name[1], ...
-        event_list = list(events)
-
-        # First pass: build res_data per event and find all column names
-        events_res_data: list[dict[str, Any]] = []
+        event_list = list(rows)
+        events_res_data = [_event_resource_data(e) for e in event_list]
         col_order: dict[str, None] = {}  # ordered set of column names
-
-        for e in event_list:
-            res_data_ev: dict[str, Any] = {}
-            for er in e.resources.all():
-                res = er.resource
-                name = res.resource_type.name
-                if res.resource_type.data_type == ResourceType.OPAQUE:
-                    size = res.get_binary_size()
-                    value: Any = f"<raw: {size} bytes>" if size is not None else "<raw: N/A>"
-                else:
-                    value = res.get_value()
-                if name in res_data_ev:
-                    existing = res_data_ev[name]
-                    if not isinstance(existing, list):
-                        res_data_ev[name] = [existing]
-                    res_data_ev[name].append(value)
-                else:
-                    res_data_ev[name] = value
-            events_res_data.append(res_data_ev)
+        for res_data_ev in events_res_data:
             for name, val in res_data_ev.items():
                 if isinstance(val, list):
                     for idx in range(len(val)):
@@ -1012,10 +888,7 @@ def data_analysis_export(request):
                     col_order[name] = None
 
         extra_cols = list(col_order.keys())
-        headers = ["Time", "Endpoint", "Event Type"] + extra_cols
-        ws.append(headers)
-        for cell in ws[1]:
-            cell.font = bold
+        ws.append(["Time", "Endpoint", "Event Type"] + extra_cols)
 
         for e, res_data_ev in zip(event_list, events_res_data, strict=True):
             ts = e.time.strftime("%d.%m.%Y %H:%M:%S")
@@ -1039,16 +912,10 @@ def data_analysis_export(request):
 
         ws.title = "Events"
 
-    buffer = BytesIO()
-    wb.save(buffer)
-    buffer.seek(0)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
 
-    response = HttpResponse(
-        buffer.read(),
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-    response["Content-Disposition"] = 'attachment; filename="flownexus_export.xlsx"'
-    return response
+    return _xlsx_response(wb, "flownexus_export.xlsx")
 
 
 # ---------------------------------------------------------------------------
@@ -1098,53 +965,12 @@ def _pm_sample_count(event: Event, prefetched_resources: Any = None) -> int:
     return 0
 
 
-def _parse_pm_time_filters(request: Any) -> tuple[Any, Any]:
-    """Parse time range parameters and return (start_date, end_date)."""
-    time_range = request.GET.get("time_range", "24h")
-    now = timezone.now()
-    start_date = None
-    end_date = None
-    if time_range == "1h":
-        start_date = now - timedelta(hours=1)
-    elif time_range == "7d":
-        start_date = now - timedelta(days=7)
-    elif time_range == "30d":
-        start_date = now - timedelta(days=30)
-    elif time_range == "custom":
-        time_from_str = request.GET.get("time_from")
-        time_to_str = request.GET.get("time_to")
-        if time_from_str:
-            try:
-                parsed = parse_datetime(time_from_str)
-                if parsed:
-                    start_date = (
-                        timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
-                    )
-            except ValueError, TypeError:
-                pass
-        if time_to_str:
-            try:
-                parsed = parse_datetime(time_to_str)
-                if parsed:
-                    end_date = timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
-                    end_date = end_date + timedelta(minutes=1)
-            except ValueError, TypeError:
-                pass
-    elif time_range == "all":
-        start_date = None
-    else:  # default 24h
-        start_date = now - timedelta(hours=24)
-    return start_date, end_date
-
-
 PM_SORT_WHITELIST = {"time", "endpoint", "sample_count"}
 
 
 def _build_pm_queryset(
     site_endpoints: Any,
-    endpoint_id: str | None,
-    start_date: Any,
-    end_date: Any,
+    filters: DataFilters,
     sort_col: str = "time",
     sort_dir: str = "desc",
 ) -> Any:
@@ -1163,52 +989,39 @@ def _build_pm_queryset(
         .values("blen")[:1]
     )
 
-    events = (
-        Event.objects.filter(
-            endpoint__in=site_endpoints,
-            event_type=PUMP_EVENT_TYPE,
-        )
-        .select_related("endpoint__site")
-        .prefetch_related("resources__resource__resource_type")
-        .annotate(sample_count=Coalesce(raw_length_sq, Value(0)))
-    )
-    if start_date:
-        events = events.filter(time__gte=start_date)
-    if end_date:
-        events = events.filter(time__lte=end_date)
-    if endpoint_id:
-        events = events.filter(endpoint_id=endpoint_id)
-
     # Apply sort (whitelist to prevent injection)
     if sort_col not in PM_SORT_WHITELIST:
         sort_col = "time"
     order_string = f"{'' if sort_dir == 'asc' else '-'}{sort_col}"
-    events = events.order_by(order_string)
 
-    return events
+    return (
+        Event.objects.filter(
+            endpoint__in=site_endpoints,
+            event_type=PUMP_EVENT_TYPE,
+            **filters.lookups("time"),
+        )
+        .select_related("endpoint__site")
+        .prefetch_related("resources__resource__resource_type")
+        .annotate(sample_count=Coalesce(raw_length_sq, Value(0)))
+        .order_by(order_string)
+    )
 
 
 def pump_monitor(request):
     """Pump Monitor page — lists pump-monitoring events (10300) and provides
     a detail view with a pressure-gradient chart."""
-    if not _check_site_permission(request, "can_view_data_analysis"):
+    if not has_site_permission(request.user, request, "can_view_data_analysis"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
     endpoints = get_site_filtered_endpoints(request, "can_view_data_analysis")
-    endpoint_id = request.GET.get("endpoint") or None
-    if endpoint_id == "all":
-        endpoint_id = None
-    time_range = request.GET.get("time_range", "24h")
-
-    start_date, end_date = _parse_pm_time_filters(request)
-
     fmt = request.GET.get("format")
 
     if fmt == "json":
-        sort_col = request.GET.get("sort", "time")
-        sort_dir = request.GET.get("dir", "desc")
         events = _build_pm_queryset(
-            endpoints, endpoint_id, start_date, end_date, sort_col, sort_dir
+            endpoints,
+            DataFilters.from_request(request),
+            request.GET.get("sort", "time"),
+            request.GET.get("dir", "desc"),
         )
         paginator = Paginator(events, 50)
         page_number = request.GET.get("page", 1)
@@ -1272,7 +1085,7 @@ def pump_monitor(request):
     context = {
         "endpoints": endpoints,
         "selected_endpoint": request.GET.get("endpoint", ""),
-        "selected_time_range": time_range,
+        "selected_time_range": request.GET.get("time_range", "24h"),
         "selected_time_from": request.GET.get("time_from", ""),
         "selected_time_to": request.GET.get("time_to", ""),
     }
@@ -1292,16 +1105,11 @@ def pump_monitor_export(request):
     Memory-efficient: uses openpyxl write-only mode (cells are never held in
     RAM as a grid) and keeps raw sample data as bytes (no Python int conversion).
     """
-    if not _check_site_permission(request, "can_view_data_analysis"):
+    if not has_site_permission(request.user, request, "can_view_data_analysis"):
         return HttpResponseForbidden("You don't have permission to view this page.")
 
     endpoints = get_site_filtered_endpoints(request, "can_view_data_analysis")
-    endpoint_id = request.GET.get("endpoint") or None
-    if endpoint_id == "all":
-        endpoint_id = None
-
-    start_date, end_date = _parse_pm_time_filters(request)
-    events = _build_pm_queryset(endpoints, endpoint_id, start_date, end_date)
+    events = _build_pm_queryset(endpoints, DataFilters.from_request(request))
 
     event_list = list(events[: PUMP_EXPORT_EVENT_LIMIT + 1])
 
@@ -1352,16 +1160,7 @@ def pump_monitor_export(request):
             row.append(raw_bytes[idx] if idx < len(raw_bytes) else None)
         ws.append(row)
 
-    buffer = BytesIO()
-    wb.save(buffer)
-    buffer.seek(0)
-
-    response = HttpResponse(
-        buffer.read(),
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-    response["Content-Disposition"] = 'attachment; filename="pump_monitor_export.xlsx"'
-    return response
+    return _xlsx_response(wb, "pump_monitor_export.xlsx")
 
 
 def profile(request):

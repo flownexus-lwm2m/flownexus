@@ -1411,7 +1411,7 @@ def _export_url(**params):
 
 def _wb_from_response(response):
     """Parse an HttpResponse carrying an xlsx file into an openpyxl Workbook."""
-    return load_workbook(filename=BytesIO(response.content))
+    return load_workbook(filename=BytesIO(response.getvalue()))
 
 
 @pytest.mark.django_db
