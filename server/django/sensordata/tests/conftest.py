@@ -7,15 +7,15 @@
 import pytest
 from django.test import Client
 
-from core.permissions import GATEWAY_TOKEN_HEADER
+from core.permissions import LESHAN_TOKEN_HEADER
 from sensordata.factories import SiteFactory, SiteMembershipFactory, UserFactory
 from sensordata.models import SiteMembership
 
 
 @pytest.fixture
-def gateway_client(settings):
-    """Django test client authenticated with the internal gateway token."""
-    return Client(headers={GATEWAY_TOKEN_HEADER: settings.GATEWAY_TOKEN})
+def leshan_client(settings):
+    """Django test client authenticated with the internal Leshan token."""
+    return Client(headers={LESHAN_TOKEN_HEADER: settings.LESHAN_TOKEN})
 
 
 @pytest.fixture

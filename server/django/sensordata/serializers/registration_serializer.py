@@ -22,7 +22,7 @@ EVENT_RESOURCE_IDS = {"registered": 0, "unregistered": 1, "updated": 2}
 class RegistrationEventSerializer(serializers.Serializer):
     ep = serializers.CharField(max_length=255, help_text="Unique LwM2M Endpoint")
     event = serializers.ChoiceField(choices=list(EVENT_RESOURCE_IDS))
-    time = serializers.DateTimeField(help_text="Time the gateway saw the event")
+    time = serializers.DateTimeField(help_text="Time Leshan saw the event")
 
     def create(self, validated_data):
         endpoint, _ = Endpoint.objects.get_or_create(endpoint=validated_data["ep"])
@@ -40,7 +40,7 @@ class RegistrationEventSerializer(serializers.Serializer):
 
         ep_log = log.bind(device_id=endpoint.endpoint, registration_event=event)
 
-        # The gateway retries failed requests, so an event can arrive late. Keep
+        # Leshan retries failed requests, so an event can arrive late. Keep
         # it in the history, but let only the newest event set the state.
         if latest is not None and time_ms < latest:
             ep_log.warning(

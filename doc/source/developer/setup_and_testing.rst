@@ -63,7 +63,7 @@ unit tests) and packages only the JRE and ``leshan-svr.jar``:
    host:~/workspace/flownexus$ make leshan-image
    host:~/workspace/flownexus$ podman run --rm -p 5683:5683/udp -p 8080:8080 \
        -e DATA_SENDER_URI=http://host.containers.internal:8000 \
-       -e FLOWNEXUS_GATEWAY_TOKEN=dev-gateway-token \
+       -e FLOWNEXUS_LESHAN_TOKEN=dev-leshan-token \
        localhost/flownexus-leshan:latest
 
 Documentation Build and Live Reload
@@ -125,7 +125,7 @@ The ``Makefile`` targets mirror the read-only CI workflow
        server stack.
    * - ``make test-contract``
      - Checks the Leshan image against the golden files in
-       ``contract/gateway/``.
+       ``contract/leshan/``.
    * - ``make image-smoke-test``
      - Starts the Django, Redis, and Leshan images on a private network and
        verifies ``/healthz``, static files, Celery through Redis, and Leshan

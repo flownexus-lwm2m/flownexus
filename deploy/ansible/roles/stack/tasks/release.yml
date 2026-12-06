@@ -61,7 +61,7 @@
       - --volume={{ flownexus_data_dir }}:/data:z
       - --env-file={{ flownexus_config_dir }}/django.env
       - --env-file={{ flownexus_config_dir }}/env
-      - --env-file={{ flownexus_config_dir }}/gateway.env
+      - --env-file={{ flownexus_config_dir }}/leshan.env
       - "{{ stack_images.django }}"
       - migrate
   register: stack_migrate

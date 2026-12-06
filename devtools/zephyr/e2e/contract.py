@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Golden files for the gateway to Django contract.
+"""Golden files for the Leshan to Django contract.
 
 A golden file lists the steps of one device scenario and the HTTP requests
-the gateway sent to Django for each step. ``contract/gateway/README.rst``
+Leshan sent to Django for each step. ``contract/leshan/README.rst``
 describes the format and the placeholders.
 """
 
@@ -115,7 +115,7 @@ class RecordingSink:
             if require and not self._changed.wait_for(
                 lambda: len(self.for_endpoint(endpoint)) > known, timeout=timeout
             ):
-                raise TimeoutError(f"no gateway request for {endpoint} within {timeout}s")
+                raise TimeoutError(f"no Leshan request for {endpoint} within {timeout}s")
             while self._changed.wait(quiet):
                 pass
             return self.for_endpoint(endpoint)

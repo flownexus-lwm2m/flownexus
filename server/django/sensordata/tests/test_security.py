@@ -16,7 +16,7 @@ from django.core.management import call_command
 from django.urls import reverse
 
 import core.settings as core_settings_module
-from core.permissions import GATEWAY_TOKEN_HEADER
+from core.permissions import LESHAN_TOKEN_HEADER
 from sensordata.factories import EndpointFactory, ResourceFactory, UserFactory
 from sensordata.models import ResourceType
 
@@ -30,7 +30,7 @@ INGEST_URL_NAMES = (
 VALID_PROD_ENV = {
     "DJANGO_DEBUG": "False",
     "DJANGO_SECRET_KEY": "prod-secret-key-value",
-    "FLOWNEXUS_GATEWAY_TOKEN": "valid-token",
+    "FLOWNEXUS_LESHAN_TOKEN": "valid-token",
     "DJANGO_ALLOWED_HOSTS": "dashboard.example.org,localhost",
 }
 
@@ -40,31 +40,31 @@ class TestIngestTokenAuth:
     @pytest.mark.parametrize("url_name", INGEST_URL_NAMES)
     @pytest.mark.parametrize("token", [None, "wrong-token", "tökén-invalid"])
     def test_rejects_missing_and_invalid_tokens(self, client, url_name, token):
-        headers = {GATEWAY_TOKEN_HEADER: token} if token is not None else {}
+        headers = {LESHAN_TOKEN_HEADER: token} if token is not None else {}
         resp = client.post(reverse(url_name), {}, content_type="application/json", headers=headers)
         assert resp.status_code == 403
 
     @pytest.mark.parametrize("url_name", INGEST_URL_NAMES)
-    def test_fails_closed_when_gateway_token_empty(self, client, settings, url_name):
-        settings.GATEWAY_TOKEN = ""
+    def test_fails_closed_when_leshan_token_empty(self, client, settings, url_name):
+        settings.LESHAN_TOKEN = ""
         resp = client.post(
             reverse(url_name),
             {},
             content_type="application/json",
-            headers={GATEWAY_TOKEN_HEADER: ""},
+            headers={LESHAN_TOKEN_HEADER: ""},
         )
         assert resp.status_code == 403
 
     @pytest.mark.parametrize("url_name", INGEST_URL_NAMES)
-    def test_valid_token_passes_auth_to_serializer(self, gateway_client, url_name):
-        resp = gateway_client.post(reverse(url_name), {}, content_type="application/json")
+    def test_valid_token_passes_auth_to_serializer(self, leshan_client, url_name):
+        resp = leshan_client.post(reverse(url_name), {}, content_type="application/json")
         assert resp.status_code == 400
 
-    def test_valid_token_creates_registration(self, gateway_client):
+    def test_valid_token_creates_registration(self, leshan_client):
         call_command("load_initial_resource_types")
         payload = {"ep": "urn:imei:sec-reg", "event": "registered", "time": "2026-01-01T00:00:00Z"}
         with patch("sensordata.tasks.read_device_object.delay"):
-            resp = gateway_client.post(
+            resp = leshan_client.post(
                 reverse("post-registration-event"), payload, content_type="application/json"
             )
         assert resp.status_code == 201
@@ -88,11 +88,11 @@ class TestLegacyEndpointsApiAuth:
         ]
         return endpoint, resource, urls
 
-    def test_anonymous_and_gateway_token_are_denied(self, client, gateway_client, api_fixture):
+    def test_anonymous_and_leshan_token_are_denied(self, client, leshan_client, api_fixture):
         _, _, urls = api_fixture
         for url in urls:
             assert client.get(url).status_code == 403, url
-            assert gateway_client.get(url).status_code == 403, url
+            assert leshan_client.get(url).status_code == 403, url
 
     def test_non_superusers_are_denied(self, client, site_admin, api_fixture):
         endpoint, resource, urls = api_fixture
@@ -150,8 +150,8 @@ class TestProductionSettingsValidation:
         ("overrides", "match"),
         [
             ({"DJANGO_SECRET_KEY": "django-insecure-default"}, "DJANGO_SECRET_KEY"),
-            ({"FLOWNEXUS_GATEWAY_TOKEN": ""}, "FLOWNEXUS_GATEWAY_TOKEN"),
-            ({"FLOWNEXUS_GATEWAY_TOKEN": "   "}, "FLOWNEXUS_GATEWAY_TOKEN"),
+            ({"FLOWNEXUS_LESHAN_TOKEN": ""}, "FLOWNEXUS_LESHAN_TOKEN"),
+            ({"FLOWNEXUS_LESHAN_TOKEN": "   "}, "FLOWNEXUS_LESHAN_TOKEN"),
             ({"DJANGO_ALLOWED_HOSTS": "*"}, "DJANGO_ALLOWED_HOSTS"),
             ({"DJANGO_ALLOWED_HOSTS": "dashboard.example.org,*"}, "DJANGO_ALLOWED_HOSTS"),
             ({"DJANGO_ALLOWED_HOSTS": ""}, "DJANGO_ALLOWED_HOSTS"),
@@ -166,4 +166,4 @@ class TestProductionSettingsValidation:
         assert ns["SECURE_PROXY_SSL_HEADER"] == ("HTTP_X_FORWARDED_PROTO", "https")
         assert ns["SESSION_COOKIE_SECURE"] is True
         assert ns["CSRF_COOKIE_SECURE"] is True
-        assert ns["GATEWAY_TOKEN"] == "valid-token"
+        assert ns["LESHAN_TOKEN"] == "valid-token"

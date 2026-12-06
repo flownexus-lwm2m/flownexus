@@ -70,7 +70,7 @@ class JsonLogEncoderTest {
         LoggingEvent event = new LoggingEvent(
                 Logger.FQCN, logger, Level.ERROR,
                 "Failed with Authorization: Bearer super-secret-jwt X-Flownexus-Token: gw-tok-123 "
-                        + "FLOWNEXUS_GATEWAY_TOKEN=gw-env-456 \"password\": \"pw999\" token=abc123",
+                        + "FLOWNEXUS_LESHAN_TOKEN=gw-env-456 \"password\": \"pw999\" token=abc123",
                 new IllegalStateException("bad state"),
                 null);
         event.setKeyValuePairs(List.of(

@@ -50,7 +50,7 @@ redis="flownexus-redis-$id"
 leshan="flownexus-leshan-$id"
 django="flownexus-django-$id"
 celery="flownexus-celery-$id"
-gateway_token="smoke-gateway-token-$id"
+leshan_token="smoke-leshan-token-$id"
 
 cleanup() {
     status=$?
@@ -82,7 +82,7 @@ assert resp.status_code == want, f"{method} {url}: got {resp.status_code}, expec
 "$runtime" run -d --name "$redis" --network "$network" "$redis_image" > /dev/null
 "$runtime" run -d --name "$leshan" --network "$network" \
     -e DATA_SENDER_URI="http://$django:8000" \
-    -e FLOWNEXUS_GATEWAY_TOKEN="$gateway_token" \
+    -e FLOWNEXUS_LESHAN_TOKEN="$leshan_token" \
     "$leshan_image" > /dev/null
 django_run() {
     name="$1"
@@ -99,7 +99,7 @@ django_run() {
         -e DJANGO_DEBUG=False \
         -e DJANGO_SECRET_KEY=image-smoke-test \
         -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
-        -e FLOWNEXUS_GATEWAY_TOKEN="$gateway_token" \
+        -e FLOWNEXUS_LESHAN_TOKEN="$leshan_token" \
         "$django_image" "$@" > /dev/null
 }
 

@@ -31,7 +31,7 @@ The `Makefile` mirrors `.github/workflows/ci.yml`:
   ```
 - **System tests** (`zephyr-build` and `system-test` jobs in
   `.github/workflows/ci.yml`): Zephyr checkpatch and twister tests, the
-  container images, the gateway contract check, the image smoke test and the
+  container images, the Leshan contract check, the image smoke test and the
   E2E scenarios. They need `../zephyr`, Podman or Docker:
   ```bash
   make system-test

@@ -423,15 +423,15 @@ class DjangoApi:
     base_url: str
     endpoint: str
     db_path: Path | None = None
-    gateway_token: str = ""
+    leshan_token: str = ""
     auth: tuple[str, str] = ("admin", "password")
     _session: requests.Session = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._session = requests.Session()
         self._session.auth = self.auth
-        if self.gateway_token:
-            self._session.headers["X-Flownexus-Token"] = self.gateway_token
+        if self.leshan_token:
+            self._session.headers["X-Flownexus-Token"] = self.leshan_token
 
     def endpoint_data(self) -> dict:
         response = self._session.get(f"{self.base_url}/endpoints/{self.endpoint}/", timeout=2)

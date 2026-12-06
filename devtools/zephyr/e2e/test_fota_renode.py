@@ -145,7 +145,7 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
                 stack.ingest_url,
                 endpoint,
                 config.artifact_dir / "db.sqlite3",
-                gateway_token=stack.gateway_token,
+                leshan_token=stack.leshan_token,
             ),
             v2_bin=v2_bin,
             v2_unconfirmed_bin=v2_unconfirmed_bin,

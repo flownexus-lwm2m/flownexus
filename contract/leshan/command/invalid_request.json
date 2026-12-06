@@ -1,6 +1,6 @@
 {
   "scenario": "invalid_request",
-  "description": "Requests the gateway rejects before it contacts the device: an unknown content format and a resource id that does not match the path.",
+  "description": "Requests Leshan rejects before it contacts the device: an unknown content format and a resource id that does not match the path.",
   "setup": [
     "flownexus start <endpoint> <server>"
   ],

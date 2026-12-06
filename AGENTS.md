@@ -7,7 +7,7 @@ mock) talk LwM2M to a Leshan server, which forwards data to a Django backend
 
 - `server/`: Leshan, Django, Redis, observability, compose files
 - `devtools/`: mock devices, Zephyr simulation and E2E, release script
-- `contract/`: gateway contract
+- `contract/`: Leshan contract
 - `deploy/`: Ansible deployment
 - `doc/`: Sphinx documentation
 

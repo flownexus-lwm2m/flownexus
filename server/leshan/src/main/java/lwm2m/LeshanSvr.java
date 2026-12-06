@@ -30,7 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * LwM2M gateway: the Leshan server, the command API for Django on port 8080,
+ * Leshan LwM2M server, the command API for Django on port 8080,
  * and the forwarder of device events to the Django ingest API.
  */
 public class LeshanSvr {
@@ -42,16 +42,16 @@ public class LeshanSvr {
 
     public static void main(String[] args) {
         String ingestUri = System.getenv().getOrDefault("DATA_SENDER_URI", "http://0.0.0.0:8000");
-        String rawToken = System.getenv("FLOWNEXUS_GATEWAY_TOKEN");
-        String gatewayToken = rawToken == null ? "" : rawToken.trim();
-        if (gatewayToken.isEmpty()) {
+        String rawToken = System.getenv("FLOWNEXUS_LESHAN_TOKEN");
+        String leshanToken = rawToken == null ? "" : rawToken.trim();
+        if (leshanToken.isEmpty()) {
             log.atError()
-                    .addKeyValue("event", "gateway.start_failed")
-                    .log("FLOWNEXUS_GATEWAY_TOKEN must be set and non-empty");
+                    .addKeyValue("event", "leshan.start_failed")
+                    .log("FLOWNEXUS_LESHAN_TOKEN must be set and non-empty");
             System.exit(1);
         }
         ObjectMapper mapper = createMapper();
-        IngestClient ingest = new IngestClient(ingestUri, mapper, gatewayToken);
+        IngestClient ingest = new IngestClient(ingestUri, mapper, leshanToken);
         LeshanServer lwm2m = createLeshanServer(new IngestForwarder(ingest, mapper));
         Server web = createWebServer(lwm2m, mapper);
 
@@ -69,15 +69,15 @@ public class LeshanSvr {
             lwm2m.start();
             web.start();
             log.atInfo()
-                    .addKeyValue("event", "gateway.started")
+                    .addKeyValue("event", "leshan.started")
                     .addKeyValue("command_uri", String.valueOf(web.getURI()))
                     .addKeyValue("ingest_uri", ingestUri)
                     .log("LwM2M server started, command API at {}, ingest at {}", web.getURI(), ingestUri);
         } catch (Exception e) {
             log.atError()
-                    .addKeyValue("event", "gateway.start_failed")
+                    .addKeyValue("event", "leshan.start_failed")
                     .setCause(e)
-                    .log("Unable to start the gateway");
+                    .log("Unable to start Leshan");
             System.exit(1);
         }
     }

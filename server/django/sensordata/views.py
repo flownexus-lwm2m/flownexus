@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 
 from core import audit
 from core.logging import actor_from_user, get_logger, log_context
-from core.permissions import HasGatewayToken
+from core.permissions import HasLeshanToken
 
 from .fota import start_firmware_update
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
@@ -60,7 +60,7 @@ def _resource_data(resource) -> dict:
 
 class IngestView(APIView):
     authentication_classes = []
-    permission_classes = [HasGatewayToken]
+    permission_classes = [HasLeshanToken]
     endpoint_view: str
     log_message: str
 

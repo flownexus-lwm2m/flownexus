@@ -55,7 +55,7 @@ class TestMockSetupCommands:
 
 @pytest.mark.django_db
 class TestMockRegistrationHandling:
-    def test_registration_event_marks_endpoint_as_registered(self, gateway_client, settings):
+    def test_registration_event_marks_endpoint_as_registered(self, leshan_client, settings):
         settings.CELERY_TASK_ALWAYS_EAGER = True
         settings.CELERY_TASK_EAGER_PROPAGATES = True
         call_command("load_initial_resource_types")
@@ -63,7 +63,7 @@ class TestMockRegistrationHandling:
         payload = {"ep": "urn:imei:123", "event": "registered", "time": "2026-01-01T00:00:00Z"}
 
         with patch("sensordata.tasks.read_device_object.delay"):
-            response = gateway_client.post(
+            response = leshan_client.post(
                 reverse("post-registration-event"),
                 payload,
                 content_type="application/json",

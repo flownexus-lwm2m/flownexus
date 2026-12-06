@@ -43,8 +43,8 @@ Django and Celery
    * - ``DJANGO_CSRF_ORIGINS``
      - ``https://flownexus.org,...``
      - Comma-separated Cross-Site Request Forgery (CSRF) trusted origins.
-   * - ``FLOWNEXUS_GATEWAY_TOKEN``
-     - Empty (``dev-gateway-token`` in Compose)
+   * - ``FLOWNEXUS_LESHAN_TOKEN``
+     - Empty (``dev-leshan-token`` in Compose)
      - Shared secret sent in ``X-Flownexus-Token`` on ingest requests. Required
        when ``DJANGO_DEBUG=False`` and always required by Leshan.
    * - ``DJANGO_DB_PATH``
@@ -92,7 +92,7 @@ Leshan and Development Tooling
    * - ``DATA_SENDER_URI``
      - ``http://0.0.0.0:8000``
      - Django base URL used by Leshan to post ingest requests.
-   * - ``FLOWNEXUS_GATEWAY_TOKEN``
+   * - ``FLOWNEXUS_LESHAN_TOKEN``
      - Required (no default)
      - Shared ingest token. Leshan exits at startup if unset or blank.
    * - ``LOG_LEVEL``
@@ -265,7 +265,7 @@ Production Host File Locations
    * - Django settings and secret key
      - ``~flownexus/.config/flownexus/django.env``, ``env`` (mode ``0600``)
    * - Shared Leshan ingest token
-     - ``~flownexus/.config/flownexus/gateway.env`` (mode ``0600``)
+     - ``~flownexus/.config/flownexus/leshan.env`` (mode ``0600``)
    * - Systemd Quadlets
      - ``~flownexus/.config/containers/systemd/``
    * - Release record

@@ -37,8 +37,8 @@ class LocalStack:
         self.media_path = config.artifact_dir / "media"
         self._firmware_base_url = firmware_base_url
         self._coap_bind_host = coap_bind_host
-        self.gateway_token = os.environ.get(
-            "FLOWNEXUS_GATEWAY_TOKEN", ""
+        self.leshan_token = os.environ.get(
+            "FLOWNEXUS_LESHAN_TOKEN", ""
         ).strip() or secrets.token_hex(24)
 
     @property
@@ -75,7 +75,7 @@ class LocalStack:
                 "CELERY_BROKER_URL": self.redis_url,
                 "CELERY_RESULT_BACKEND": self.redis_url,
                 "LESHAN_URI": self.leshan_url,
-                "FLOWNEXUS_GATEWAY_TOKEN": self.gateway_token,
+                "FLOWNEXUS_LESHAN_TOKEN": self.leshan_token,
                 "PYTHONUNBUFFERED": "1",
             }
         )
@@ -152,7 +152,7 @@ class LocalStack:
             self.stop()
             raise
 
-    def start_gateway(self, data_sender_port: int) -> None:
+    def start_leshan(self, data_sender_port: int) -> None:
         """Start only the Leshan image, posting ingest requests to a host port."""
 
         try:
@@ -263,7 +263,7 @@ class LocalStack:
                 "-e",
                 f"DATA_SENDER_URI=http://{host_alias}:{data_sender_port}",
                 "-e",
-                f"FLOWNEXUS_GATEWAY_TOKEN={self.gateway_token}",
+                f"FLOWNEXUS_LESHAN_TOKEN={self.leshan_token}",
                 "-p",
                 f"127.0.0.1:{self.config.leshan_http_port}:8080",
                 "-p",

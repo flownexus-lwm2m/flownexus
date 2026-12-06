@@ -12,7 +12,7 @@ RUN mvn -B package
 FROM docker.io/library/eclipse-temurin:25-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="flownexus-leshan" \
-      org.opencontainers.image.description="flownexus Leshan LwM2M gateway" \
+      org.opencontainers.image.description="flownexus Leshan LwM2M server" \
       org.opencontainers.image.source="https://github.com/flownexus-lwm2m/flownexus" \
       org.opencontainers.image.revision="${REVISION}"
 RUN useradd --system --uid 10001 --no-create-home leshan

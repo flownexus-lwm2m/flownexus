@@ -7,8 +7,8 @@ Leshan Contract
 ===============
 
 Leshan and Django communicate over two internal HTTP APIs. The golden files in
-``contract/gateway/`` record the exact requests and responses and are the
-reference for both sides. See ``contract/gateway/README.rst`` for the file
+``contract/leshan/`` record the exact requests and responses and are the
+reference for both sides. See ``contract/leshan/README.rst`` for the file
 format and re-recording command.
 
 .. list-table:: Leshan and Django Interfaces
@@ -26,10 +26,10 @@ format and re-recording command.
      - ``LESHAN_URI`` on Django (default ``http://0.0.0.0:8080``); Leshan
        listens on port ``8080``
 
-Leshan sends ``FLOWNEXUS_GATEWAY_TOKEN`` in the ``X-Flownexus-Token`` header on
+Leshan sends ``FLOWNEXUS_LESHAN_TOKEN`` in the ``X-Flownexus-Token`` header on
 every ingest request. Django rejects ingest requests without a matching token
-with HTTP ``403`` (failing closed when ``FLOWNEXUS_GATEWAY_TOKEN`` is empty),
-and Leshan exits at startup if ``FLOWNEXUS_GATEWAY_TOKEN`` is unset or blank.
+with HTTP ``403`` (failing closed when ``FLOWNEXUS_LESHAN_TOKEN`` is empty),
+and Leshan exits at startup if ``FLOWNEXUS_LESHAN_TOKEN`` is unset or blank.
 The command API has no authentication and runs only on the private container
 network (see :ref:`sec-boundaries`).
 
@@ -47,7 +47,7 @@ Registration Events
 
 Leshan posts each registration change to ``/flownexus/ingest/registration``
 with the body ``{"ep": <endpoint>, "event": <event>, "time": <ISO 8601>}``.
-Golden file: ``contract/gateway/ingest/registration_lifecycle.json``.
+Golden file: ``contract/leshan/ingest/registration_lifecycle.json``.
 
 .. list-table:: Registration Event Handling
    :header-rows: 1
@@ -98,7 +98,7 @@ time of reception. Each node uses the Leshan JSON form of an LwM2M node
    :header-rows: 1
    :widths: 45 55
 
-   * - Golden File in ``contract/gateway/ingest/``
+   * - Golden File in ``contract/leshan/ingest/``
      - Device Input
    * - ``send_single_resource.json``
      - Send of one resource
@@ -233,7 +233,7 @@ device error message, if sent).
    :header-rows: 1
    :widths: 45 55
 
-   * - Golden File in ``contract/gateway/command/``
+   * - Golden File in ``contract/leshan/command/``
      - Case
    * - ``read_device_object.json``
      - Read of ``/3``, ``200``

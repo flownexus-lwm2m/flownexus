@@ -110,7 +110,7 @@ class TestJsonFormatterAndRedaction:
             lineno=1,
             msg=(
                 "Header Authorization: Bearer topsecret123 sessionid=abc12345 "
-                "X-Flownexus-Token: gw-tok-secret FLOWNEXUS_GATEWAY_TOKEN=gw-env-secret "
+                "X-Flownexus-Token: gw-tok-secret FLOWNEXUS_LESHAN_TOKEN=gw-env-secret "
                 '"password": "hunter2" token=tok987'
             ),
             args=(),
@@ -214,9 +214,9 @@ class TestHttpMiddlewareAndHealthz:
         reqs = _events(caplog, "http.request")
         assert any(e["request_id"] == "valid-req-42" and "duration_ms" in e for e in reqs)
 
-    def test_ingest_400_logs_warning_without_raw_payload(self, gateway_client, caplog):
+    def test_ingest_400_logs_warning_without_raw_payload(self, leshan_client, caplog):
         with caplog.at_level(logging.WARNING, logger="sensordata.views"):
-            resp = gateway_client.post(
+            resp = leshan_client.post(
                 "/flownexus/ingest/registration",
                 data=json.dumps({"ep": "ep-bad", "event": "invalid", "secret": "never-log-me"}),
                 content_type="application/json",
@@ -248,7 +248,7 @@ class TestHttpMiddlewareAndHealthz:
         assert resp.status_code == 301
         assert resp["Location"].endswith("/img/flownexus_favicon.svg")
 
-    def test_debug_ingest_logs_metadata_without_raw_values(self, gateway_client, caplog):
+    def test_debug_ingest_logs_metadata_without_raw_values(self, leshan_client, caplog):
         ResourceType.objects.get_or_create(
             object_id=3303, resource_id=5700, defaults={"name": "Temperature", "data_type": "FLOAT"}
         )
@@ -258,7 +258,7 @@ class TestHttpMiddlewareAndHealthz:
             "val": {"kind": "singleResource", "id": 5700, "type": "FLOAT", "value": "23.4567"},
         }
         with caplog.at_level(logging.DEBUG, logger="sensordata.serializers.base"):
-            resp = gateway_client.post(
+            resp = leshan_client.post(
                 "/flownexus/ingest/resource/single",
                 data=json.dumps(payload),
                 content_type="application/json",

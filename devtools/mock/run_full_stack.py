@@ -35,7 +35,7 @@ def build_env(db_path):
     env = os.environ.copy()
     env["DJANGO_DB_PATH"] = str(db_path)
     env["LESHAN_URI"] = "http://localhost:8081"
-    env.setdefault("FLOWNEXUS_GATEWAY_TOKEN", "dev-gateway-token")
+    env.setdefault("FLOWNEXUS_LESHAN_TOKEN", "dev-leshan-token")
     env["PYTHONPATH"] = str(ROOT_DIR / "server/django")
     env["PYTHONUNBUFFERED"] = "1"
     return env

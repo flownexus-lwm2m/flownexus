@@ -15,7 +15,7 @@ from rest_framework.permissions import BasePermission
 from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata.models import Endpoint, Site, SiteMembership
 
-GATEWAY_TOKEN_HEADER = "X-Flownexus-Token"
+LESHAN_TOKEN_HEADER = "X-Flownexus-Token"
 
 
 class IsGlobalAdmin(BasePermission):
@@ -23,10 +23,10 @@ class IsGlobalAdmin(BasePermission):
         return bool(request.user and request.user.is_superuser)
 
 
-class HasGatewayToken(BasePermission):
+class HasLeshanToken(BasePermission):
     def has_permission(self, request, view) -> bool:
-        expected = settings.GATEWAY_TOKEN.encode()
-        provided = request.headers.get(GATEWAY_TOKEN_HEADER, "").encode()
+        expected = settings.LESHAN_TOKEN.encode()
+        provided = request.headers.get(LESHAN_TOKEN_HEADER, "").encode()
         return bool(expected) and hmac.compare_digest(provided, expected)
 
 

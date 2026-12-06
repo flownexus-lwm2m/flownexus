@@ -31,7 +31,7 @@ SECRET_KEY = os.getenv(
 
 DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
 
-GATEWAY_TOKEN = os.getenv("FLOWNEXUS_GATEWAY_TOKEN", "").strip()
+LESHAN_TOKEN = os.getenv("FLOWNEXUS_LESHAN_TOKEN", "").strip()
 
 ALLOWED_HOSTS = [
     host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",") if host.strip()
@@ -44,9 +44,9 @@ if not DEBUG:
             'python -c "from django.core.management.utils import get_random_secret_key; '
             'print(get_random_secret_key())"'
         )
-    if not GATEWAY_TOKEN:
+    if not LESHAN_TOKEN:
         raise ImproperlyConfigured(
-            "Production (DEBUG=False) requires a non-empty FLOWNEXUS_GATEWAY_TOKEN."
+            "Production (DEBUG=False) requires a non-empty FLOWNEXUS_LESHAN_TOKEN."
         )
     if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured(
@@ -195,7 +195,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "Flownexus Ingest API",
     "DESCRIPTION": (
-        "Internal Django API for the LwM2M gateway and host-local inspection. "
+        "Internal Django API for the Leshan LwM2M server and host-local inspection. "
         "nginx blocks /flownexus/ingest on the public dashboard host. Ingest "
         "routes require X-Flownexus-Token, and /flownexus/ingest/endpoints/ "
         "routes require a Global Admin account."

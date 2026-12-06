@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def device_object(endpoint):
-    """Device object (3) as the gateway returns it for a read of /3."""
+    """Device object (3) as Leshan returns it for a read of /3."""
 
     def resource(rid, value):
         return {"kind": "singleResource", "id": rid, "type": "STRING", "value": value}
@@ -152,9 +152,9 @@ class MockBackend:
         self.enable_leshan_api = config.get("enable_leshan_api", True)
         self.leshan_api_port = config.get("leshan_api_port", 8081)
         token = (
-            os.getenv("FLOWNEXUS_GATEWAY_TOKEN", "").strip()
-            or config.get("gateway_token")
-            or "dev-gateway-token"
+            os.getenv("FLOWNEXUS_LESHAN_TOKEN", "").strip()
+            or config.get("leshan_token")
+            or "dev-leshan-token"
         )
         self._session = requests.Session()
         self._session.headers["X-Flownexus-Token"] = token

@@ -4,12 +4,12 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-"""Consumer check of the gateway to Django contract.
+"""Consumer check of the Leshan to Django contract.
 
-The golden files in ``contract/gateway`` are recorded from the real gateway
+The golden files in ``contract/leshan`` are recorded from the real Leshan server
 (``devtools/zephyr/e2e/test_contract.py``). These tests post the recorded
 ingest requests to the ingest API, answer Django's command requests with
-the recorded gateway responses, and check the resulting database state.
+the recorded Leshan responses, and check the resulting database state.
 """
 
 import json
@@ -33,7 +33,7 @@ from sensordata.models import (
 )
 from sensordata.tasks import read_firmware_object, send_operation
 
-GOLDEN_DIR = Path(__file__).resolve().parents[4] / "contract/gateway"
+GOLDEN_DIR = Path(__file__).resolve().parents[4] / "contract/leshan"
 ENDPOINT = "urn:imei:contract"
 TIMESTAMPS = ["2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"]
 TIME_MS = 1767225600000
@@ -63,8 +63,8 @@ def golden(kind, name):
     return json.loads((GOLDEN_DIR / kind / f"{name}.json").read_text())
 
 
-class GatewayResponse:
-    """A recorded gateway response in place of ``requests.Response``."""
+class LeshanResponse:
+    """A recorded Leshan response in place of ``requests.Response``."""
 
     def __init__(self, recorded):
         self.status_code = recorded["status"]
@@ -76,7 +76,7 @@ class GatewayResponse:
 
 
 def command_response(name, index=0):
-    return GatewayResponse(golden("command", name)["steps"][0]["responses"][index])
+    return LeshanResponse(golden("command", name)["steps"][0]["responses"][index])
 
 
 def replay(client, name, *, step=None):
@@ -109,7 +109,7 @@ def resource_types(db):
 
 
 @pytest.fixture(autouse=True)
-def gateway_read():
+def leshan_read():
     """Answer Django's read of /3 after a registration with the recorded response."""
 
     with patch("sensordata.tasks.requests.get") as get:
@@ -123,49 +123,49 @@ def _ingest_names():
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("name", _ingest_names())
-def test_every_golden_request_is_accepted(gateway_client, name):
-    replay(gateway_client, name)
+def test_every_golden_request_is_accepted(leshan_client, name):
+    replay(leshan_client, name)
 
 
 @pytest.mark.django_db
 class TestRegistrationLifecycle:
-    def test_registration_marks_endpoint_registered(self, gateway_client):
-        replay(gateway_client, "registration_lifecycle", step=0)
+    def test_registration_marks_endpoint_registered(self, leshan_client):
+        replay(leshan_client, "registration_lifecycle", step=0)
 
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
         assert values(10240, 0) == [TIME_MS]
 
     def test_registration_reads_device_object(
-        self, gateway_client, gateway_read, django_capture_on_commit_callbacks
+        self, leshan_client, leshan_read, django_capture_on_commit_callbacks
     ):
         with django_capture_on_commit_callbacks(execute=True):
-            replay(gateway_client, "registration_lifecycle", step=0)
+            replay(leshan_client, "registration_lifecycle", step=0)
 
-        assert gateway_read.call_args.args[0].endswith(f"/api/clients/{ENDPOINT}/3")
+        assert leshan_read.call_args.args[0].endswith(f"/api/clients/{ENDPOINT}/3")
         assert values(3, 0) == ["Zephyr"]
         assert values(3, 3) == ["1.0"]
         assert Event.objects.filter(endpoint_id=ENDPOINT, event_type="3").count() == 1
 
     def test_update_and_deregistration(
-        self, gateway_client, gateway_read, django_capture_on_commit_callbacks
+        self, leshan_client, leshan_read, django_capture_on_commit_callbacks
     ):
         with django_capture_on_commit_callbacks(execute=True):
-            replay(gateway_client, "registration_lifecycle", step=0)
-            replay(gateway_client, "registration_lifecycle", step=1)
+            replay(leshan_client, "registration_lifecycle", step=0)
+            replay(leshan_client, "registration_lifecycle", step=1)
         assert values(10240, 2) == [TIME_MS]
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
 
         with django_capture_on_commit_callbacks(execute=True):
-            replay(gateway_client, "registration_lifecycle", step=2)
+            replay(leshan_client, "registration_lifecycle", step=2)
         assert values(10240, 1) == [TIME_MS]
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is False
-        assert gateway_read.call_count == 1
+        assert leshan_read.call_count == 1
 
-    def test_late_event_does_not_change_the_state(self, gateway_client):
-        replay(gateway_client, "registration_lifecycle", step=0)
+    def test_late_event_does_not_change_the_state(self, leshan_client):
+        replay(leshan_client, "registration_lifecycle", step=0)
         late = {"ep": ENDPOINT, "event": "unregistered", "time": "2025-12-31T23:59:59Z"}
         url = "/flownexus/ingest/registration"
-        response = gateway_client.post(url, late, content_type="application/json")
+        response = leshan_client.post(url, late, content_type="application/json")
 
         assert response.status_code == 201
         assert Endpoint.objects.get(endpoint=ENDPOINT).registered is True
@@ -174,27 +174,27 @@ class TestRegistrationLifecycle:
 
 @pytest.mark.django_db
 class TestSend:
-    def test_single_resource(self, gateway_client):
-        replay(gateway_client, "send_single_resource")
+    def test_single_resource(self, leshan_client):
+        replay(leshan_client, "send_single_resource")
 
         assert values(3303, 5700) == [21.5]
         assert not Event.objects.filter(endpoint_id=ENDPOINT).exists()
 
-    def test_multiple_resources_form_one_event(self, gateway_client):
-        replay(gateway_client, "send_multiple_resources")
+    def test_multiple_resources_form_one_event(self, leshan_client):
+        replay(leshan_client, "send_multiple_resources")
 
         assert values(3303, 5700) == [17.25]
         assert values(3304, 5700) == [45.5]
         event = Event.objects.get(endpoint_id=ENDPOINT)
         assert event.resources.count() == 2
 
-    def test_object_instance_stores_known_resources(self, gateway_client):
-        replay(gateway_client, "send_object_instance")
+    def test_object_instance_stores_known_resources(self, leshan_client):
+        replay(leshan_client, "send_object_instance")
 
         assert values(3303, 5700) == [20.0]
 
-    def test_cached_timeseries_keeps_device_timestamps(self, gateway_client):
-        replay(gateway_client, "send_cached_timeseries")
+    def test_cached_timeseries_keeps_device_timestamps(self, leshan_client):
+        replay(leshan_client, "send_cached_timeseries")
 
         rows = Resource.objects.filter(endpoint__endpoint=ENDPOINT).order_by("timestamp_created")
         assert [r.get_value() for r in rows] == [10.5, 11.5, 12.5]
@@ -202,7 +202,7 @@ class TestSend:
             datetime.fromisoformat(ts).replace(tzinfo=UTC) for ts in TIMESTAMPS
         ]
 
-    def test_fota_state_and_result_transitions_active_update(self, gateway_client):
+    def test_fota_state_and_result_transitions_active_update(self, leshan_client):
         endpoint = Endpoint.objects.create(endpoint=ENDPOINT, registered=True)
         firmware = Firmware.objects.create(
             version="2.0.0",
@@ -210,13 +210,13 @@ class TestSend:
         )
         update = start_firmware_update(endpoint, firmware)
 
-        replay(gateway_client, "send_fota_state_and_result", step=0)
+        replay(leshan_client, "send_fota_state_and_result", step=0)
         update.refresh_from_db()
         assert update.status == FirmwareUpdate.Status.DOWNLOADING
         assert update.state == 1
         assert update.result == 0
 
-        replay(gateway_client, "send_fota_state_and_result", step=1)
+        replay(leshan_client, "send_fota_state_and_result", step=1)
         update.refresh_from_db()
         assert update.status == FirmwareUpdate.Status.FAILED
         assert update.state == 0
@@ -275,7 +275,7 @@ class TestCommandResults:
             for index, status in enumerate(statuses)
         ],
     )
-    def test_gateway_response_sets_operation_status(self, name, index, status):
+    def test_leshan_response_sets_operation_status(self, name, index, status):
         operation = self.operation(3, 14, "+02:00")
         self.send(operation, name, index)
 

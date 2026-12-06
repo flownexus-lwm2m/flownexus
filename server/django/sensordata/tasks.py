@@ -32,7 +32,7 @@ LESHAN_URI = os.getenv("LESHAN_URI", "http://0.0.0.0:8080") + "/api"
 log = get_logger(__name__)
 
 
-# Seconds the gateway waits for the device; HTTP waits a little longer
+# Seconds Leshan waits for the device; HTTP waits a little longer
 DEVICE_TIMEOUT = 5
 STALE_SENDING_SECONDS = DEVICE_TIMEOUT + 30
 MAX_ATTEMPTS = 3
@@ -50,7 +50,7 @@ def _client_url(endpoint_id: str, path: str) -> str:
 def _device_rejection(response) -> str | None:
     """Return the CoAP error code if the device rejected the request.
 
-    The gateway answers 502 with the CoAP code in the body for a device error
+    Leshan answers 502 with the CoAP code in the body for a device error
     (doc/source/reference/leshan_contract.rst).
     """
     if response.status_code != 502:
@@ -146,13 +146,13 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource, resource_type
     except requests.Timeout as e:
         timed_out = True
         op_log.warning(
-            "command.gateway_timeout",
-            f"Gateway request for operation {e_ops.id} timed out: {e}",
+            "command.leshan_timeout",
+            f"Leshan request for operation {e_ops.id} timed out: {e}",
         )
     except RequestException as e:
         op_log.error(
-            "command.gateway_error",
-            f"Gateway request for operation {e_ops.id} failed: {e}",
+            "command.leshan_error",
+            f"Leshan request for operation {e_ops.id} failed: {e}",
         )
     duration_ms = (time.monotonic() - start_time) * 1000.0
 
@@ -172,7 +172,7 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource, resource_type
     elif status_code == 400:
         e_ops.transmit_counter += 1
         e_ops.status = e_ops.Status.FAILED
-        failure_reason = f"Gateway rejected command (400): {response.text}"
+        failure_reason = f"Leshan rejected command (400): {response.text}"
     elif status_code in (404, 503):
         # Device is unregistered (404) or sleeping/offline (503). Keep QUEUED
         # without burning retry attempts; next registration/update will dispatch it.

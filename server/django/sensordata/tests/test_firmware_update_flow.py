@@ -84,8 +84,8 @@ class TestFirmwareUpdateFlow:
         assert response.status_code == 302
         return FirmwareUpdate.objects.get(endpoint=endpoint, firmware=firmware)
 
-    def _post_obj5_state(self, gateway_client, endpoint, state: FirmwareUpdate.State):
-        return gateway_client.post(
+    def _post_obj5_state(self, leshan_client, endpoint, state: FirmwareUpdate.State):
+        return leshan_client.post(
             reverse("post-single-resource"),
             {
                 "ep": endpoint.endpoint,
@@ -101,7 +101,7 @@ class TestFirmwareUpdateFlow:
         )
 
     @patch("sensordata.tasks.requests")
-    def test_full_firmware_update_cycle(self, mock_requests, client, gateway_client):
+    def test_full_firmware_update_cycle(self, mock_requests, client, leshan_client):
         endpoint = self._make_admin_endpoint(client, "test-device")
         firmware = FirmwareFactory(version="v2.0.0")
         _mock_ok_requests(mock_requests, "v2.0.0")
@@ -118,13 +118,13 @@ class TestFirmwareUpdateFlow:
         assert kwargs["json"]["value"] == firmware.binary.url
 
         # Device reports DOWNLOADING
-        self._post_obj5_state(gateway_client, endpoint, FirmwareUpdate.State.STATE_DOWNLOADING)
+        self._post_obj5_state(leshan_client, endpoint, FirmwareUpdate.State.STATE_DOWNLOADING)
         firmware_update.refresh_from_db()
         assert firmware_update.status == FirmwareUpdate.Status.DOWNLOADING
         assert firmware_update.state == FirmwareUpdate.State.STATE_DOWNLOADING
 
         # Device reports DOWNLOADED -> triggers 5/0/2 execute
-        self._post_obj5_state(gateway_client, endpoint, FirmwareUpdate.State.STATE_DOWNLOADED)
+        self._post_obj5_state(leshan_client, endpoint, FirmwareUpdate.State.STATE_DOWNLOADED)
         firmware_update.refresh_from_db()
         assert firmware_update.status == FirmwareUpdate.Status.UPDATING
         assert firmware_update.execute_operation is not None
@@ -138,9 +138,7 @@ class TestFirmwareUpdateFlow:
         assert firmware_update.completed_at is not None
 
     @patch("sensordata.tasks.requests")
-    def test_version_normalization_underscore_vs_hyphen(
-        self, mock_requests, client, gateway_client
-    ):
+    def test_version_normalization_underscore_vs_hyphen(self, mock_requests, client, leshan_client):
         """Zephyr devices may report versions with underscores where the server
         stores them with hyphens."""
         endpoint = self._make_admin_endpoint(client, "norm-device")
@@ -153,7 +151,7 @@ class TestFirmwareUpdateFlow:
             FirmwareUpdate.State.STATE_DOWNLOADED,
             FirmwareUpdate.State.STATE_UPDATING,
         ):
-            self._post_obj5_state(gateway_client, endpoint, state_val)
+            self._post_obj5_state(leshan_client, endpoint, state_val)
 
         read_device_object(endpoint.endpoint)
         firmware_update.refresh_from_db()
@@ -161,7 +159,7 @@ class TestFirmwareUpdateFlow:
 
     @patch("sensordata.tasks.requests")
     def test_mid_download_version_report_does_not_abort_update(
-        self, mock_requests, client, gateway_client
+        self, mock_requests, client, leshan_client
     ):
         """A 3/0/3 report while DOWNLOADING must not prematurely fail or finish the update."""
         endpoint = self._make_admin_endpoint(client, "reboot-device")
@@ -169,7 +167,7 @@ class TestFirmwareUpdateFlow:
         _mock_ok_requests(mock_requests, "v1.0.0")
 
         firmware_update = self._start_frontend_update(client, endpoint, firmware)
-        self._post_obj5_state(gateway_client, endpoint, FirmwareUpdate.State.STATE_DOWNLOADING)
+        self._post_obj5_state(leshan_client, endpoint, FirmwareUpdate.State.STATE_DOWNLOADING)
 
         read_device_object(endpoint.endpoint)
         firmware_update.refresh_from_db()
@@ -178,7 +176,7 @@ class TestFirmwareUpdateFlow:
 
     @patch("sensordata.tasks.requests")
     def test_send_uri_failure_propagates_to_firmware_update(self, mock_requests, client):
-        """When send_operation fails after MAX_ATTEMPTS gateway 500s, FirmwareUpdate is FAILED."""
+        """When send_operation fails after MAX_ATTEMPTS Leshan 500s, FirmwareUpdate is FAILED."""
         endpoint = self._make_admin_endpoint(client, "prop-device")
         firmware = FirmwareFactory(version="v2.0.0")
 

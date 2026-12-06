@@ -2,15 +2,15 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Producer check of the gateway to Django contract.
+"""Producer check of the Leshan to Django contract.
 
 Each scenario drives a fresh native_sim device against the Leshan image,
 which posts to a recording sink instead of Django. The recorded requests
-and command responses must match ``contract/gateway/<kind>/<scenario>.json``.
+and command responses must match ``contract/leshan/<kind>/<scenario>.json``.
 Set ``FLOWNEXUS_UPDATE_GOLDEN=1`` to re-record the files instead.
 
 A step command is a device shell command, ``sleep <seconds>`` on the host,
-or ``http <METHOD> <path> [json]`` against the gateway command API, as
+or ``http <METHOD> <path> [json]`` against the Leshan command API, as
 Django sends it.
 """
 
@@ -33,7 +33,7 @@ from .stack import LocalStack
 pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[3]
-GOLDEN_DIR = ROOT / "contract/gateway"
+GOLDEN_DIR = ROOT / "contract/leshan"
 START = "flownexus start <endpoint> <server>"
 DEVICE = "/api/clients/<endpoint>"
 # Query parameters as sensordata.tasks sends them
@@ -128,7 +128,7 @@ SCENARIOS = {
         kind="command",
     ),
     "execute_timeout_504": Scenario(
-        "Execute of Firmware Update (5/0/2) while the device is offline; the gateway times out.",
+        "Execute of Firmware Update (5/0/2) while the device is offline; Leshan times out.",
         steps=(
             (
                 "lwm2m pause",
@@ -163,7 +163,7 @@ SCENARIOS = {
         kind="command",
     ),
     "device_timeout": Scenario(
-        "Write while the device is offline; the gateway times out.",
+        "Write while the device is offline; Leshan times out.",
         steps=(
             (
                 "lwm2m pause",
@@ -174,7 +174,7 @@ SCENARIOS = {
         kind="command",
     ),
     "invalid_request": Scenario(
-        "Requests the gateway rejects before it contacts the device: an unknown "
+        "Requests Leshan rejects before it contacts the device: an unknown "
         "content format and a resource id that does not match the path.",
         steps=(
             (
@@ -203,9 +203,9 @@ def _binary() -> Path:
 
 
 @pytest.fixture(scope="module")
-def gateway(tmp_path_factory: pytest.TempPathFactory):
+def leshan(tmp_path_factory: pytest.TempPathFactory):
     if os.getenv("FLOWNEXUS_RUN_E2E") != "1":
-        pytest.skip("set FLOWNEXUS_RUN_E2E=1 to run the gateway contract scenarios")
+        pytest.skip("set FLOWNEXUS_RUN_E2E=1 to run the Leshan contract scenarios")
     artifact_root = Path(
         os.getenv("FLOWNEXUS_E2E_ARTIFACT_ROOT", tmp_path_factory.mktemp("contract"))
     )
@@ -214,7 +214,7 @@ def gateway(tmp_path_factory: pytest.TempPathFactory):
     sink = contract.RecordingSink()
     stack = LocalStack(config)
     try:
-        stack.start_gateway(sink.port)
+        stack.start_leshan(sink.port)
         yield config, sink
     finally:
         stack.stop()
@@ -225,7 +225,7 @@ def _record(config: RunConfig, sink: contract.RecordingSink, name: str, scenario
     # The shell wraps its echo at 80 columns, so the start command must stay short
     endpoint = f"{config.endpoint}-{sorted(SCENARIOS).index(name)}"
     server = f"coap://127.0.0.1:{config.leshan_coap_port}"
-    gateway = f"http://127.0.0.1:{config.leshan_http_port}"
+    leshan_url = f"http://127.0.0.1:{config.leshan_http_port}"
     supervisor = ProcessSupervisor(config.artifact_dir)
     device = None
     try:
@@ -240,7 +240,7 @@ def _record(config: RunConfig, sink: contract.RecordingSink, name: str, scenario
                 elif command.startswith("http "):
                     _, method, path, *body = command.split(" ", 3)
                     response = requests.request(
-                        method, gateway + path, data=body[0] if body else None, timeout=30
+                        method, leshan_url + path, data=body[0] if body else None, timeout=30
                     )
                     responses.append(
                         {
@@ -282,8 +282,8 @@ def _record(config: RunConfig, sink: contract.RecordingSink, name: str, scenario
 
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_gateway_requests_match_golden_file(gateway, name: str) -> None:
-    config, sink = gateway
+def test_leshan_requests_match_golden_file(leshan, name: str) -> None:
+    config, sink = leshan
     recorded = _record(config, sink, name, SCENARIOS[name])
     path = GOLDEN_DIR / SCENARIOS[name].kind / f"{name}.json"
 
@@ -301,4 +301,4 @@ def test_gateway_requests_match_golden_file(gateway, name: str) -> None:
             tofile="recorded",
             lineterm="",
         )
-        pytest.fail("Gateway requests differ from the golden file:\n" + "\n".join(diff))
+        pytest.fail("Leshan requests differ from the golden file:\n" + "\n".join(diff))

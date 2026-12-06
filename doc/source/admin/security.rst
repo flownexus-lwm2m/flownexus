@@ -29,7 +29,7 @@ fail-closed production defaults:
   IP address (burst 10, HTTP ``429``).
 - **Internal API access:** ``/flownexus/ingest/endpoints/`` requires a Global
   Admin account in all modes and is reachable only on the host. Leshan
-  authenticates ingest requests to Django with ``FLOWNEXUS_GATEWAY_TOKEN``
+  authenticates ingest requests to Django with ``FLOWNEXUS_LESHAN_TOKEN``
   (see :doc:`/reference/leshan_contract`); on a token mismatch Django returns
   ``403`` and Leshan drops the request without retry.
 - **Dashboard authentication:** Every web page requires a logged-in user. Apart
@@ -40,7 +40,7 @@ fail-closed production defaults:
   - Marks session and Cross-Site Request Forgery (CSRF) cookies ``Secure`` and
     trusts ``X-Forwarded-Proto`` from nginx.
   - Refuses to start if ``DJANGO_SECRET_KEY`` uses the development default, if
-    ``FLOWNEXUS_GATEWAY_TOKEN`` is empty, or if ``DJANGO_ALLOWED_HOSTS`` is
+    ``FLOWNEXUS_LESHAN_TOKEN`` is empty, or if ``DJANGO_ALLOWED_HOSTS`` is
     empty or contains ``*``.
 
 Known Limitations
@@ -68,9 +68,9 @@ Verify these credentials and secret files on a production host (see
   create an ``admin`` superuser with a default password. Change it immediately
   after the first deployment on the profile page or in Django admin.
 - **Leshan ingest token:** On the first deployment, Ansible generates a
-  host-local 64-character ``FLOWNEXUS_GATEWAY_TOKEN`` in
-  ``~flownexus/.config/flownexus/gateway.env`` (mode ``0600``) and keeps it
-  across upgrades. To rotate the token, remove ``gateway.env`` on the host and
+  host-local 64-character ``FLOWNEXUS_LESHAN_TOKEN`` in
+  ``~flownexus/.config/flownexus/leshan.env`` (mode ``0600``) and keeps it
+  across upgrades. To rotate the token, remove ``leshan.env`` on the host and
   redeploy so Ansible generates a new value and restarts Django, Celery, and
   Leshan.
 - **Django secret key:** Ansible stores ``DJANGO_SECRET_KEY`` in

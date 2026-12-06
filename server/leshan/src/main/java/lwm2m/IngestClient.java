@@ -35,7 +35,7 @@ import org.slf4j.spi.LoggingEventBuilder;
 public class IngestClient {
     public static final String REGISTRATION = "/flownexus/ingest/registration";
     public static final String TIMESTAMPED = "/flownexus/ingest/resource/timestamped";
-    public static final String GATEWAY_TOKEN_HEADER = "X-Flownexus-Token";
+    public static final String LESHAN_TOKEN_HEADER = "X-Flownexus-Token";
 
     static final int ATTEMPTS = 6;
     static final long FIRST_RETRY_MS = 2000;
@@ -46,7 +46,7 @@ public class IngestClient {
 
     private final String baseUri;
     private final ObjectMapper mapper;
-    private final String gatewayToken;
+    private final String leshanToken;
     private final long firstRetryMs;
     private final AtomicInteger pendingRetries = new AtomicInteger();
     private final HttpClient client = HttpClient.newBuilder()
@@ -54,17 +54,17 @@ public class IngestClient {
             .build();
     private final ScheduledExecutorService retries = Executors.newSingleThreadScheduledExecutor();
 
-    public IngestClient(String baseUri, ObjectMapper mapper, String gatewayToken) {
-        this(baseUri, mapper, gatewayToken, FIRST_RETRY_MS);
+    public IngestClient(String baseUri, ObjectMapper mapper, String leshanToken) {
+        this(baseUri, mapper, leshanToken, FIRST_RETRY_MS);
     }
 
-    IngestClient(String baseUri, ObjectMapper mapper, String gatewayToken, long firstRetryMs) {
-        if (gatewayToken == null || gatewayToken.isBlank()) {
-            throw new IllegalArgumentException("gatewayToken must not be blank");
+    IngestClient(String baseUri, ObjectMapper mapper, String leshanToken, long firstRetryMs) {
+        if (leshanToken == null || leshanToken.isBlank()) {
+            throw new IllegalArgumentException("leshanToken must not be blank");
         }
         this.baseUri = baseUri;
         this.mapper = mapper;
-        this.gatewayToken = gatewayToken.trim();
+        this.leshanToken = leshanToken.trim();
         this.firstRetryMs = firstRetryMs;
     }
 
@@ -87,7 +87,7 @@ public class IngestClient {
                 .timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
                 .header(RequestId.HEADER, trace.requestId())
-                .header(GATEWAY_TOKEN_HEADER, gatewayToken)
+                .header(LESHAN_TOKEN_HEADER, leshanToken)
                 .POST(HttpRequest.BodyPublishers.ofString(data))
                 .build();
         trace.at(log.atDebug(), "ingest.sending").log("POST to {}", request.uri());

@@ -39,13 +39,13 @@ class IngestClientTest {
         start(statuses, "test-token");
     }
 
-    private void start(List<Integer> statuses, String gatewayToken) throws IOException {
+    private void start(List<Integer> statuses, String leshanToken) throws IOException {
         BlockingQueue<Integer> answers = new LinkedBlockingQueue<>(statuses);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             String reqId = exchange.getRequestHeaders().getFirst(RequestId.HEADER);
             requestIds.add(reqId == null ? "" : reqId);
-            String token = exchange.getRequestHeaders().getFirst(IngestClient.GATEWAY_TOKEN_HEADER);
+            String token = exchange.getRequestHeaders().getFirst(IngestClient.LESHAN_TOKEN_HEADER);
             tokens.add(token == null ? "" : token);
             bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             Integer status = answers.poll();
@@ -54,7 +54,7 @@ class IngestClientTest {
         });
         server.start();
         client = new IngestClient(
-                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), gatewayToken, 10);
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), leshanToken, 10);
     }
 
     @AfterEach
@@ -126,17 +126,17 @@ class IngestClientTest {
     }
 
     @Test
-    void sendsGatewayTokenHeaderIncludingRetries() throws Exception {
-        start(List.of(503, 201), "secret-gateway-token");
+    void sendsLeshanTokenHeaderIncludingRetries() throws Exception {
+        start(List.of(503, 201), "secret-leshan-token");
         client.post(IngestClient.REGISTRATION, Map.of("ep", "dev-1"), "dev-1");
 
         assertEquals(2, received(2).size());
-        assertEquals("secret-gateway-token", tokens.poll(1, TimeUnit.SECONDS));
-        assertEquals("secret-gateway-token", tokens.poll(1, TimeUnit.SECONDS));
+        assertEquals("secret-leshan-token", tokens.poll(1, TimeUnit.SECONDS));
+        assertEquals("secret-leshan-token", tokens.poll(1, TimeUnit.SECONDS));
     }
 
     @Test
-    void rejectsBlankGatewayToken() {
+    void rejectsBlankLeshanToken() {
         ObjectMapper mapper = new ObjectMapper();
         assertThrows(IllegalArgumentException.class, () -> new IngestClient("http://127.0.0.1:8000", mapper, null));
         assertThrows(IllegalArgumentException.class, () -> new IngestClient("http://127.0.0.1:8000", mapper, "   "));

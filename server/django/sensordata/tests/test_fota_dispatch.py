@@ -264,7 +264,7 @@ class TestFotaDispatchAndReliability:
         mock_send.assert_not_called()
         mock_read5.assert_called_once_with(ep.endpoint)
 
-    def test_atomic_ingest_rolls_back_on_mid_batch_error(self, gateway_client):
+    def test_atomic_ingest_rolls_back_on_mid_batch_error(self, leshan_client):
         ep = EndpointFactory(endpoint="urn:fota:atomic")
         # First node is valid (3303/0/5700 FLOAT), second has mismatched type (STRING for FLOAT)
         payload = {
@@ -290,7 +290,7 @@ class TestFotaDispatchAndReliability:
                 }
             ],
         }
-        resp = gateway_client.post(
+        resp = leshan_client.post(
             reverse("post-timestamped-resource"),
             payload,
             content_type="application/json",

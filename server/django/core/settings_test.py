@@ -12,7 +12,7 @@ correctness. They should NOT be used in production.
 
 from .settings import *  # noqa: F403
 
-GATEWAY_TOKEN = "test-gateway-token"
+LESHAN_TOKEN = "test-leshan-token"
 
 # Use fast password hashing to speed up user creation in tests
 # MD5 is not secure but is 1000x faster than PBKDF2 - acceptable for tests

@@ -1998,7 +1998,7 @@ class TestEventArrayAndRawElements:
             reverse("post-single-resource"),
             payload,
             content_type="application/json",
-            headers={"X-Flownexus-Token": settings.GATEWAY_TOKEN},
+            headers={"X-Flownexus-Token": settings.LESHAN_TOKEN},
         )
         assert response.status_code == 201
         resource = Resource.objects.get(

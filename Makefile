@@ -41,7 +41,7 @@ system-test: checkpatch build-sim test-sim leshan-image django-image redis-image
 test-django:
 	cd server/django && uv run --extra test pytest sensordata/tests/ frontend/tests.py
 
-# Run the Leshan gateway unit tests with the Maven image of the Containerfile.
+# Run the Leshan server unit tests with the Maven image of the Containerfile.
 # The sources are copied inside the container; downloads stay in MAVEN_CACHE
 # (a volume, or a host directory that CI caches).
 MAVEN_CACHE ?= flownexus-maven-cache
@@ -101,7 +101,7 @@ test-sim:
 		west twister -T devtools/zephyr/client -p native_sim/native/64 \
 		-O devtools/zephyr/twister-out
 
-# Build the Leshan gateway image used by E2E, compose and deploy
+# Build the Leshan server image used by E2E, compose and deploy
 leshan-image:
 	$(CONTAINER_RUNTIME) build --build-arg REVISION=$$(git rev-parse HEAD) \
 		-t localhost/flownexus-leshan:latest \
@@ -120,7 +120,7 @@ redis-image:
 		-t localhost/flownexus-redis:latest \
 		-f server/redis/Dockerfile.redis server/redis
 
-# Check the Leshan gateway against the golden files in contract/gateway
+# Check the Leshan server against the golden files in contract/leshan
 test-contract: $(SIM_BINARY)
 	$(SYSTEM_TEST) devtools.zephyr.e2e.test_contract
 

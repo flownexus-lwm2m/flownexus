@@ -1,21 +1,21 @@
-Gateway contract golden files
+Leshan contract golden files
 =============================
 
-The files record the behavior of the Leshan gateway for a set of device
+The files record the behavior of the Leshan server for a set of device
 scenarios:
 
-- ``ingest/``: requests the gateway sends to the Django ingest Application
+- ``ingest/``: requests Leshan sends to the Django ingest Application
   Programming Interface (API).
-- ``command/``: the gateway's responses to Django's command requests, and
+- ``command/``: Leshan's responses to Django's command requests, and
   any ingest requests they cause.
 
 Both sides check against them:
 
 - **Producer:** ``devtools/zephyr/e2e/test_contract.py`` drives a native_sim
-  device against the Leshan image. The gateway posts to a recording sink
+  device against the Leshan image. Leshan posts to a recording sink
   instead of Django. The recorded requests and responses must equal the
   golden file.
-- **Consumer:** ``server/django/sensordata/tests/test_gateway_contract.py``
+- **Consumer:** ``server/django/sensordata/tests/test_leshan_contract.py``
   posts the ingest requests to the ingest API, answers ``send_operation``
   and the read of ``/3`` with the recorded responses, and checks the
   database.
@@ -42,9 +42,9 @@ Each file holds one scenario:
 ``steps``
   A list of steps. ``device`` lists the commands of the step, and
   ``requests`` lists the Hypertext Transfer Protocol (HTTP) requests
-  (``method``, ``path``, ``body``) the gateway sent after them, in order. A
+  (``method``, ``path``, ``body``) Leshan sent after them, in order. A
   command is a device shell command, ``sleep <seconds>`` on the host, or
-  ``http <METHOD> <path> [json]`` against the gateway command API.
+  ``http <METHOD> <path> [json]`` against the Leshan command API.
   ``responses`` lists the ``status`` and ``body`` of each ``http`` command.
 
 The recorder replaces volatile values with placeholders:
@@ -60,4 +60,4 @@ Placeholder        Replaces
 
 The Django tests substitute fixed values for the placeholders. To add a
 scenario, add it to ``SCENARIOS`` in ``test_contract.py``, record it, and
-add database checks to ``test_gateway_contract.py``.
+add database checks to ``test_leshan_contract.py``.

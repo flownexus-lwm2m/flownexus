@@ -10,7 +10,7 @@ processes and containers it started.
 See ``doc/source/developer/setup_and_testing.rst`` for Continuous Integration
 (CI) job mapping, ``doc/source/devices/fota.rst`` for the Firmware Over-the-Air
 (FOTA) lifecycle, and ``doc/source/reference/leshan_contract.rst`` for the
-gateway contract.
+Leshan contract.
 
 .. note::
 
@@ -55,7 +55,7 @@ Harness Architecture
 
 - **Producer contract test (``test_contract.py``):** Runs only the Leshan image
   with ``DATA_SENDER_URI`` pointed at a recording sink and checks recorded
-  requests against ``contract/gateway/`` (see ``contract/gateway/README.rst``).
+  requests against ``contract/leshan/`` (see ``contract/leshan/README.rst``).
 - **Scenarios (``test_scenarios.py``):** Uses the ``e2e_context`` fixture,
   drives the device via ``device.shell.command()``, and asserts state through
   ``DjangoApi`` and ``device.logs.wait_for()``.

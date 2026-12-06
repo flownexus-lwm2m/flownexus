@@ -280,7 +280,7 @@ jobs:
           name: zephyr-native-sim
           path: ${{ github.workspace }}/zephyr-bin
 
-      - name: Check gateway against golden files
+      - name: Check Leshan against golden files
         env:
           FLOWNEXUS_RUN_E2E: "1"
           FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/zephyr.exe
