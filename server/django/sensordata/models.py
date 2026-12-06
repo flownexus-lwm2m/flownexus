@@ -10,7 +10,7 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.utils import timezone
+from django.db.models.functions import Now
 
 
 class Site(models.Model):
@@ -48,7 +48,7 @@ class SiteMembership(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="site_memberships"
     )
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="memberships")
-    role = models.CharField(max_length=20, choices=Role.choices, default=Role.USER)
+    role = models.CharField(max_length=20, choices=Role, default=Role.USER)
 
     # Feature-based permissions
     can_view_overview = models.BooleanField(default=True)
@@ -63,7 +63,13 @@ class SiteMembership(models.Model):
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = ("user", "site")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "site"],
+                name="unique_site_membership",
+                violation_error_message="This user already has a membership for the selected site.",
+            )
+        ]
         ordering = ["-joined_at"]
 
     def __str__(self):
@@ -157,7 +163,11 @@ class ResourceType(models.Model):
     data_type = models.CharField(max_length=50, choices=TYPE_CHOICES)
 
     class Meta:
-        unique_together = ("object_id", "resource_id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["object_id", "resource_id"], name="unique_resource_type_path"
+            )
+        ]
 
     def __str__(self):
         return f"{self.object_id}/{self.resource_id} - {self.name}"
@@ -175,12 +185,7 @@ class Resource(models.Model):
     float_value = models.FloatField(null=True, blank=True)
     str_value = models.CharField(max_length=512, null=True, blank=True)
     binary_value = models.BinaryField(null=True, blank=True)
-    timestamp_created = models.DateTimeField(blank=True, null=True, db_index=True)
-
-    def save(self, *args, **kwargs):
-        if not self.timestamp_created:
-            self.timestamp_created = timezone.now()
-        super().save(*args, **kwargs)
+    timestamp_created = models.DateTimeField(blank=True, null=True, db_index=True, db_default=Now())
 
     def __str__(self):
         return f"{self.endpoint} - {self.resource_type} - {self.timestamp_created}"
@@ -220,7 +225,9 @@ class EventResource(models.Model):
     resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
 
     class Meta:
-        unique_together = ("event", "resource")
+        constraints = [
+            models.UniqueConstraint(fields=["event", "resource"], name="unique_event_resource")
+        ]
 
 
 class EndpointOperation(models.Model):
@@ -241,7 +248,7 @@ class EndpointOperation(models.Model):
     )
     status = models.CharField(
         max_length=100,
-        choices=Status.choices,
+        choices=Status,
         default=Status.QUEUED,
     )
     transmit_counter = models.IntegerField(default=0)
@@ -331,11 +338,11 @@ class FirmwareUpdate(models.Model):
     firmware = models.ForeignKey(Firmware, on_delete=models.PROTECT)
     status = models.CharField(
         max_length=20,
-        choices=Status.choices,
+        choices=Status,
         default=Status.PENDING,
     )
-    state = models.IntegerField(choices=State.choices, default=State.STATE_IDLE)
-    result = models.IntegerField(choices=Result.choices, default=Result.RESULT_DEFAULT)
+    state = models.IntegerField(choices=State, default=State.STATE_IDLE)
+    result = models.IntegerField(choices=Result, default=Result.RESULT_DEFAULT)
     failure_reason = models.TextField(blank=True, default="")
     completed_at = models.DateTimeField(null=True, blank=True)
     timestamp_created = models.DateTimeField(auto_now_add=True, blank=True)
