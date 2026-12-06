@@ -6,15 +6,9 @@
 import os
 
 from core.permissions import memberships_with_permission
+from sensordata.models import SiteMembership
 
-PERMISSION_FIELDS = (
-    "can_view_overview",
-    "can_view_firmware",
-    "can_view_data_analysis",
-    "can_manage_firmware",
-    "can_perform_operations",
-    "can_manage_devices",
-)
+PERMISSION_FIELDS = SiteMembership.PERMISSION_FIELDS
 
 
 def version(request):
