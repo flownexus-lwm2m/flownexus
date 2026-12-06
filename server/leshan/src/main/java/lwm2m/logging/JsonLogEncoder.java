@@ -29,7 +29,7 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.encoder.EncoderBase;
 
-/** Emits single-line JSON matching the FlowNexus structured log envelope. */
+/** Emits single-line JSON matching the flownexus structured log envelope. */
 public class JsonLogEncoder extends EncoderBase<ILoggingEvent> {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final DateTimeFormatter TS_FORMAT = DateTimeFormatter

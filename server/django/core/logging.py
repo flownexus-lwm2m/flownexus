@@ -192,7 +192,7 @@ def _default_event(record: logging.LogRecord) -> str:
 
 
 class JsonFormatter(logging.Formatter):
-    """Single-line JSON formatter implementing the FlowNexus log envelope."""
+    """Single-line JSON formatter implementing the flownexus log envelope."""
 
     def format(self, record: logging.LogRecord) -> str:
         ts = datetime.fromtimestamp(record.created, tz=UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")

@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-"""Interactive local release helper for FlowNexus.
+"""Interactive local release helper for flownexus.
 
 Validates repository state on ``main``, runs the full local verification gate,
 previews commits since the latest SemVer ``vX.Y.Z`` tag, prompts for
