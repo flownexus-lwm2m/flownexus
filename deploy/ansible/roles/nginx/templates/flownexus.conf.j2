@@ -189,8 +189,11 @@ server {
     ssl_certificate     {{ flownexus_tls_cert_dir }}/fullchain.pem;
     ssl_certificate_key {{ flownexus_tls_cert_dir }}/privkey.pem;
 
-    # Security headers
-    add_header X-Frame-Options "SAMEORIGIN" always;
+    # Security headers (hide Django duplicates so nginx sends one consistent set)
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header Referrer-Policy;
+    add_header X-Frame-Options "DENY" always;
     add_header X-XSS-Protection "1; mode=block" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
