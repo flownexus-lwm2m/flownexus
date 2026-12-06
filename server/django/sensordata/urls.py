@@ -7,13 +7,6 @@
 from django.urls import path
 
 from . import views
-from .views import (
-    PostCompositeResourceView,
-    PostRegistrationEventView,
-    PostSingleResourceView,
-    PostTimestampedResourceView,
-    # ResourceDataView
-)
 
 urlpatterns = [
     path("endpoints/", views.EndpointListView.as_view(), name="endpoint-list"),
@@ -40,12 +33,16 @@ urlpatterns = [
         views.EndpointOperationView.as_view(),
         name="endpoint-operations",
     ),
-    path("registration", PostRegistrationEventView.as_view(), name="post-registration-event"),
-    path("resource/single", PostSingleResourceView.as_view(), name="post-single-resource"),
-    path("resource/composite", PostCompositeResourceView.as_view(), name="post-composite-resource"),
+    path("registration", views.PostRegistrationEventView.as_view(), name="post-registration-event"),
+    path("resource/single", views.PostSingleResourceView.as_view(), name="post-single-resource"),
+    path(
+        "resource/composite",
+        views.PostCompositeResourceView.as_view(),
+        name="post-composite-resource",
+    ),
     path(
         "resource/timestamped",
-        PostTimestampedResourceView.as_view(),
+        views.PostTimestampedResourceView.as_view(),
         name="post-timestamped-resource",
     ),
 ]

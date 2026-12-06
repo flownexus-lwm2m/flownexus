@@ -49,97 +49,67 @@ def _api_actor(request) -> str:
     return "system"
 
 
+def _resource_data(resource) -> dict:
+    return {
+        "resource_id": resource.id,
+        "resource_type": str(resource.resource_type),
+        "value": resource.get_value(),
+        "timestamp_created": resource.timestamp_created,
+    }
+
+
 class IngestView(APIView):
     authentication_classes = []
     permission_classes = [HasGatewayToken]
+    endpoint_view: str
+    log_message: str
+
+    def post(self, request):
+        serializer = self.serializer_class(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)
+            with transaction.atomic():
+                serializer.save()
+        except ValidationError as exc:
+            log.warning(
+                "ingest.validation_failed",
+                self.log_message,
+                device_id=_extract_device_id(request.data),
+                endpoint_view=self.endpoint_view,
+                errors=exc.detail,
+            )
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+        return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
 
 
 class PostRegistrationEventView(IngestView):
     """API View for a registration, registration update, or deregistration."""
 
     serializer_class = RegistrationEventSerializer
-
-    def post(self, request):
-        serializer = self.serializer_class(data=request.data)
-        if not serializer.is_valid():
-            log.warning(
-                "ingest.validation_failed",
-                "Invalid registration event payload",
-                device_id=_extract_device_id(request.data),
-                endpoint_view="registration",
-                errors=serializer.errors,
-            )
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        with transaction.atomic():
-            serializer.save()
-        return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
+    endpoint_view = "registration"
+    log_message = "Invalid registration event payload"
 
 
 class PostSingleResourceView(IngestView):
     """API View for posting a single resource."""
 
     serializer_class = SingleResourceSerializer
-
-    def post(self, request):
-        serializer = self.serializer_class(data=request.data)
-        try:
-            if serializer.is_valid(raise_exception=True):
-                with transaction.atomic():
-                    serializer.save()
-                return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
-        except ValidationError as exc:
-            log.warning(
-                "ingest.validation_failed",
-                "Invalid single resource payload",
-                device_id=_extract_device_id(request.data),
-                endpoint_view="single_resource",
-                errors=exc.detail,
-            )
-            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+    endpoint_view = "single_resource"
+    log_message = "Invalid single resource payload"
 
 
 class PostCompositeResourceView(IngestView):
     """API View for posting a composite resource."""
 
     serializer_class = CompositeResourceSerializer
-
-    def post(self, request):
-        serializer = self.serializer_class(data=request.data)
-        try:
-            if serializer.is_valid(raise_exception=True):
-                with transaction.atomic():
-                    serializer.save()
-                return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
-        except ValidationError as exc:
-            log.warning(
-                "ingest.validation_failed",
-                "Invalid composite resource payload",
-                device_id=_extract_device_id(request.data),
-                endpoint_view="composite_resource",
-                errors=exc.detail,
-            )
-            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+    endpoint_view = "composite_resource"
+    log_message = "Invalid composite resource payload"
 
 
 class PostTimestampedResourceView(IngestView):
     serializer_class = TimestampedResourceSerializer
-
-    def post(self, request):
-        serializer = TimestampedResourceSerializer(data=request.data, many=False)
-        try:
-            if serializer.is_valid(raise_exception=True):
-                with transaction.atomic():
-                    serializer.save()
-                return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
-        except ValidationError as exc:
-            log.warning(
-                "ingest.validation_failed",
-                "Invalid timestamped resource payload",
-                device_id=_extract_device_id(request.data),
-                endpoint_view="timestamped_resource",
-                errors=exc.detail,
-            )
-            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+    endpoint_view = "timestamped_resource"
+    log_message = "Invalid timestamped resource payload"
 
 
 class EndpointListView(APIView):
@@ -192,17 +162,8 @@ class EndpointResourceListView(APIView):
     )
     def get(self, request, endpoint_id):
         endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
-        resources = Resource.objects.filter(endpoint=endpoint)
-        data = [
-            {
-                "resource_id": r.id,
-                "resource_type": str(r.resource_type),
-                "value": r.get_value(),
-                "timestamp_created": r.timestamp_created,
-            }
-            for r in resources
-        ]
-        return Response(data)
+        resources = Resource.objects.filter(endpoint=endpoint).select_related("resource_type")
+        return Response([_resource_data(r) for r in resources])
 
 
 class EndpointResourceDetailView(APIView):
@@ -217,13 +178,7 @@ class EndpointResourceDetailView(APIView):
     def get(self, request, endpoint_id, resource_id):
         endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
         resource = get_object_or_404(Resource, endpoint=endpoint, id=resource_id)
-        data = {
-            "resource_id": resource.id,
-            "resource_type": str(resource.resource_type),
-            "value": resource.get_value(),
-            "timestamp_created": resource.timestamp_created,
-        }
-        return Response(data)
+        return Response(_resource_data(resource))
 
 
 class EndpointFirmwareView(APIView):
