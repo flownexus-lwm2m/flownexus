@@ -240,7 +240,8 @@ Data Visibility
 Within a single deployment, the system controls data visibility per Site:
 
 * Users cannot see devices from Sites they don't belong to
-* API responses are filtered by Site membership
+* Dashboard JSON responses are filtered by Site membership (internal
+  ``/flownexus/ingest/endpoints/`` routes require a Global Admin account)
 * Database queries automatically apply Site filters
 * Multi-site users see aggregated data when "All Sites" is selected
 

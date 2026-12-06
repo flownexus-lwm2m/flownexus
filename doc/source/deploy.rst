@@ -435,6 +435,8 @@ File Locations
      - ``/var/www/flownexus/landing/``, ``/var/www/flownexus/docs/``
    * - Django settings, secret key
      - ``~flownexus/.config/flownexus/django.env``, ``env`` (mode ``0600``)
+   * - Shared gateway token
+     - ``~flownexus/.config/flownexus/gateway.env`` (mode ``0600``)
    * - Quadlets
      - ``~flownexus/.config/containers/systemd/``
    * - Release record

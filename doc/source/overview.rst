@@ -17,7 +17,7 @@ Features
 * The system should show how to add data to a database and visualize it in a
   web application.
 * The web application has to support a secure login and basic user management.
-* Certificate based authentication and encryption.
+* Certificate-based authentication and encryption (planned).
 * Server to read resources from IoT Device and receive LwM2M Send data.
 * Server to write resources to IoT Devices.
 * OTA Update.

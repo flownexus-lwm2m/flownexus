@@ -1,0 +1,29 @@
+component horizontal
+size medium
+
+block operator col=0 row=0 : Operator | SSH
+block browser col=0 row=1 : Browser | Users
+block devices col=0 row=2 : Devices | LwM2M
+
+component ro_proxy col=1 row=0 : nginx RO Proxy | 127.0.0.1:9430
+component nginx col=1 row=1 : nginx :443 | web & /binaries/
+
+node loopback col=2 row=0 : Localhost (127.0.0.1) {
+  component vlogs col=0 row=0 : VictoriaLogs | :9428 / :9429
+  component django col=0 row=1 : Django | :8000
+}
+
+node container col=2 row=1 : Podman {
+  component leshan col=0 row=0 : Leshan | :8080 (no auth)
+  component queue col=0 row=1 : Celery & Redis | no auth
+}
+
+uses operator -> ro_proxy : SSH tunnel
+uses ro_proxy -> vlogs : read-only
+uses browser -> nginx : HTTPS
+uses nginx -> django : proxy
+uses devices.n -> nginx.s : HTTPS /binaries/
+uses devices -> leshan : 5683/udp (no DTLS)
+uses leshan -> django : ingest + token
+uses django.e -> queue.e : tasks
+uses queue -> leshan : commands

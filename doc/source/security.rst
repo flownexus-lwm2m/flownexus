@@ -3,22 +3,78 @@
 Security
 ========
 
-This chapter documents security defaults and trade-offs in the single-host
-production deployment that operators may want to adjust.
+This chapter documents security boundaries, defaults, and operator controls in
+the single-host production deployment.
 
-.. note::
+Security Boundaries and Defaults
+--------------------------------
 
-   This chapter is a work in progress. Additional topics (deploy user
-   privileges, Lightweight M2M (LwM2M) transport security, firmware endpoint
-   access, firewall rules, and off-host audit log shipping) will be added in
-   future revisions.
+.. mgram:: diagrams/security_boundaries.mgram
+   :caption: Network and authentication boundaries on a production host
+
+The Ansible deployment isolates internal services on the host and applies
+fail-closed production defaults:
+
+- **Host firewall:** ``ufw`` allows only Secure Shell (SSH), ``80/tcp``,
+  ``443/tcp``, and ``5683/udp``.
+- **Public web edge:** nginx terminates Hypertext Transfer Protocol Secure
+  (HTTPS), redirects plain Hypertext Transfer Protocol (HTTP) to HTTPS, blocks
+  ``/flownexus/ingest`` on the dashboard host with HTTP ``403``, and
+  rate-limits ``/accounts/login/`` and ``/admin/login/`` to 10 requests/min
+  per IP (burst 10, HTTP ``429``).
+- **Internal API access:** ``/flownexus/ingest/endpoints/`` requires a Global
+  Admin account in all modes and is reachable only on the host. Leshan
+  authenticates ingest requests to Django with ``FLOWNEXUS_GATEWAY_TOKEN``
+  (see :doc:`/architecture/gateway_contract`); on a token mismatch Django
+  returns ``403`` and Leshan drops the request without retry.
+- **Production Django defaults (``DJANGO_DEBUG=False``):**
+
+  - Marks session and Cross-Site Request Forgery (CSRF) cookies ``Secure`` and
+    trusts ``X-Forwarded-Proto`` from nginx.
+  - Refuses to start if ``DJANGO_SECRET_KEY`` is the development default, if
+    ``FLOWNEXUS_GATEWAY_TOKEN`` is empty, or if ``DJANGO_ALLOWED_HOSTS`` is
+    empty or contains ``*``.
+
+Known Limitations
+.................
+
+- **Unencrypted CoAP (``5683/udp``):** Lightweight M2M (LwM2M) Constrained
+  Application Protocol (CoAP) traffic reaches Leshan without Datagram
+  Transport Layer Security (DTLS). Restrict access at the firewall or network
+  layer if your deployment requires device-level transport protection.
+- **Trusted container network:** Leshan's command API (``:8080``) and Redis
+  (``:6379``) have no authentication; isolation relies on the private Podman
+  network and ``ufw``.
+- **Public firmware downloads:** The firmware host serves concrete files under
+  ``/binaries/`` without authentication.
+
+First-Boot Checklist and Secret Management
+------------------------------------------
+
+Operators should verify these credentials and secret files on a production
+host (see :doc:`/deploy` for full file locations):
+
+- **Default admin password:** When the database has no users,
+  ``django_start.sh migrate`` loads ``db_initial_data.json``, which creates an
+  ``admin`` superuser with a default password. Change it immediately after the
+  first deployment on the profile page or in Django admin.
+- **Gateway token:** On the first deployment, Ansible generates a host-local
+  64-character ``FLOWNEXUS_GATEWAY_TOKEN`` in
+  ``~flownexus/.config/flownexus/gateway.env`` (mode ``0600``) and keeps it
+  across upgrades. To rotate the token, remove ``gateway.env`` on the host and
+  redeploy so Ansible generates a new value and restarts Django, Celery, and
+  Leshan.
+- **Django secret key:** Ansible stores ``DJANGO_SECRET_KEY`` in
+  ``~flownexus/.config/flownexus/env`` (mode ``0600``) and does not pass this
+  file to Leshan. Override or rotate it through the ``DJANGO_SECRET_KEY``
+  deployment secret.
 
 SSH Port Forwarding for Log Access
 ----------------------------------
 
-The Ansible playbook enables scoped Secure Shell (SSH) local port forwarding
-for the deploy user by default so operators can inspect VictoriaLogs without
-exposing a public log endpoint.
+The Ansible playbook enables scoped SSH local port forwarding for the deploy
+user by default so operators can inspect VictoriaLogs without exposing a public
+log endpoint.
 
 Default Configuration
 .....................

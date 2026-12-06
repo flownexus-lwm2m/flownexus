@@ -21,7 +21,13 @@ their format and how to re-record them.
      - ``LESHAN_URI`` on Django (default ``http://0.0.0.0:8080``); the gateway
        listens on port 8080
 
-Both APIs have no authentication. Run them on an internal network only.
+Leshan sends the value of ``FLOWNEXUS_GATEWAY_TOKEN`` in the
+``X-Flownexus-Token`` header on every ingest request. Django rejects ingest
+requests without a matching token with ``403`` (failing closed when
+``FLOWNEXUS_GATEWAY_TOKEN`` is empty), and the gateway exits at startup if
+``FLOWNEXUS_GATEWAY_TOKEN`` is unset or blank. The command API has no
+authentication and runs only on the private container network (no host port is
+published in production).
 
 Ingest API
 ----------
@@ -125,8 +131,9 @@ golden files exist for these formats.
 Responses and Delivery
 ......................
 
-Django answers ``201`` for a stored request and ``400`` for an invalid body.
-The gateway handles the result as follows:
+Django answers ``201`` for a stored request, ``400`` for an invalid body, and
+``403`` for a missing or invalid ``X-Flownexus-Token``. The gateway handles the
+result as follows:
 
 - ``2xx``: the request is complete.
 - ``4xx``: the gateway logs the error and drops the request.

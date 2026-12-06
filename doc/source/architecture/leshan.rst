@@ -14,6 +14,7 @@ use this Containerfile.
   host:~/workspace/flownexus$ make leshan-image
   host:~/workspace/flownexus$ podman run --rm -p 5683:5683/udp -p 8080:8080 \
       -e DATA_SENDER_URI=http://host.containers.internal:8000 \
+      -e FLOWNEXUS_GATEWAY_TOKEN=dev-gateway-token \
       localhost/flownexus-leshan:latest
 
 The gateway listens on CoAP port 5683/udp and on HTTP port 8080. These ports
