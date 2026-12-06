@@ -237,7 +237,7 @@ class TestHttpMiddlewareAndHealthz:
         req = RequestFactory().get("/boom")
         req.request_id = "req-500-trace"
         resp = server_error(req)
-        body = resp.content.decode("utf-8")
+        body = resp.text
 
         assert resp.status_code == 500
         assert "req-500-trace" in body

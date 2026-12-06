@@ -1151,7 +1151,7 @@ class TestDataAnalysisView:
                 time_range="all",
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert response.status_code == 200
         assert data["count"] == 3
         assert len(data["data"]) == 3
@@ -1175,7 +1175,7 @@ class TestDataAnalysisView:
                 time_range="all",
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["multi_endpoint"] is True
         assert data["count"] == 2
 
@@ -1194,7 +1194,7 @@ class TestDataAnalysisView:
                 time_range="all",
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["is_numeric"] is False
 
     def test_json_string_resource_type_is_not_numeric(self, client):
@@ -1214,7 +1214,7 @@ class TestDataAnalysisView:
                 time_range="all",
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["is_numeric"] is False
 
     # ------------------------------------------------------------------
@@ -1244,7 +1244,7 @@ class TestDataAnalysisView:
                 time_range="1h",
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["count"] == 1
 
     def test_json_custom_range_inclusive_of_to_minute(self, client):
@@ -1269,7 +1269,7 @@ class TestDataAnalysisView:
                 time_to=now.strftime("%Y-%m-%dT12:01"),
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["count"] == 1, "Reading at 12:01:30 should be included when to=12:01"
 
     def test_json_custom_range_excludes_reading_outside_window(self, client):
@@ -1292,7 +1292,7 @@ class TestDataAnalysisView:
                 time_to=base.strftime("%Y-%m-%dT12:00"),
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["count"] == 0
 
     # ------------------------------------------------------------------
@@ -1394,7 +1394,7 @@ class TestDataAnalysisView:
                 time_range="all",
             )
         )
-        data = json.loads(response.content)
+        data = response.json()
         returned_endpoints = {item["endpoint"] for item in data["data"]}
         assert own_ep.endpoint in returned_endpoints
         assert other_ep.endpoint not in returned_endpoints
@@ -1674,7 +1674,7 @@ class TestDataAnalysisExport:
         )
 
         assert response.status_code == 400
-        body = json.loads(response.content)
+        body = response.json()
         assert "error" in body
         assert "rows" in body["error"].lower()
 
@@ -1725,7 +1725,7 @@ class TestEventArrayAndRawElements:
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["data"]["pm_press_avg"] == [10, 20, 30]
 
     def test_json_scalar_not_promoted_to_list(self, client):
@@ -1741,7 +1741,7 @@ class TestEventArrayAndRawElements:
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["data"]["pm_result_code"] == 42
 
     def test_json_opaque_resource_shows_raw_marker_with_size(self, client):
@@ -1758,7 +1758,7 @@ class TestEventArrayAndRawElements:
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["data"]["pm_press_raw"] == "<raw: 4 bytes>"
 
     def test_json_opaque_null_shows_na_marker(self, client):
@@ -1773,7 +1773,7 @@ class TestEventArrayAndRawElements:
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["data"]["pm_press_raw"] == "<raw: N/A>"
 
     def test_json_opaque_empty_blob_shows_zero_bytes(self, client):
@@ -1788,7 +1788,7 @@ class TestEventArrayAndRawElements:
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["data"]["pm_press_raw"] == "<raw: 0 bytes>"
 
     def test_json_mixed_event_all_element_types(self, client):
@@ -1828,7 +1828,7 @@ class TestEventArrayAndRawElements:
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
         )
-        event_data = json.loads(response.content)["events"][0]["data"]
+        event_data = response.json()["events"][0]["data"]
         assert event_data["pm_result_code"] == 0
         assert event_data["pm_result_string"] == "OK"
         assert event_data["pm_press_avg"] == [100, 200]
@@ -2098,7 +2098,7 @@ class TestPumpMonitorView:
         _create_pm_event(ep, raw_bytes=b"\x0a\x14\x1e")
 
         response = client_obj.get(_pm_url(format="json", endpoint=ep.endpoint, time_range="all"))
-        data = json.loads(response.content)
+        data = response.json()
         assert len(data["events"]) == 1
         assert data["events"][0]["sample_count"] == 3
 
@@ -2108,7 +2108,7 @@ class TestPumpMonitorView:
         _create_pm_event(ep, attach_raw=False)
 
         response = client_obj.get(_pm_url(format="json", endpoint=ep.endpoint, time_range="all"))
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["sample_count"] == 0
 
     def test_json_event_with_null_binary_shows_zero_samples(self, client):
@@ -2117,7 +2117,7 @@ class TestPumpMonitorView:
         _create_pm_event(ep, raw_bytes=None)
 
         response = client_obj.get(_pm_url(format="json", endpoint=ep.endpoint, time_range="all"))
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["sample_count"] == 0
 
     def test_json_event_with_empty_binary_shows_zero_samples(self, client):
@@ -2126,7 +2126,7 @@ class TestPumpMonitorView:
         _create_pm_event(ep, raw_bytes=b"")
 
         response = client_obj.get(_pm_url(format="json", endpoint=ep.endpoint, time_range="all"))
-        data = json.loads(response.content)
+        data = response.json()
         assert data["events"][0]["sample_count"] == 0
 
     def test_json_filters_by_endpoint(self, client):
@@ -2137,7 +2137,7 @@ class TestPumpMonitorView:
         _create_pm_event(ep2, raw_bytes=b"\x02\x03")
 
         response = client_obj.get(_pm_url(format="json", endpoint=ep1.endpoint, time_range="all"))
-        data = json.loads(response.content)
+        data = response.json()
         assert len(data["events"]) == 1
         assert data["events"][0]["endpoint"] == ep1.endpoint
 
@@ -2149,7 +2149,7 @@ class TestPumpMonitorView:
         _create_pm_event(ep2, raw_bytes=b"\x02")
 
         response = client_obj.get(_pm_url(format="json", endpoint="all", time_range="all"))
-        data = json.loads(response.content)
+        data = response.json()
         assert len(data["events"]) == 2
 
     def test_json_excludes_non_pump_events(self, client):
@@ -2159,7 +2159,7 @@ class TestPumpMonitorView:
         EventFactory(endpoint=ep, event_type="9999")  # not a pump event
 
         response = client_obj.get(_pm_url(format="json", endpoint=ep.endpoint, time_range="all"))
-        data = json.loads(response.content)
+        data = response.json()
         assert len(data["events"]) == 1
 
     # ------------------------------------------------------------------
@@ -2174,7 +2174,7 @@ class TestPumpMonitorView:
         response = client_obj.get(
             _pm_url(format="detail", event_id=event.id, endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["sample_count"] == 2
         assert len(data["chart_data"]) == 2
         assert data["chart_data"][0]["x"] == 0.0
@@ -2190,7 +2190,7 @@ class TestPumpMonitorView:
         response = client_obj.get(
             _pm_url(format="detail", event_id=event.id, endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["sample_count"] == 0
         assert data["chart_data"] == []
 
@@ -2202,7 +2202,7 @@ class TestPumpMonitorView:
         response = client_obj.get(
             _pm_url(format="detail", event_id=event.id, endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["sample_count"] == 0
         assert data["chart_data"] == []
 
@@ -2226,7 +2226,7 @@ class TestPumpMonitorView:
         response = client_obj.get(
             _pm_url(format="detail", event_id=event.id, endpoint=ep.endpoint, time_range="all")
         )
-        data = json.loads(response.content)
+        data = response.json()
         assert data["endpoint"] == ep.endpoint
         assert "time" in data
 
