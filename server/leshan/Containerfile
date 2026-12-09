@@ -15,7 +15,10 @@ LABEL org.opencontainers.image.title="flownexus-leshan" \
       org.opencontainers.image.description="flownexus Leshan LwM2M server" \
       org.opencontainers.image.source="https://github.com/flownexus-lwm2m/flownexus" \
       org.opencontainers.image.revision="${REVISION}"
-RUN useradd --system --uid 10001 --no-create-home leshan
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home leshan
 COPY --from=build /build/target/leshan-svr.jar /app/leshan-svr.jar
 USER leshan
 EXPOSE 5683/udp 8080

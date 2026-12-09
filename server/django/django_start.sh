@@ -5,9 +5,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Usage: django_start.sh <command>...
-#   migrate  Apply migrations and load initial data into an empty database
-#   web      Run the ASGI server
-#   worker   Run the Celery worker
+#   migrate             Apply migrations and load initial data into an empty database
+#   web                 Run the ASGI server
+#   worker              Run the Celery worker
+#   healthcheck         Check the local ASGI /healthz endpoint
+#   worker-healthcheck  Ping the local Celery worker
 # Commands run in order; the last one replaces the shell.
 
 set -eu
@@ -34,6 +36,12 @@ run() {
         worker)
             # gevent keeps memory low; the worker mostly waits for HTTP responses.
             exec celery -A core -q worker -P gevent -c 100
+            ;;
+        healthcheck)
+            exec python -c "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5); sys.exit(0 if r.status == 200 else 1)"
+            ;;
+        worker-healthcheck)
+            exec celery -A core inspect ping -d "celery@$(uname -n)" --timeout=5
             ;;
         *)
             echo "Unknown command: $1" >&2

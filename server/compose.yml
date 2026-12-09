@@ -48,7 +48,7 @@ services:
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      test: ["CMD", "/django/django_start.sh", "healthcheck"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -80,6 +80,12 @@ services:
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/django/django_start.sh", "worker-healthcheck"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 45s
     depends_on:
       - django
 
@@ -124,11 +130,11 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 20s
 
 # Define the custom network
 networks:

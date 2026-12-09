@@ -21,11 +21,12 @@ Volume={{ flownexus_web_root }}/binaries:/var/www/flownexus/binaries:z
 EnvironmentFile={{ flownexus_config_dir }}/django.env
 EnvironmentFile={{ flownexus_config_dir }}/env
 EnvironmentFile={{ flownexus_config_dir }}/leshan.env
-HealthCmd=python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"
+HealthCmd=/django/django_start.sh healthcheck
 HealthInterval=30s
 HealthTimeout=10s
 HealthRetries=3
 HealthStartPeriod=30s
+HealthOnFailure=kill
 
 [Service]
 Restart=always

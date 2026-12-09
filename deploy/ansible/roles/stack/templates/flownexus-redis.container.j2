@@ -17,6 +17,8 @@ HealthCmd=redis-cli ping
 HealthInterval=10s
 HealthTimeout=3s
 HealthRetries=5
+HealthStartPeriod=10s
+HealthOnFailure=kill
 
 [Service]
 Restart=always

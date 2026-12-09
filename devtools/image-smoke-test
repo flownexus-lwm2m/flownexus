@@ -138,6 +138,12 @@ done
 printf '%s\n' "Checking Leshan from Django..."
 expect_status GET "http://$leshan:8080/health" 200
 
+printf '%s\n' "Checking container healthcheck commands..."
+"$runtime" exec "$redis" redis-cli ping | grep -q PONG
+"$runtime" exec "$leshan" curl -fsS http://127.0.0.1:8080/health > /dev/null
+"$runtime" exec "$django" /django/django_start.sh healthcheck
+"$runtime" exec "$celery" /django/django_start.sh worker-healthcheck > /dev/null
+
 printf '%s\n' "Checking unauthenticated internal API rejection..."
 expect_status POST http://127.0.0.1:8000/flownexus/ingest/registration 403
 expect_status GET http://127.0.0.1:8000/flownexus/ingest/endpoints/ 403
