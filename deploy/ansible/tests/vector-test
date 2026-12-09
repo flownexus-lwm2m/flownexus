@@ -48,4 +48,92 @@ prod_conf="$work/vector.yaml"
 validate_config "production vector.yaml.j2" "$prod_conf"
 validate_config "dev vector-dev.yaml" "$repo_root/server/observability/vector-dev.yaml"
 
+test_conf="$work/vector-unit-tests.yaml"
+cp "$prod_conf" "$test_conf"
+cat >> "$test_conf" <<'EOF'
+
+tests:
+  - name: systemd unit failure becomes ERROR
+    inputs:
+      - insert_at: parse_systemd_lifecycle
+        type: log
+        log_fields:
+          USER_UNIT: flownexus-django.service
+          PRIORITY: "4"
+          message: "flownexus-django.service: Failed with result 'signal'."
+    outputs:
+      - extract_from: parse_systemd_lifecycle
+        conditions:
+          - type: vrl
+            source: |
+              .level == "ERROR" && .service == "django" && .event == "systemd.unit_failed" && .category == "ops"
+
+  - name: systemd non-zero main process exit becomes ERROR
+    inputs:
+      - insert_at: parse_systemd_lifecycle
+        type: log
+        log_fields:
+          USER_UNIT: flownexus-leshan.service
+          PRIORITY: "5"
+          message: "flownexus-leshan.service: Main process exited, code=killed, status=9/KILL"
+    outputs:
+      - extract_from: parse_systemd_lifecycle
+        conditions:
+          - type: vrl
+            source: |
+              .level == "ERROR" && .service == "leshan" && .event == "systemd.unit_failed"
+
+  - name: systemd scheduled restart becomes WARNING
+    inputs:
+      - insert_at: parse_systemd_lifecycle
+        type: log
+        log_fields:
+          USER_UNIT: flownexus-django.service
+          PRIORITY: "6"
+          message: "flownexus-django.service: Scheduled restart job, restart counter is at 1."
+    outputs:
+      - extract_from: parse_systemd_lifecycle
+        conditions:
+          - type: vrl
+            source: |
+              .level == "WARNING" && .service == "django" && .event == "systemd.unit_restart"
+
+  - name: systemd normal start stays INFO
+    inputs:
+      - insert_at: parse_systemd_lifecycle
+        type: log
+        log_fields:
+          USER_UNIT: flownexus-django.service
+          PRIORITY: "6"
+          message: "Started flownexus-django.service - flownexus Django web application."
+    outputs:
+      - extract_from: parse_systemd_lifecycle
+        conditions:
+          - type: vrl
+            source: |
+              .level == "INFO" && .service == "django" && .event == "systemd.lifecycle"
+
+  - name: container stderr non-JSON maps to ERROR via journald PRIORITY
+    inputs:
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-django.service
+          PRIORITY: "3"
+          message: "Traceback (most recent call last):"
+    outputs:
+      - extract_from: parse_journald
+        conditions:
+          - type: vrl
+            source: |
+              .level == "ERROR" && .service == "django" && .event == "django.log"
+EOF
+
+printf '%s\n' "== unit tests vector.yaml.j2"
+"$runtime" rm -f "$container" > /dev/null 2>&1 || true
+"$runtime" create --name "$container" "$vector_image" \
+    test /tmp/vector-unit-tests.yaml > /dev/null
+"$runtime" cp "$test_conf" "$container:/tmp/vector-unit-tests.yaml"
+"$runtime" start -a "$container"
+
 printf '%s\n' "vector tests passed"

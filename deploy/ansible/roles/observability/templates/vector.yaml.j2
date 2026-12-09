@@ -18,6 +18,18 @@ sources:
         - flownexus-leshan.service
         - flownexus-redis.service
 
+  flownexus_systemd_lifecycle:
+    type: journald
+    since_now: true
+    include_matches:
+      USER_UNIT:
+        - flownexus-django.service
+        - flownexus-celery.service
+        - flownexus-leshan.service
+        - flownexus-redis.service
+        - flownexus-victorialogs-ops.service
+        - flownexus-victorialogs-audit.service
+
   nginx_access:
     type: file
     include:
@@ -73,14 +85,79 @@ transforms:
           .msg = raw_msg
         }
       } else {
+        prio = to_int(.PRIORITY) ?? 6
+        level = if prio <= 3 {
+          "ERROR"
+        } else if prio == 4 {
+          "WARNING"
+        } else {
+          "INFO"
+        }
         . = {
           "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
-          "level": "INFO",
+          "level": level,
           "service": fallback_service,
           "category": "ops",
           "event": fallback_service + ".log",
           "msg": raw_msg,
         }
+      }
+
+  parse_systemd_lifecycle:
+    type: remap
+    inputs:
+      - flownexus_systemd_lifecycle
+    source: |
+      raw_msg = string(.message) ?? ""
+      if strip_whitespace(raw_msg) == "" {
+        abort
+      }
+      unit = string(.USER_UNIT) ?? ""
+      service = if unit == "flownexus-django.service" {
+        "django"
+      } else if unit == "flownexus-celery.service" {
+        "celery"
+      } else if unit == "flownexus-leshan.service" {
+        "leshan"
+      } else if unit == "flownexus-redis.service" {
+        "redis"
+      } else if unit == "flownexus-victorialogs-ops.service" {
+        "victorialogs-ops"
+      } else if unit == "flownexus-victorialogs-audit.service" {
+        "victorialogs-audit"
+      } else {
+        "systemd"
+      }
+
+      prio = to_int(.PRIORITY) ?? 6
+      is_failure = contains(raw_msg, "Failed with result") ||
+        contains(raw_msg, "OOM killer") ||
+        contains(raw_msg, "oom-kill") ||
+        (contains(raw_msg, "Main process exited") && !contains(raw_msg, "status=0/SUCCESS"))
+      is_restart = contains(raw_msg, "Scheduled restart job")
+
+      level = if is_failure || prio <= 3 {
+        "ERROR"
+      } else if is_restart || prio == 4 {
+        "WARNING"
+      } else {
+        "INFO"
+      }
+      event = if is_failure {
+        "systemd.unit_failed"
+      } else if is_restart {
+        "systemd.unit_restart"
+      } else {
+        "systemd.lifecycle"
+      }
+
+      . = {
+        "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
+        "level": level,
+        "service": service,
+        "category": "ops",
+        "event": event,
+        "msg": raw_msg,
       }
 
   parse_nginx_access:
@@ -146,6 +223,7 @@ sinks:
     type: http
     inputs:
       - parse_journald
+      - parse_systemd_lifecycle
       - parse_nginx_access
       - parse_nginx_error
     uri: "http://127.0.0.1:9428/ops/insert/jsonline?_stream_fields=service,category&_msg_field=msg&_time_field=ts"
