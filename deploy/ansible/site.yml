@@ -9,13 +9,35 @@
   roles:
     - role: flownexus
       tags: [always]
-    - role: host
+
+  tasks:
+    - name: Ensure Vector APT signing key is current before APT cache refresh
+      ansible.builtin.import_role:
+        name: observability
+        tasks_from: apt_repo.yml
+      tags: [host, observability]
+
+    - name: Configure host
+      ansible.builtin.import_role:
+        name: host
       tags: [host]
-    - role: nginx
+
+    - name: Configure nginx
+      ansible.builtin.import_role:
+        name: nginx
       tags: [nginx]
-    - role: static
+
+    - name: Sync static sites
+      ansible.builtin.import_role:
+        name: static
       tags: [static]
-    - role: stack
+
+    - name: Deploy container stack
+      ansible.builtin.import_role:
+        name: stack
       tags: [stack]
-    - role: observability
+
+    - name: Configure observability
+      ansible.builtin.import_role:
+        name: observability
       tags: [observability]

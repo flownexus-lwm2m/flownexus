@@ -62,47 +62,8 @@
 - name: Install and configure host Vector
   become: true
   block:
-    - name: Install Vector APT prerequisites
-      ansible.builtin.apt:
-        name:
-          - apt-transport-https
-          - ca-certificates
-          - gnupg
-        state: present
-
-    - name: Create Vector APT key fragment directory
-      ansible.builtin.file:
-        path: /usr/share/keyrings/datadog-vector-keys.d
-        state: directory
-        mode: "0755"
-
-    - name: Download Vector APT repository signing keys
-      ansible.builtin.get_url:
-        url: "https://keys.datadoghq.com/{{ item }}"
-        dest: "/usr/share/keyrings/datadog-vector-keys.d/{{ item }}"
-        mode: "0644"
-      loop:
-        - DATADOG_APT_KEY_CURRENT.public
-        - DATADOG_APT_KEY_C0962C7D.public
-        - DATADOG_APT_KEY_F14F620E.public
-
-    - name: Assemble Datadog/Vector APT keyring
-      ansible.builtin.assemble:
-        src: /usr/share/keyrings/datadog-vector-keys.d
-        dest: /usr/share/keyrings/datadog-archive-keyring.asc
-        remote_src: true
-        delimiter: "\n"
-        mode: "0644"
-
     - name: Configure Vector APT repository
-      ansible.builtin.deb822_repository:
-        name: vector
-        types: [deb]
-        uris: https://apt.vector.dev
-        suites: [stable]
-        components: [vector-0]
-        signed_by: /usr/share/keyrings/datadog-archive-keyring.asc
-        state: present
+      ansible.builtin.import_tasks: apt_repo.yml
 
     - name: Install Vector package
       ansible.builtin.apt:

@@ -61,6 +61,8 @@ flownexus_firmware_relative_uri: false
 
 # Observability (VictoriaLogs + Vector + localhost read-only proxy)
 flownexus_victorialogs_image: "docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1"
+flownexus_vector_apt_key_url: "https://install.datadoghq.com/vector/keys/vector-packages.asc"
+flownexus_vector_apt_key_sha256: "7d48a7cf9516a530f482194e08afca5e18f91a928c922c99e8f92f9abb699168"
 flownexus_observability_proxy_port: 9430
 flownexus_manage_ssh_observability: true
 

@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+
+- name: Configure Vector APT repository and pinned signing key
+  become: true
+  block:
+    - name: Download pinned Vector APT repository signing key
+      ansible.builtin.get_url:
+        url: "{{ flownexus_vector_apt_key_url }}"
+        dest: /usr/share/keyrings/vector-archive-keyring.asc
+        checksum: "sha256:{{ flownexus_vector_apt_key_sha256 }}"
+        mode: "0644"
+
+    - name: Configure Vector APT repository
+      ansible.builtin.deb822_repository:
+        name: vector
+        types: [deb]
+        uris: https://apt.vector.dev
+        suites: [stable]
+        components: [vector-0]
+        signed_by: /usr/share/keyrings/vector-archive-keyring.asc
+        state: present
+
+    - name: Remove legacy Datadog APT keyring files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /usr/share/keyrings/datadog-archive-keyring.asc
+        - /usr/share/keyrings/datadog-vector-keys.d
