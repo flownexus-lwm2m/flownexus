@@ -4,8 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-from django.db import transaction
-from django.db.models import Max
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from core.logging import get_logger
@@ -25,37 +24,61 @@ class RegistrationEventSerializer(serializers.Serializer):
     time = serializers.DateTimeField(help_text="Time Leshan saw the event")
 
     def create(self, validated_data):
-        endpoint, _ = Endpoint.objects.get_or_create(endpoint=validated_data["ep"])
+        ep_name = validated_data["ep"]
         event = validated_data["event"]
-        time_ms = int(validated_data["time"].timestamp() * 1000)
-        events = Resource.objects.filter(endpoint=endpoint, resource_type__object_id=10240)
-        latest = events.aggregate(Max("int_value"))["int_value__max"]
-        Resource.objects.create(
-            endpoint=endpoint,
-            resource_type=ResourceType.objects.get(
+        event_time = validated_data["time"]
+        time_ms = int(event_time.timestamp() * 1000)
+
+        with transaction.atomic():
+            endpoint = Endpoint.objects.select_for_update().filter(endpoint=ep_name).first()
+            if endpoint is None:
+                try:
+                    with transaction.atomic():
+                        Endpoint.objects.create(endpoint=ep_name)
+                except IntegrityError:
+                    pass
+                endpoint = Endpoint.objects.select_for_update().get(endpoint=ep_name)
+
+            ep_log = log.bind(device_id=endpoint.endpoint, registration_event=event)
+            res_type = ResourceType.objects.get(
                 object_id=10240, resource_id=EVENT_RESOURCE_IDS[event]
-            ),
-            int_value=time_ms,
-        )
-
-        ep_log = log.bind(device_id=endpoint.endpoint, registration_event=event)
-
-        # Leshan retries failed requests, so an event can arrive late. Keep
-        # it in the history, but let only the newest event set the state.
-        if latest is not None and time_ms < latest:
-            ep_log.warning(
-                "device.registration_stale",
-                f"Ignoring {event} of {endpoint.endpoint} older than its last event",
             )
-            return endpoint
+            try:
+                with transaction.atomic():
+                    Resource.objects.create(
+                        endpoint=endpoint,
+                        resource_type=res_type,
+                        instance_id=0,
+                        resource_instance_id=-1,
+                        int_value=time_ms,
+                        timestamp_created=event_time,
+                    )
+            except IntegrityError:
+                ep_log.debug(
+                    "device.registration_duplicate",
+                    f"Ignoring duplicate {event} of {endpoint.endpoint} at "
+                    f"{event_time.isoformat()}",
+                )
+                return endpoint
 
-        endpoint.registered = event != "unregistered"
-        endpoint.save()
-        endpoint_id = endpoint.endpoint
-        if event in ("registered", "unregistered"):
-            ep_log.info(f"device.{event}", f"Device {endpoint_id} {event}")
-        if event == "registered":
-            transaction.on_commit(lambda: read_device_object.delay(endpoint_id))
-        if endpoint.registered:
-            transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
-        return endpoint
+            if (
+                endpoint.last_registration_event_at is not None
+                and event_time < endpoint.last_registration_event_at
+            ):
+                ep_log.warning(
+                    "device.registration_stale",
+                    f"Ignoring {event} of {endpoint.endpoint} older than its last event",
+                )
+                return endpoint
+
+            endpoint.registered = event != "unregistered"
+            endpoint.last_registration_event_at = event_time
+            endpoint.save(update_fields=["registered", "last_registration_event_at"])
+            endpoint_id = endpoint.endpoint
+            if event in ("registered", "unregistered"):
+                ep_log.info(f"device.{event}", f"Device {endpoint_id} {event}")
+            if event == "registered":
+                transaction.on_commit(lambda: read_device_object.delay(endpoint_id))
+            if endpoint.registered:
+                transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
+            return endpoint

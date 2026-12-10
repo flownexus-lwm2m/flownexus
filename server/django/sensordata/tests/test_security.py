@@ -78,25 +78,24 @@ class TestLegacyEndpointsApiAuth:
         call_command("load_initial_resource_types")
         endpoint = EndpointFactory(endpoint="urn:imei:legacy-sec")
         rt = ResourceType.objects.get(object_id=3, resource_id=14)
-        resource = ResourceFactory(endpoint=endpoint, resource_type=rt, str_value="+01:00")
+        ResourceFactory(endpoint=endpoint, resource_type=rt, str_value="+01:00")
         urls = [
             reverse("endpoint-list"),
             reverse("endpoint-detail", args=[endpoint.endpoint]),
             reverse("endpoint-resource-list", args=[endpoint.endpoint]),
-            reverse("endpoint-resource-detail", args=[endpoint.endpoint, resource.id]),
             reverse("endpoint-firmware", args=[endpoint.endpoint]),
             reverse("endpoint-operations", args=[endpoint.endpoint]),
         ]
-        return endpoint, resource, urls
+        return endpoint, urls
 
     def test_anonymous_and_leshan_token_are_denied(self, client, leshan_client, api_fixture):
-        _, _, urls = api_fixture
+        _, urls = api_fixture
         for url in urls:
             assert client.get(url).status_code == 403, url
             assert leshan_client.get(url).status_code == 403, url
 
     def test_non_superusers_are_denied(self, client, site_admin, api_fixture):
-        endpoint, resource, urls = api_fixture
+        endpoint, urls = api_fixture
         site_admin_user, _, _ = site_admin
         users = (
             UserFactory(username="regular-api", is_superuser=False, is_staff=False),
@@ -112,7 +111,12 @@ class TestLegacyEndpointsApiAuth:
         assert (
             client.post(
                 reverse("endpoint-operations", args=[endpoint.endpoint]),
-                {"resource": resource.id, "operation_type": "send"},
+                {
+                    "object_id": 3,
+                    "resource_id": 14,
+                    "operation_type": "write",
+                    "value": "+01:00",
+                },
                 content_type="application/json",
             ).status_code
             == 403
@@ -126,7 +130,7 @@ class TestLegacyEndpointsApiAuth:
         )
 
     def test_superuser_session_and_basic_auth_allowed(self, client, admin_user, api_fixture):
-        _, _, urls = api_fixture
+        _, urls = api_fixture
         admin_user.set_password("superpass123")
         admin_user.save()
 

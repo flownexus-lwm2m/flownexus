@@ -19,11 +19,6 @@ urlpatterns = [
         name="endpoint-resource-list",
     ),
     path(
-        "endpoints/<str:endpoint_id>/resources/<int:resource_id>/",
-        views.EndpointResourceDetailView.as_view(),
-        name="endpoint-resource-detail",
-    ),
-    path(
         "endpoints/<str:endpoint_id>/firmware/",
         views.EndpointFirmwareView.as_view(),
         name="endpoint-firmware",

@@ -470,8 +470,8 @@
                     <form method="post" class="d-inline transfer-device-form">
                      {% csrf_token %}
                      <input type="hidden" name="transfer_device" value="1">
-                     <input type="hidden" name="endpoint_id" value="{{ endpoint.endpoint }}">
-                     <input type="hidden" name="transfer-{{ endpoint.endpoint }}-site" class="transfer-site-value" value="{{ endpoint.transfer_form.site.value|default:'' }}">
+                     <input type="hidden" name="endpoint_id" value="{{ endpoint.pk }}">
+                     <input type="hidden" name="transfer-{{ endpoint.pk }}-site" class="transfer-site-value" value="{{ endpoint.transfer_form.site.value|default:'' }}">
                      <button type="submit" class="btn btn-sm btn-outline-primary">Transfer</button>
                    </form>
                  </td>

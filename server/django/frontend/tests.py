@@ -26,7 +26,6 @@ from sensordata.factories import (
     UserFactory,
 )
 from sensordata.models import (
-    EventResource,
     Firmware,
     FirmwareUpdate,
     Resource,
@@ -125,6 +124,37 @@ class TestFrontendViews:
 
         assert response.context["fw_labels"] == [payload]
         assert payload.encode() not in response.content
+
+    def test_dashboard_and_devices_use_latest_timestamp_not_insertion_order(self, client):
+        user = UserFactory()
+        site = SiteFactory()
+        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        client.force_login(user)
+        fw_type = ResourceTypeFactory(
+            object_id=3, resource_id=3, name="firmware_version", data_type=ResourceType.STRING
+        )
+        endpoint = EndpointFactory(site=site)
+        now = timezone.now()
+        # Insert newer reading first, then an older cached reading afterwards.
+        ResourceFactory(
+            endpoint=endpoint,
+            resource_type=fw_type,
+            str_value="v2.0.0",
+            timestamp_created=now - timedelta(minutes=1),
+        )
+        ResourceFactory(
+            endpoint=endpoint,
+            resource_type=fw_type,
+            str_value="v1.0.0",
+            timestamp_created=now - timedelta(hours=1),
+        )
+
+        dash = client.get(reverse("frontend:dashboard"))
+        assert dash.context["fw_labels"] == ["v2.0.0"]
+        assert dash.context["fw_data"] == [1]
+
+        dev = client.get(reverse("frontend:devices"))
+        assert dev.context["selected_endpoint"].firmware_version == "v2.0.0"
 
     def test_dashboard_htmx_request_renders_stats_partial(self, client):
         user = UserFactory()
@@ -851,7 +881,7 @@ class TestMultiSiteAccessControl:
             reverse("frontend:permissions"),
             {
                 "assign_device": "1",
-                "assign-device-endpoint": endpoint.endpoint,
+                "assign-device-endpoint": endpoint.pk,
                 "assign-device-site": site.id,
             },
         )
@@ -871,8 +901,8 @@ class TestMultiSiteAccessControl:
             reverse("frontend:permissions"),
             {
                 "transfer_device": "1",
-                "endpoint_id": endpoint.endpoint,
-                f"transfer-{endpoint.endpoint}-site": target_site.id,
+                "endpoint_id": endpoint.pk,
+                f"transfer-{endpoint.pk}-site": target_site.id,
             },
         )
 
@@ -891,7 +921,7 @@ class TestMultiSiteAccessControl:
             reverse("frontend:permissions"),
             {
                 "bulk_assign": "1",
-                "bulk-assign-endpoints": [endpoint_a.endpoint, endpoint_b.endpoint],
+                "bulk-assign-endpoints": [endpoint_a.pk, endpoint_b.pk],
                 "bulk-assign-site": site.id,
             },
         )
@@ -958,7 +988,7 @@ class TestMultiSiteAccessControl:
         url = reverse("frontend:firmware_list")
         data = {
             "start_update": "1",
-            "endpoint": device_b.endpoint,
+            "endpoint": device_b.pk,
             "firmware": firmware.id,
         }
 
@@ -1033,7 +1063,7 @@ class TestMultiSiteAccessControl:
             reverse("frontend:firmware_list"),
             {
                 "start_update": "1",
-                "endpoint": endpoint.endpoint,
+                "endpoint": endpoint.pk,
                 "firmware": firmware.id,
             },
         )
@@ -1227,13 +1257,11 @@ class TestDataAnalysisView:
         ep = EndpointFactory(site=site)
         now = timezone.now()
         # Recent reading (30 min ago) — should be included
-        recent = ResourceFactory(endpoint=ep, resource_type=rt)
-        recent.timestamp_created = now - timedelta(minutes=30)
-        recent.save()
+        ResourceFactory(
+            endpoint=ep, resource_type=rt, timestamp_created=now - timedelta(minutes=30)
+        )
         # Old reading (2 hours ago) — should be excluded
-        old = ResourceFactory(endpoint=ep, resource_type=rt)
-        old.timestamp_created = now - timedelta(hours=2)
-        old.save()
+        ResourceFactory(endpoint=ep, resource_type=rt, timestamp_created=now - timedelta(hours=2))
 
         response = client_obj.get(
             _data_analysis_url(
@@ -1253,9 +1281,7 @@ class TestDataAnalysisView:
         rt = ResourceTypeFactory(data_type="FLOAT")
         ep = EndpointFactory(site=site)
         now = timezone.now().replace(hour=12, minute=1, second=30, microsecond=0)
-        r = ResourceFactory(endpoint=ep, resource_type=rt)
-        r.timestamp_created = now
-        r.save()
+        ResourceFactory(endpoint=ep, resource_type=rt, timestamp_created=now)
 
         # from=12:00, to=12:01 — reading at 12:01:30 must be included
         response = client_obj.get(
@@ -1277,9 +1303,7 @@ class TestDataAnalysisView:
         rt = ResourceTypeFactory(data_type="FLOAT")
         ep = EndpointFactory(site=site)
         base = timezone.now().replace(hour=10, minute=0, second=0, microsecond=0)
-        r = ResourceFactory(endpoint=ep, resource_type=rt)
-        r.timestamp_created = base  # 10:00 — outside 11:00–12:00 window
-        r.save()
+        ResourceFactory(endpoint=ep, resource_type=rt, timestamp_created=base)
 
         response = client_obj.get(
             _data_analysis_url(
@@ -1516,13 +1540,10 @@ class TestDataAnalysisExport:
         ep = EndpointFactory(site=site)
         now = timezone.now()
 
-        recent = ResourceFactory(endpoint=ep, resource_type=rt)
-        recent.timestamp_created = now - timedelta(minutes=30)
-        recent.save()
-
-        old = ResourceFactory(endpoint=ep, resource_type=rt)
-        old.timestamp_created = now - timedelta(hours=2)
-        old.save()
+        ResourceFactory(
+            endpoint=ep, resource_type=rt, timestamp_created=now - timedelta(minutes=30)
+        )
+        ResourceFactory(endpoint=ep, resource_type=rt, timestamp_created=now - timedelta(hours=2))
 
         response = client_obj.get(
             _export_url(mode="values", endpoint=ep.endpoint, resource_type=rt.id, time_range="1h")
@@ -1599,10 +1620,8 @@ class TestDataAnalysisExport:
         )
 
         event = EventFactory(endpoint=ep)
-        res_temp = ResourceFactory(endpoint=ep, resource_type=rt_temp, float_value=22.5)
-        res_hum = ResourceFactory(endpoint=ep, resource_type=rt_hum, float_value=55.0)
-        EventResource.objects.create(event=event, resource=res_temp)
-        EventResource.objects.create(event=event, resource=res_hum)
+        ResourceFactory(endpoint=ep, resource_type=rt_temp, float_value=22.5, event=event)
+        ResourceFactory(endpoint=ep, resource_type=rt_hum, float_value=55.0, event=event)
 
         response = client_obj.get(
             _export_url(mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1628,13 +1647,11 @@ class TestDataAnalysisExport:
 
         # event1 has only alpha
         event1 = EventFactory(endpoint=ep)
-        res_a = ResourceFactory(endpoint=ep, resource_type=rt_a, float_value=1.0)
-        EventResource.objects.create(event=event1, resource=res_a)
+        ResourceFactory(endpoint=ep, resource_type=rt_a, float_value=1.0, event=event1)
 
         # event2 has only beta
         event2 = EventFactory(endpoint=ep)
-        res_b = ResourceFactory(endpoint=ep, resource_type=rt_b, float_value=2.0)
-        EventResource.objects.create(event=event2, resource=res_b)
+        ResourceFactory(endpoint=ep, resource_type=rt_b, float_value=2.0, event=event2)
 
         response = client_obj.get(
             _export_url(mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1695,10 +1712,10 @@ def _make_rt(name: str, data_type: str) -> ResourceType:
     )
 
 
-def _make_opaque_resource(ep, rt: ResourceType, binary_value: bytes | None) -> Resource:
+def _make_opaque_resource(ep, rt: ResourceType, binary_value: bytes | None, event=None) -> Resource:
     """Create an OPAQUE Resource, suppressing the factory's default float_value."""
     return ResourceFactory(
-        endpoint=ep, resource_type=rt, float_value=None, binary_value=binary_value
+        endpoint=ep, resource_type=rt, float_value=None, binary_value=binary_value, event=event
     )
 
 
@@ -1719,8 +1736,7 @@ class TestEventArrayAndRawElements:
 
         event = EventFactory(endpoint=ep, event_type="10300")
         for val in (10, 20, 30):
-            res = ResourceFactory(endpoint=ep, resource_type=rt, int_value=val, float_value=None)
-            EventResource.objects.create(event=event, resource=res)
+            ResourceFactory(endpoint=ep, resource_type=rt, int_value=val, event=event)
 
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1735,8 +1751,7 @@ class TestEventArrayAndRawElements:
         rt = _make_rt("pm_result_code", "INTEGER")
 
         event = EventFactory(endpoint=ep, event_type="10300")
-        res = ResourceFactory(endpoint=ep, resource_type=rt, int_value=42, float_value=None)
-        EventResource.objects.create(event=event, resource=res)
+        ResourceFactory(endpoint=ep, resource_type=rt, int_value=42, event=event)
 
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1751,9 +1766,7 @@ class TestEventArrayAndRawElements:
         rt = _make_rt("pm_press_raw", "OPAQUE")
 
         event = EventFactory(endpoint=ep, event_type="10300")
-        EventResource.objects.create(
-            event=event, resource=_make_opaque_resource(ep, rt, b"\xde\xad\xbe\xef")
-        )
+        _make_opaque_resource(ep, rt, b"\xde\xad\xbe\xef", event=event)
 
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1768,7 +1781,7 @@ class TestEventArrayAndRawElements:
         rt = _make_rt("pm_press_raw", "OPAQUE")
 
         event = EventFactory(endpoint=ep, event_type="10300")
-        EventResource.objects.create(event=event, resource=_make_opaque_resource(ep, rt, None))
+        _make_opaque_resource(ep, rt, None, event=event)
 
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1783,7 +1796,7 @@ class TestEventArrayAndRawElements:
         rt = _make_rt("pm_press_raw", "OPAQUE")
 
         event = EventFactory(endpoint=ep, event_type="10300")
-        EventResource.objects.create(event=event, resource=_make_opaque_resource(ep, rt, b""))
+        _make_opaque_resource(ep, rt, b"", event=event)
 
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1802,28 +1815,11 @@ class TestEventArrayAndRawElements:
         rt_raw = _make_rt("pm_press_raw", "OPAQUE")
 
         event = EventFactory(endpoint=ep, event_type="10300")
-        EventResource.objects.create(
-            event=event,
-            resource=ResourceFactory(
-                endpoint=ep, resource_type=rt_code, int_value=0, float_value=None
-            ),
-        )
-        EventResource.objects.create(
-            event=event,
-            resource=ResourceFactory(
-                endpoint=ep, resource_type=rt_str, str_value="OK", float_value=None
-            ),
-        )
+        ResourceFactory(endpoint=ep, resource_type=rt_code, int_value=0, event=event)
+        ResourceFactory(endpoint=ep, resource_type=rt_str, str_value="OK", event=event)
         for v in (100, 200):
-            EventResource.objects.create(
-                event=event,
-                resource=ResourceFactory(
-                    endpoint=ep, resource_type=rt_avg, int_value=v, float_value=None
-                ),
-            )
-        EventResource.objects.create(
-            event=event, resource=_make_opaque_resource(ep, rt_raw, b"\x01\x02")
-        )
+            ResourceFactory(endpoint=ep, resource_type=rt_avg, int_value=v, event=event)
+        _make_opaque_resource(ep, rt_raw, b"\x01\x02", event=event)
 
         response = client_obj.get(
             _data_analysis_url(format="json", mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1846,8 +1842,7 @@ class TestEventArrayAndRawElements:
 
         event = EventFactory(endpoint=ep, event_type="10300")
         for val in (10, 20, 30):
-            res = ResourceFactory(endpoint=ep, resource_type=rt, int_value=val, float_value=None)
-            EventResource.objects.create(event=event, resource=res)
+            ResourceFactory(endpoint=ep, resource_type=rt, int_value=val, event=event)
 
         response = client_obj.get(
             _export_url(mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1876,20 +1871,10 @@ class TestEventArrayAndRawElements:
 
         event_a = EventFactory(endpoint=ep, event_type="DATA")
         for v in (1, 2, 3):
-            EventResource.objects.create(
-                event=event_a,
-                resource=ResourceFactory(
-                    endpoint=ep, resource_type=rt, int_value=v, float_value=None
-                ),
-            )
+            ResourceFactory(endpoint=ep, resource_type=rt, int_value=v, event=event_a)
         event_b = EventFactory(endpoint=ep, event_type="DATA")
         for v in (4, 5):
-            EventResource.objects.create(
-                event=event_b,
-                resource=ResourceFactory(
-                    endpoint=ep, resource_type=rt, int_value=v, float_value=None
-                ),
-            )
+            ResourceFactory(endpoint=ep, resource_type=rt, int_value=v, event=event_b)
 
         response = client_obj.get(
             _export_url(mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1911,9 +1896,7 @@ class TestEventArrayAndRawElements:
         rt = _make_rt("pm_press_raw", "OPAQUE")
 
         event = EventFactory(endpoint=ep, event_type="10300")
-        EventResource.objects.create(
-            event=event, resource=_make_opaque_resource(ep, rt, b"\xca\xfe")
-        )
+        _make_opaque_resource(ep, rt, b"\xca\xfe", event=event)
 
         response = client_obj.get(
             _export_url(mode="events", endpoint=ep.endpoint, time_range="all")
@@ -1935,28 +1918,11 @@ class TestEventArrayAndRawElements:
         rt_raw = _make_rt("pm_press_raw", "OPAQUE")
 
         event = EventFactory(endpoint=ep, event_type="10300")
-        EventResource.objects.create(
-            event=event,
-            resource=ResourceFactory(
-                endpoint=ep, resource_type=rt_code, int_value=7, float_value=None
-            ),
-        )
-        EventResource.objects.create(
-            event=event,
-            resource=ResourceFactory(
-                endpoint=ep, resource_type=rt_str, str_value="PASS", float_value=None
-            ),
-        )
+        ResourceFactory(endpoint=ep, resource_type=rt_code, int_value=7, event=event)
+        ResourceFactory(endpoint=ep, resource_type=rt_str, str_value="PASS", event=event)
         for v in (111, 222):
-            EventResource.objects.create(
-                event=event,
-                resource=ResourceFactory(
-                    endpoint=ep, resource_type=rt_avg, int_value=v, float_value=None
-                ),
-            )
-        EventResource.objects.create(
-            event=event, resource=_make_opaque_resource(ep, rt_raw, b"\x00" * 5)
-        )
+            ResourceFactory(endpoint=ep, resource_type=rt_avg, int_value=v, event=event)
+        _make_opaque_resource(ep, rt_raw, b"\x00" * 5, event=event)
 
         response = client_obj.get(
             _export_url(mode="events", endpoint=ep.endpoint, time_range="all")
@@ -2049,10 +2015,9 @@ def _create_pm_event(ep, raw_bytes=None, attach_raw=True):
             rt = ResourceTypeFactory(
                 object_id=10300, resource_id=99, name="pm_press_raw", data_type="OPAQUE"
             )
-        res = ResourceFactory(
-            endpoint=ep, resource_type=rt, float_value=None, binary_value=raw_bytes
+        ResourceFactory(
+            endpoint=ep, resource_type=rt, float_value=None, binary_value=raw_bytes, event=event
         )
-        EventResource.objects.create(event=event, resource=res)
     return event
 
 

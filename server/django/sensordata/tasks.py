@@ -93,18 +93,17 @@ def send_operation(endpointOperation_id: int) -> None:
         )
         return
 
-    e_ops = EndpointOperation.objects.select_related(
-        "resource__resource_type", "resource__endpoint"
-    ).get(id=endpointOperation_id)
+    e_ops = EndpointOperation.objects.select_related("resource_type", "endpoint").get(
+        id=endpointOperation_id
+    )
 
-    resource = e_ops.resource
-    resource_type = resource.resource_type
-    ep = resource.endpoint.endpoint
+    resource_type = e_ops.resource_type
+    ep = e_ops.endpoint.endpoint
     with log_context(device_id=ep):
-        _execute_claimed_operation(e_ops, resource, resource_type, ep)
+        _execute_claimed_operation(e_ops, resource_type, ep)
 
 
-def _execute_claimed_operation(e_ops: EndpointOperation, resource, resource_type, ep: str) -> None:
+def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str) -> None:
     is_execute = resource_type.data_type == "NONE"
     path = f"{resource_type.object_id}/{e_ops.instance_id}/{resource_type.resource_id}"
     op_log = log.bind(device_id=ep, operation_id=e_ops.id, resource_path=path)
@@ -112,10 +111,13 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource, resource_type
     url = _client_url(ep, path)
     params = {"timeout": DEVICE_TIMEOUT, "format": "CBOR"}
     headers = _leshan_headers({"Content-Type": "application/json"})
+    value = e_ops.get_value()
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        value = bytes(value).hex()
     data = {
         "id": resource_type.resource_id,
         "kind": "singleResource",
-        "value": resource.get_value(),
+        "value": value,
         "type": resource_type.data_type,
     }
 
@@ -355,13 +357,13 @@ def read_firmware_object(endpoint_id: str) -> None:
 def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
     """Recover operations stuck in SENDING after a worker crash."""
     cutoff = timezone.now() - timedelta(seconds=STALE_SENDING_SECONDS)
-    stale_ops = EndpointOperation.objects.select_related("resource__resource_type").filter(
-        resource__endpoint=endpoint,
+    stale_ops = EndpointOperation.objects.select_related("resource_type").filter(
+        endpoint=endpoint,
         status=EndpointOperation.Status.SENDING,
         last_attempt__lt=cutoff,
     )
     for op in stale_ops:
-        rt = op.resource.resource_type
+        rt = op.resource_type
         new_counter = op.transmit_counter + 1
         resource_path = f"{rt.object_id}/{op.instance_id}/{rt.resource_id}"
         if rt.data_type == "NONE" or _is_fota_package_uri_write(rt):
@@ -413,8 +415,8 @@ def process_pending_operations(endpoint_id):
 
         # Reconcile any AMBIGUOUS Object 5 operations when the device reconnects.
         has_ambiguous_fota = EndpointOperation.objects.filter(
-            resource__endpoint=endpoint,
-            resource__resource_type__object_id=5,
+            endpoint=endpoint,
+            resource_type__object_id=5,
             status=EndpointOperation.Status.AMBIGUOUS,
         ).exists()
         if has_ambiguous_fota:
@@ -422,7 +424,7 @@ def process_pending_operations(endpoint_id):
 
         # Get all pending operations for the endpoint
         pending_operations = EndpointOperation.objects.filter(
-            resource__endpoint=endpoint, status=EndpointOperation.Status.QUEUED
+            endpoint=endpoint, status=EndpointOperation.Status.QUEUED
         )
         pending_count = pending_operations.count()
         log.log(

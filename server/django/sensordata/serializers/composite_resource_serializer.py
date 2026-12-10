@@ -6,6 +6,7 @@
 
 import logging
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from ..models import Endpoint
@@ -20,7 +21,7 @@ class InstanceSerializer(serializers.Serializer):
         "instance",
     ]
     kind = serializers.ChoiceField(choices=KIND_CHOICES)
-    id = serializers.IntegerField(help_text="Instance Counter")
+    id = serializers.IntegerField(min_value=0, max_value=65534, help_text="Instance Counter")
 
 
 class ObjectSerializer(serializers.Serializer):
@@ -61,19 +62,19 @@ class CompositeResourceSerializer(HandleResourceMixin, serializers.Serializer):
         val = validated_data["val"]
 
         endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep)
+        server_time = timezone.now()
 
         for _, obj in val.items():
             obj_id = obj.get("id")
             self.create_event(endpoint, obj_id)
-            for instance in obj["instances"]:
+            for instance in obj.get("instances", []):
+                instance_id = instance["id"]
                 for resource in instance["resources"]:
-                    try:
-                        self.handle_resource(endpoint, obj_id, resource)
-                    except serializers.ValidationError as e:
-                        # Re-raise the validation error to be handled by
-                        # Django's validation system
-                        raise e
+                    self.handle_resource(
+                        endpoint, obj_id, resource, ts=server_time, instance_id=instance_id
+                    )
 
+        self.flush_resources()
         if not self.context.get("skip_fota", False):
             self.flush_fota(
                 endpoint,

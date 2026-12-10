@@ -89,15 +89,15 @@ def firmware_delete_blocked(
 
 
 def command_queued(operation: Any, *, fota_id: int | None = None, actor: str | None = None) -> None:
-    rt = operation.resource.resource_type
+    rt = operation.resource_type
     path = f"{rt.object_id}/{operation.instance_id}/{rt.resource_id}"
-    endpoint_id = operation.resource.endpoint_id
+    device_id = operation.endpoint.endpoint
     log_audit(
         "command.queued",
-        f"Queued {operation.operation_type} {path} (operation {operation.id}) for {endpoint_id}",
+        f"Queued {operation.operation_type} {path} (operation {operation.id}) for {device_id}",
         outcome="success",
         actor=actor,
-        device_id=endpoint_id,
+        device_id=device_id,
         fota_id=fota_id,
         operation_id=operation.id,
         operation_type=operation.operation_type,

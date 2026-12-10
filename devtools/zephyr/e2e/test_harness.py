@@ -195,3 +195,38 @@ def test_django_api_events_requires_db_dsn() -> None:
     api = DjangoApi("http://127.0.0.1:8000/flownexus/ingest", "urn:imei:test")
     with pytest.raises(HarnessError, match="DSN"):
         api.events()
+
+
+def test_django_api_create_operation_posts_path_and_value_directly(monkeypatch) -> None:
+    api = DjangoApi("http://127.0.0.1:8000/flownexus/ingest", "urn:imei:test")
+    assert not hasattr(api, "seed_resource")
+
+    captured: dict[str, object] = {}
+
+    class FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"id": 7, "status": "QUEUED"}
+
+    def fake_post(url: str, *, json: dict, timeout: int):
+        captured["url"] = url
+        captured["json"] = json
+        return FakeResp()
+
+    monkeypatch.setattr(api._session, "post", fake_post)
+    result = api.create_operation(3, 14, "+02:00")
+
+    assert result == {"id": 7, "status": "QUEUED"}
+    assert (
+        captured["url"]
+        == "http://127.0.0.1:8000/flownexus/ingest/endpoints/urn:imei:test/operations/"
+    )
+    assert captured["json"] == {
+        "object_id": 3,
+        "resource_id": 14,
+        "instance_id": 0,
+        "operation_type": "write",
+        "value": "+02:00",
+    }

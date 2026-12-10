@@ -7,24 +7,27 @@ class res_type col=0 row=2 : ResourceType
   | name: str
   | data_type: str
 
-class event_res col=1 row=1 : EventResource
+class event col=1 row=1 : Event
+  | event_type: str
+  | time: dt
 
 class resource col=1 row=2 : Resource
+  | instance_id: int (PK)
+  | res_inst_id: int (PK)
   | value: typed
-  | created: dt
+  | created: dt (PK)
 
 class operation col=1 row=3 : EndpointOperation
   | operation_type: str
   | instance_id: int
+  | value: typed
   | status: Status
 
-class event col=2 row=1 : Event
-  | event_type: str
-  | time: dt
-
 class endpoint col=2 row=2 : Endpoint
-  | endpoint: str (PK)
+  | id: int (PK)
+  | endpoint: str (UQ)
   | registered: bool
+  | last_reg_at: dt
 
 class fw_update col=2 row=3 : FirmwareUpdate
   | status: Status
@@ -48,12 +51,12 @@ class firmware col=3 row=3 : Firmware
   | binary: File
   | is_deleted: bool
 
-directed event_res.e -> event.w to=1
-directed event_res.s -> resource.n to=1
-directed event.s -> endpoint.n to=1
+directed event.e -> endpoint.n to=1
+directed resource.n -> event.s to=0..1
 directed resource.w -> res_type.e to=1
 directed resource.e -> endpoint.w to=1
-directed operation.n -> resource.s to=1
+directed operation.w -> res_type.s to=1
+directed operation.n -> endpoint.w to=1
 directed fw_update.w -> operation.e to=0..2 : uri | exec
 directed fw_update.n -> endpoint.s to=1
 directed fw_update.e -> firmware.w to=1

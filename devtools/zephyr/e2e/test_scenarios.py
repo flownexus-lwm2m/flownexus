@@ -149,23 +149,23 @@ class E2EContext:
         assert row is not None
         return row
 
-    def seed_and_send(
-        self, object_id: int, resource_id: int, data_type: str, resource_name: str, value: str
+    def send_operation(
+        self,
+        object_id: int,
+        resource_id: int,
+        value: object = None,
+        *,
+        instance_id: int = 0,
+        operation_type: str = "write",
     ) -> dict:
-        """Seed a resource in Django, queue a send operation, and trigger registration update."""
-        self.api.seed_resource(object_id, resource_id, data_type, value)
-        resources = poll_until(
-            self.api.resources,
-            lambda rows: matching_resource(rows, resource_name, value),
-            timeout=self.config.timeout,
-            description=f"seeded {resource_name} resource",
+        """Queue an operation in Django and trigger a registration update."""
+        operation = self.api.create_operation(
+            object_id,
+            resource_id,
+            value,
+            instance_id=instance_id,
+            operation_type=operation_type,
         )
-        resource = next(
-            row
-            for row in reversed(resources)
-            if row["resource_type"].endswith(f" - {resource_name}") and row["value"] == value
-        )
-        operation = self.api.create_operation(resource["resource_id"], "send")
         self.device.shell.command(ShellContract.update())
         return operation
 
@@ -276,7 +276,7 @@ def test_server_operation_is_received_by_device_and_confirmed(e2e_context: E2ECo
     """Queue a write of Device/UTC offset and deliver it on registration update."""
 
     value = "+02:00"
-    operation = e2e_context.seed_and_send(3, 14, "STRING", "utc_offset", value)
+    operation = e2e_context.send_operation(3, 14, value)
     e2e_context.device.logs.wait_for(
         re.escape(f"write 3/0/14={value}"), timeout=e2e_context.config.timeout
     )
@@ -434,7 +434,7 @@ def test_deregistration_marks_endpoint_unregistered(e2e_context: E2EContext) -> 
 def test_write_rejected_by_device_fails_operation(e2e_context: E2EContext) -> None:
     """Write the read-only Device/Manufacturer; the device answers 4.05."""
 
-    operation = e2e_context.seed_and_send(3, 0, "STRING", "manufacturer", "Rejected")
+    operation = e2e_context.send_operation(3, 0, "Rejected")
     finished = e2e_context.wait_operation(
         operation["id"], {"CONFIRMED", "FAILED"}, f"operation {operation['id']} finished"
     )

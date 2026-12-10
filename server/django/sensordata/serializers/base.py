@@ -6,12 +6,14 @@
 
 from typing import Any
 
+from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
 from core.logging import get_logger
 
 from ..fota import on_device_firmware_version, on_object5_report
-from ..models import Event, EventResource, Resource, ResourceType
+from ..models import Event, Resource, ResourceType
 
 log = get_logger(__name__)
 
@@ -44,23 +46,27 @@ class HandleResourceMixin:
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.event = None
+        self._pending_events: list[tuple[Event, list[Resource]]] = []
+        self._unattached_resources: list[Resource] = []
         self._pending_object5: dict[int, Any] = {}
         self._pending_fw_version: str | None = None
 
     def create_event(self, ep, event_type):
         """
-        Create an Event instance for the given endpoint and event type. If no event
-        is created, the resource data won't be associated with any event.
+        Prepare an Event instance for the given endpoint and event type. The
+        event is persisted in flush_resources() only if at least one resource
+        is stored.
         """
-        event_data = {
-            "endpoint": ep,
-            "event_type": event_type,
-        }
-        self.event = Event.objects.create(**event_data)
+        self.event = Event(endpoint=ep, event_type=event_type)
+        self._pending_events.append((self.event, []))
 
-    def handle_resource(self, ep, obj_id, res, ts=None):
+    def handle_resource(self, ep, obj_id, res, ts=None, *, instance_id: int = 0):
         ep_log = log.bind(device_id=ep.endpoint)
-        # Some LwM2M Resources are currently unsupported, we can skip them for now.
+        if not 0 <= instance_id <= 65534:
+            raise serializers.ValidationError(
+                f"Object instance_id {instance_id} out of range [0, 65534]."
+            )
+
         if res["kind"] == "multiResource":
             ep_log.warning(
                 "ingest.unsupported_kind",
@@ -81,7 +87,6 @@ class HandleResourceMixin:
             )
             return
 
-        # Validate that datatype is matching the resource type
         data_type = dict(ResourceType.TYPE_CHOICES).get(res["type"])
         res_data_type = dict(ResourceType.TYPE_CHOICES).get(res_type.data_type)
         if not data_type:
@@ -99,35 +104,39 @@ class HandleResourceMixin:
             )
             raise serializers.ValidationError(err)
 
-        # Create the Resource instance based on value type
+        resource_ts = ts if ts is not None else timezone.now()
         size_bytes = None
         if res_type.data_type == ResourceType.OPAQUE:
             binary_value = bytes.fromhex(res["value"])
             size_bytes = len(binary_value)
-            resource_data = {
-                "endpoint": ep,
-                "resource_type": res_type,
-                "binary_value": binary_value,
-                **({"timestamp_created": ts} if ts is not None else {}),
-            }
+            value_kwargs: dict[str, Any] = {"binary_value": binary_value}
         else:
-            resource_data = {
-                "endpoint": ep,
-                "resource_type": res_type,
-                data_type: res["value"],
-                **({"timestamp_created": ts} if ts is not None else {}),
-            }
-        created_res = Resource.objects.create(**resource_data)
+            value_kwargs = {data_type: res["value"]}
 
-        # Create EventResource linking the event and the resource
-        event_type = None
-        if self.event is not None:
-            EventResource.objects.create(event=self.event, resource=created_res)
-            event_type = self.event.event_type
+        is_pending_event = (
+            self.event is not None
+            and bool(self._pending_events)
+            and self._pending_events[-1][0] is self.event
+        )
+        resource = Resource(
+            endpoint=ep,
+            resource_type=res_type,
+            instance_id=instance_id,
+            resource_instance_id=-1,
+            event=None if is_pending_event else self.event,
+            timestamp_created=resource_ts,
+            **value_kwargs,
+        )
+        if is_pending_event:
+            self._pending_events[-1][1].append(resource)
+        else:
+            self._unattached_resources.append(resource)
 
+        event_type = self.event.event_type if self.event is not None else None
         res_log.debug(
             "ingest.resource_stored",
             f"Stored {resource_path} ({res_type.name}) for {ep.endpoint}",
+            instance_id=instance_id,
             resource_name=res_type.name,
             data_type=res_type.data_type,
             size_bytes=size_bytes,
@@ -135,12 +144,41 @@ class HandleResourceMixin:
             resource_ts=ts.isoformat() if ts is not None else None,
         )
 
-        # Buffer Object 5 and 3/0/3 updates so an entire ingest payload is processed
-        # as one order-independent batch via flush_fota().
-        if res_type.object_id == 5:
+        if res_type.object_id == 5 and instance_id == 0:
             self._pending_object5[res_type.resource_id] = res["value"]
-        elif res_type.object_id == 3 and res_type.resource_id == 3:
+        elif res_type.object_id == 3 and instance_id == 0 and res_type.resource_id == 3:
             self._pending_fw_version = res["value"]
+
+    def flush_resources(self):
+        """Persist buffered resources idempotently without keeping empty events."""
+        if self._unattached_resources:
+            unattached = self._unattached_resources
+            self._unattached_resources = []
+            Resource.objects.bulk_create(unattached, ignore_conflicts=True)
+
+        pending_events = self._pending_events
+        self._pending_events = []
+        for ev, resources in pending_events:
+            if not resources:
+                if self.event is ev:
+                    self.event = None
+                continue
+            ev_timestamps = {res.timestamp_created for res in resources}
+            with transaction.atomic():
+                ev.save()
+                for res in resources:
+                    res.event = ev
+                Resource.objects.bulk_create(resources, ignore_conflicts=True)
+                inserted = Resource.objects.filter(
+                    endpoint_id=ev.endpoint_id,
+                    event=ev,
+                    timestamp_created__in=ev_timestamps,
+                ).exists()
+                if not inserted:
+                    transaction.set_rollback(True)
+                    ev.pk = None
+                    if self.event is ev:
+                        self.event = None
 
     def flush_fota(self, ep, *, from_registration_read: bool = False):
         """Process buffered Object 5 and 3/0/3 resources for this ingest batch."""

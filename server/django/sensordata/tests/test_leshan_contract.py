@@ -99,7 +99,7 @@ def values(object_id, resource_id):
             endpoint__endpoint=ENDPOINT,
             resource_type__object_id=object_id,
             resource_type__resource_id=resource_id,
-        ).order_by("timestamp_created", "id")
+        ).order_by("timestamp_created")
     ]
 
 
@@ -144,7 +144,7 @@ class TestRegistrationLifecycle:
         assert leshan_read.call_args.args[0].endswith(f"/api/clients/{ENDPOINT}/3")
         assert values(3, 0) == ["Zephyr"]
         assert values(3, 3) == ["1.0"]
-        assert Event.objects.filter(endpoint_id=ENDPOINT, event_type="3").count() == 1
+        assert Event.objects.filter(endpoint__endpoint=ENDPOINT, event_type="3").count() == 1
 
     def test_update_and_deregistration(
         self, leshan_client, leshan_read, django_capture_on_commit_callbacks
@@ -178,14 +178,14 @@ class TestSend:
         replay(leshan_client, "send_single_resource")
 
         assert values(3303, 5700) == [21.5]
-        assert not Event.objects.filter(endpoint_id=ENDPOINT).exists()
+        assert not Event.objects.filter(endpoint__endpoint=ENDPOINT).exists()
 
     def test_multiple_resources_form_one_event(self, leshan_client):
         replay(leshan_client, "send_multiple_resources")
 
         assert values(3303, 5700) == [17.25]
         assert values(3304, 5700) == [45.5]
-        event = Event.objects.get(endpoint_id=ENDPOINT)
+        event = Event.objects.get(endpoint__endpoint=ENDPOINT)
         assert event.resources.count() == 2
 
     def test_object_instance_stores_known_resources(self, leshan_client):
@@ -252,12 +252,12 @@ class TestCommandResults:
         endpoint, _ = Endpoint.objects.get_or_create(endpoint=ENDPOINT)
         resource_type = ResourceType.objects.get(object_id=object_id, resource_id=resource_id)
         field = resource_type.get_value_field()
-        resource = Resource.objects.create(
+        return EndpointOperation.objects.create(
             endpoint=endpoint,
             resource_type=resource_type,
+            operation_type="send",
             **({field: value} if field else {}),
         )
-        return EndpointOperation.objects.create(resource=resource, operation_type="send")
 
     def send(self, operation, name, index=0):
         with patch("sensordata.tasks.requests") as requests:

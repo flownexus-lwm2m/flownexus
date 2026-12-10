@@ -13,7 +13,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Max, OuterRef, Subquery, Value
+from django.db.models import Count, Max, OuterRef, Prefetch, Subquery, Value
 from django.db.models.functions import Coalesce, Length
 from django.http import FileResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -32,7 +32,6 @@ from sensordata.fota import cancel_firmware_update, start_firmware_update
 from sensordata.models import (
     Endpoint,
     Event,
-    EventResource,
     Firmware,
     FirmwareUpdate,
     Resource,
@@ -93,10 +92,15 @@ def _enrich_endpoints_with_details(endpoints: list[Any]) -> list[Any]:
             },
         )
         .select_related("resource_type")
-        .order_by("endpoint_id", "resource_type__object_id", "resource_type__resource_id", "-id")
+        .order_by(
+            "endpoint_id",
+            "resource_type__object_id",
+            "resource_type__resource_id",
+            "-timestamp_created",
+        )
     )
 
-    latest_values: dict[tuple[str, int, int], Any] = {}
+    latest_values: dict[tuple[int, int, int], Any] = {}
     for resource in resources:
         key = (
             resource.endpoint_id,
@@ -121,7 +125,7 @@ def _build_permissions_context(
     device_assignment_form: DeviceAssignmentForm | None = None,
     bulk_assignment_form: BulkDeviceAssignmentForm | None = None,
     membership_update_forms: dict[int, SiteMembershipUpdateForm] | None = None,
-    device_transfer_forms: dict[str, DeviceTransferForm] | None = None,
+    device_transfer_forms: dict[int, DeviceTransferForm] | None = None,
 ) -> dict[str, Any]:
     memberships = list(
         SiteMembership.objects.select_related("user", "site").order_by(
@@ -260,26 +264,25 @@ def dashboard(request):
         current_step += delta
 
     # Firmware Distribution (latest version for devices in current site)
-    # Get the latest firmware version (Object 3, Resource 3) for each device
-    latest_firmware_ids = (
+    latest_fw_sq = Subquery(
         Resource.objects.filter(
+            endpoint_id=OuterRef("pk"),
             resource_type__object_id=3,
             resource_type__resource_id=3,
-            endpoint__in=endpoints_qs,
         )
-        .values("endpoint")
-        .annotate(max_id=Max("id"))
-        .values_list("max_id", flat=True)
+        .order_by("-timestamp_created")
+        .values("str_value")[:1]
     )
 
     firmware_distribution = (
-        Resource.objects.filter(id__in=latest_firmware_ids)
-        .values("str_value")
-        .annotate(count=Count("str_value"))
+        endpoints_qs.annotate(latest_fw=latest_fw_sq)
+        .filter(latest_fw__isnull=False)
+        .values("latest_fw")
+        .annotate(count=Count("latest_fw"))
         .order_by("-count")
     )
 
-    fw_labels = [item["str_value"] for item in firmware_distribution]
+    fw_labels = [item["latest_fw"] for item in firmware_distribution]
     fw_data = [item["count"] for item in firmware_distribution]
 
     if request.GET.get("format") == "json":
@@ -589,18 +592,19 @@ def permissions(request):
                 endpoint_ids = [
                     endpoint.pk for endpoint in bulk_assignment_form.cleaned_data["endpoints"]
                 ]
-                assigned_ids = list(
+                unassigned = list(
                     Endpoint.objects.filter(pk__in=endpoint_ids, site__isnull=True).values_list(
-                        "endpoint", flat=True
+                        "pk", "endpoint"
                     )
                 )
-                Endpoint.objects.filter(pk__in=assigned_ids, site__isnull=True).update(site=site)
-                for endpoint_id in assigned_ids:
+                assigned_pks = [pk for pk, _ in unassigned]
+                Endpoint.objects.filter(pk__in=assigned_pks, site__isnull=True).update(site=site)
+                for _, endpoint_name in unassigned:
                     log_audit(
                         "device.site_assigned",
-                        f"Assigned device {endpoint_id} to site {site.name}",
+                        f"Assigned device {endpoint_name} to site {site.name}",
                         outcome="success",
-                        device_id=endpoint_id,
+                        device_id=endpoint_name,
                         from_site=None,
                         to_site=site.name,
                     )
@@ -615,7 +619,11 @@ def permissions(request):
     )
 
 
-EVENT_SORT_WHITELIST = {"time", "endpoint", "event_type"}
+EVENT_SORT_FIELDS = {
+    "time": "time",
+    "endpoint": "endpoint__endpoint",
+    "event_type": "event_type",
+}
 NUMERIC_DATA_TYPES = ["INTEGER", "FLOAT", "TIME", "BOOLEAN"]
 TIME_RANGE_DELTAS = {
     "1h": timedelta(hours=1),
@@ -672,7 +680,7 @@ class DataFilters:
 
     def lookups(self, time_field: str, **extra: Any) -> dict[str, Any]:
         lookups = {
-            "endpoint_id": self.endpoint_id,
+            "endpoint__endpoint": self.endpoint_id,
             f"{time_field}__gte": self.start_date,
             f"{time_field}__lte": self.end_date,
             **extra,
@@ -691,13 +699,22 @@ def _filtered_resources(site_endpoints, filters: DataFilters):
     )
 
 
+def _event_resources_prefetch() -> Prefetch:
+    return Prefetch(
+        "resources",
+        queryset=Resource.objects.select_related("resource_type").order_by(
+            "timestamp_created", "instance_id", "resource_instance_id"
+        ),
+    )
+
+
 def _filtered_events(site_endpoints, filters: DataFilters, order_by: str = "-time"):
     return (
         Event.objects.filter(
             endpoint__in=site_endpoints, **filters.lookups("time", event_type=filters.event_type)
         )
         .select_related("endpoint")
-        .prefetch_related("resources__resource__resource_type")
+        .prefetch_related(_event_resources_prefetch())
         .order_by(order_by)
     )
 
@@ -705,8 +722,7 @@ def _filtered_events(site_endpoints, filters: DataFilters, order_by: str = "-tim
 def _event_resource_data(event: Event) -> dict[str, Any]:
     """Map resource names to values; repeated names collect into a list."""
     data: dict[str, Any] = {}
-    for er in event.resources.all():
-        res = er.resource
+    for res in event.resources.all():
         if res.resource_type.data_type == ResourceType.OPAQUE:
             size = res.get_binary_size()
             value: Any = f"<raw: {size} bytes>" if size is not None else "<raw: N/A>"
@@ -777,10 +793,9 @@ def data_analysis(request):
 
         elif mode == "events":
             sort_col = request.GET.get("sort", "time")
-            if sort_col not in EVENT_SORT_WHITELIST:
-                sort_col = "time"
+            order_field = EVENT_SORT_FIELDS.get(sort_col, "time")
             sort_dir = request.GET.get("dir", "desc")
-            order_string = f"{'' if sort_dir == 'asc' else '-'}{sort_col}"
+            order_string = f"{'' if sort_dir == 'asc' else '-'}{order_field}"
 
             paginator = Paginator(_filtered_events(endpoints, filters, order_string), 50)
             page_obj = paginator.get_page(page_number)
@@ -936,15 +951,10 @@ def _decode_raw_samples(binary_value: bytes | None) -> list[int]:
 
 def _get_pm_press_raw_resource(event: Event) -> Resource | None:
     """Return the pm_press_raw Resource linked to *event*, or None."""
-    er = (
-        EventResource.objects.filter(
-            event=event,
-            resource__resource_type__name=PM_PRESS_RAW_NAME,
-        )
-        .select_related("resource")
-        .first()
-    )
-    return er.resource if er else None
+    return Resource.objects.filter(
+        event=event,
+        resource_type__name=PM_PRESS_RAW_NAME,
+    ).first()
 
 
 def _pm_sample_count(event: Event, prefetched_resources: Any = None) -> int:
@@ -955,9 +965,8 @@ def _pm_sample_count(event: Event, prefetched_resources: Any = None) -> int:
     """
     resources_iter = (
         prefetched_resources if prefetched_resources is not None else event.resources.all()
-    )  # noqa: E501
-    for er in resources_iter:
-        res = er.resource
+    )
+    for res in resources_iter:
         if res.resource_type.name == PM_PRESS_RAW_NAME:
             if res.binary_value is not None:
                 return len(res.binary_value)
@@ -965,7 +974,11 @@ def _pm_sample_count(event: Event, prefetched_resources: Any = None) -> int:
     return 0
 
 
-PM_SORT_WHITELIST = {"time", "endpoint", "sample_count"}
+PM_SORT_FIELDS = {
+    "time": "time",
+    "endpoint": "endpoint__endpoint",
+    "sample_count": "sample_count",
+}
 
 
 def _build_pm_queryset(
@@ -979,20 +992,17 @@ def _build_pm_queryset(
     Annotates each event with ``sample_count`` (the byte-length of the
     associated ``pm_press_raw`` OPAQUE resource, defaulting to 0).
     """
-    # Subquery: length of binary_value for the pm_press_raw resource linked to each event
     raw_length_sq = Subquery(
-        EventResource.objects.filter(
-            event_id__exact=OuterRef("pk"),
-            resource__resource_type__name=PM_PRESS_RAW_NAME,
+        Resource.objects.filter(
+            event_id=OuterRef("pk"),
+            resource_type__name=PM_PRESS_RAW_NAME,
         )
-        .annotate(blen=Coalesce(Length("resource__binary_value"), Value(0)))
+        .annotate(blen=Coalesce(Length("binary_value"), Value(0)))
         .values("blen")[:1]
     )
 
-    # Apply sort (whitelist to prevent injection)
-    if sort_col not in PM_SORT_WHITELIST:
-        sort_col = "time"
-    order_string = f"{'' if sort_dir == 'asc' else '-'}{sort_col}"
+    order_field = PM_SORT_FIELDS.get(sort_col, "time")
+    order_string = f"{'' if sort_dir == 'asc' else '-'}{order_field}"
 
     return (
         Event.objects.filter(
@@ -1001,7 +1011,7 @@ def _build_pm_queryset(
             **filters.lookups("time"),
         )
         .select_related("endpoint__site")
-        .prefetch_related("resources__resource__resource_type")
+        .prefetch_related(_event_resources_prefetch())
         .annotate(sample_count=Coalesce(raw_length_sq, Value(0)))
         .order_by(order_string)
     )
@@ -1123,9 +1133,9 @@ def pump_monitor_export(request):
     event_rows: list[tuple[Any, bytes]] = []
     for e in event_list:
         raw_bytes: bytes = b""
-        for er in e.resources.all():
-            if er.resource.resource_type.name == PM_PRESS_RAW_NAME:
-                raw_bytes = er.resource.binary_value or b""
+        for res in e.resources.all():
+            if res.resource_type.name == PM_PRESS_RAW_NAME:
+                raw_bytes = res.binary_value or b""
                 break
         event_rows.append((e, raw_bytes))
 

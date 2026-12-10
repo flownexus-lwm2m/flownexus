@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from core.logging import get_actor, get_logger, get_request_id, log_audit, log_context
 
-from .models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, Resource, ResourceType
+from .models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, ResourceType
 
 log = get_logger(__name__)
 
@@ -49,7 +49,7 @@ def _audit_on_commit(event: str, msg: str, **kwargs: Any) -> None:
 
 def _fota_fields(fw_update: FirmwareUpdate) -> dict[str, Any]:
     return {
-        "device_id": fw_update.endpoint_id,
+        "device_id": fw_update.endpoint.endpoint,
         "fota_id": fw_update.id,
         "firmware_id": fw_update.firmware_id,
         "firmware_version": fw_update.firmware.version,
@@ -81,7 +81,7 @@ def _mark_succeeded(fw_update: FirmwareUpdate, *, source: str = "object5_result"
     abort_pending_operations(fw_update)
     _audit_on_commit(
         "fota.succeeded",
-        f"FOTA update {fw_update.id} succeeded for {fw_update.endpoint_id}",
+        f"FOTA update {fw_update.id} succeeded for {fw_update.endpoint.endpoint}",
         outcome="success",
         source=source,
         **_fota_fields(fw_update),
@@ -103,7 +103,7 @@ def _mark_failed(
     abort_pending_operations(fw_update)
     _audit_on_commit(
         "fota.failed",
-        f"FOTA update {fw_update.id} failed for {fw_update.endpoint_id}: {reason}",
+        f"FOTA update {fw_update.id} failed for {fw_update.endpoint.endpoint}: {reason}",
         outcome="failure",
         reason=reason,
         result_code=result_code,
@@ -123,7 +123,7 @@ def normalize_version(version: str) -> str:
 def get_active_update(endpoint: Endpoint) -> FirmwareUpdate | None:
     """Return the active FirmwareUpdate for an endpoint, if any."""
     qs = FirmwareUpdate.objects.select_related(
-        "firmware", "send_uri_operation", "execute_operation"
+        "endpoint", "firmware", "send_uri_operation", "execute_operation"
     ).filter(endpoint=endpoint, status__in=FirmwareUpdate.ACTIVE_STATUSES)
     if transaction.get_connection().in_atomic_block:
         qs = qs.select_for_update(of=("self",))
@@ -176,13 +176,10 @@ def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpd
                 raise ValidationError(duplicate_msg)
 
             uri_rt = ResourceType.objects.get(object_id=5, resource_id=1)
-            send_resource = Resource.objects.create(
+            send_op = EndpointOperation.objects.create(
                 endpoint=endpoint,
                 resource_type=uri_rt,
                 str_value=package_uri,
-            )
-            send_op = EndpointOperation.objects.create(
-                resource=send_resource,
                 operation_type="write",
             )
             fw_update = FirmwareUpdate.objects.create(
@@ -221,7 +218,7 @@ def cancel_firmware_update(
     """Cancel an active FirmwareUpdate server-side and abort pending operations."""
     with transaction.atomic():
         fw_update = FirmwareUpdate.objects.select_related(
-            "firmware", "send_uri_operation", "execute_operation"
+            "endpoint", "firmware", "send_uri_operation", "execute_operation"
         ).get(pk=fw_update.pk)
         if not fw_update.is_active:
             return fw_update
@@ -234,7 +231,7 @@ def cancel_firmware_update(
 
     _audit_on_commit(
         "fota.cancelled",
-        f"Cancelled FOTA update {fw_update.id} for {fw_update.endpoint_id}: {reason}",
+        f"Cancelled FOTA update {fw_update.id} for {fw_update.endpoint.endpoint}: {reason}",
         reason=reason,
         **_fota_fields(fw_update),
     )
@@ -243,7 +240,9 @@ def cancel_firmware_update(
 
 def _find_active_update_for_operation(op: EndpointOperation) -> FirmwareUpdate | None:
     return (
-        FirmwareUpdate.objects.select_related("firmware", "send_uri_operation", "execute_operation")
+        FirmwareUpdate.objects.select_related(
+            "endpoint", "firmware", "send_uri_operation", "execute_operation"
+        )
         .filter(status__in=FirmwareUpdate.ACTIVE_STATUSES)
         .filter(Q(send_uri_operation=op) | Q(execute_operation=op))
         .first()
@@ -256,8 +255,9 @@ def on_operation_confirmed(op: EndpointOperation) -> None:
     if fw_update is None:
         return
 
+    device_id = fw_update.endpoint.endpoint
     fields = {
-        "device_id": fw_update.endpoint_id,
+        "device_id": device_id,
         "fota_id": fw_update.id,
         "operation_id": op.id,
         "firmware_version": fw_update.firmware.version,
@@ -270,7 +270,7 @@ def on_operation_confirmed(op: EndpointOperation) -> None:
         fw_update.save(update_fields=["status", "timestamp_updated"])
         _audit_on_commit(
             "fota.uri_confirmed",
-            f"FOTA update {fw_update.id} Package URI confirmed by {fw_update.endpoint_id}",
+            f"FOTA update {fw_update.id} Package URI confirmed by {device_id}",
             **fields,
         )
     elif (
@@ -281,7 +281,7 @@ def on_operation_confirmed(op: EndpointOperation) -> None:
         fw_update.save(update_fields=["status", "timestamp_updated"])
         _audit_on_commit(
             "fota.execute_confirmed",
-            f"FOTA update {fw_update.id} execute confirmed by {fw_update.endpoint_id}",
+            f"FOTA update {fw_update.id} execute confirmed by {device_id}",
             **fields,
         )
 
@@ -295,7 +295,7 @@ def on_operation_failed(op: EndpointOperation, reason: str = "") -> None:
     log.warning(
         "fota.operation_failed",
         f"Operation {op.id} failed; marking FirmwareUpdate {fw_update.id} as FAILED",
-        device_id=fw_update.endpoint_id,
+        device_id=fw_update.endpoint.endpoint,
         fota_id=fw_update.id,
         operation_id=op.id,
     )
@@ -427,9 +427,9 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
                 fw_update.status = FirmwareUpdate.Status.DOWNLOADED
             if fw_update.execute_operation_id is None:
                 exec_rt = ResourceType.objects.get(object_id=5, resource_id=2)
-                exec_res = Resource.objects.create(endpoint=endpoint, resource_type=exec_rt)
                 exec_op = EndpointOperation.objects.create(
-                    resource=exec_res,
+                    endpoint=endpoint,
+                    resource_type=exec_rt,
                     operation_type="execute",
                 )
                 fw_update.execute_operation = exec_op

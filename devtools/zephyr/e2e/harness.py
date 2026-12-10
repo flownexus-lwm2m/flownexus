@@ -467,33 +467,34 @@ class DjangoApi:
             raise HarnessError("DjangoApi.events requires the isolated database DSN")
         with psycopg.connect(self.db_dsn, autocommit=True) as connection:
             rows = connection.execute(
-                "SELECT id, event_type, time FROM sensordata_event "
-                "WHERE endpoint_id = %s ORDER BY id",
+                "SELECT e.id, e.event_type, e.time "
+                "FROM sensordata_event e "
+                "JOIN sensordata_endpoint ep ON ep.id = e.endpoint_id "
+                "WHERE ep.endpoint = %s ORDER BY e.id",
                 (self.endpoint,),
             ).fetchall()
         return [{"id": row[0], "event_type": row[1], "time": row[2]} for row in rows]
 
-    def seed_resource(self, object_id: int, resource_id: int, data_type: str, value: str) -> None:
-        response = self._session.post(
-            f"{self.base_url}/resource/single",
-            json={
-                "ep": self.endpoint,
-                "obj_id": object_id,
-                "val": {
-                    "kind": "singleResource",
-                    "id": resource_id,
-                    "type": data_type,
-                    "value": value,
-                },
-            },
-            timeout=2,
-        )
-        response.raise_for_status()
-
-    def create_operation(self, resource_id: int, operation_type: str = "send") -> dict:
+    def create_operation(
+        self,
+        object_id: int,
+        resource_id: int,
+        value: object = None,
+        *,
+        instance_id: int = 0,
+        operation_type: str = "write",
+    ) -> dict:
+        payload: dict[str, object] = {
+            "object_id": object_id,
+            "resource_id": resource_id,
+            "instance_id": instance_id,
+            "operation_type": operation_type,
+        }
+        if value is not None:
+            payload["value"] = value
         response = self._session.post(
             f"{self.base_url}/endpoints/{self.endpoint}/operations/",
-            json={"resource": resource_id, "operation_type": operation_type},
+            json=payload,
             timeout=2,
         )
         response.raise_for_status()

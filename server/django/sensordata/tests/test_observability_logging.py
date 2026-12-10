@@ -39,7 +39,6 @@ from sensordata.models import (
     Endpoint,
     EndpointOperation,
     Firmware,
-    Resource,
     ResourceType,
     Site,
     SiteMembership,
@@ -583,12 +582,15 @@ class TestFirmwareFotaAndCommandAuditEvents:
         rt_exec, _ = ResourceType.objects.get_or_create(
             object_id=3, resource_id=4, defaults={"name": "Reboot", "data_type": "NONE"}
         )
-        res1 = Resource.objects.create(endpoint=ep, resource_type=rt_exec)
-        op_ok = EndpointOperation.objects.create(resource=res1, operation_type="execute")
-        res2 = Resource.objects.create(endpoint=ep, resource_type=rt_exec)
-        op_timeout = EndpointOperation.objects.create(resource=res2, operation_type="execute")
-        res3 = Resource.objects.create(endpoint=ep, resource_type=rt_exec)
-        op_reject = EndpointOperation.objects.create(resource=res3, operation_type="execute")
+        op_ok = EndpointOperation.objects.create(
+            endpoint=ep, resource_type=rt_exec, operation_type="execute"
+        )
+        op_timeout = EndpointOperation.objects.create(
+            endpoint=ep, resource_type=rt_exec, operation_type="execute"
+        )
+        op_reject = EndpointOperation.objects.create(
+            endpoint=ep, resource_type=rt_exec, operation_type="execute"
+        )
 
         resp_200 = MagicMock(status_code=200, text='{"code":"2.04"}')
         resp_504 = MagicMock(status_code=504, text='{"error":"timeout"}')

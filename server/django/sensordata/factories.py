@@ -4,8 +4,12 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import random
+from datetime import timedelta
+
 import factory
 from django.contrib.auth.models import User
+from django.utils import timezone
 from factory.django import DjangoModelFactory
 
 from .models import (
@@ -61,8 +65,23 @@ class ResourceFactory(DjangoModelFactory):
 
     endpoint = factory.SubFactory(EndpointFactory)
     resource_type = factory.SubFactory(ResourceTypeFactory)
-    float_value = factory.Faker(
-        "pyfloat", left_digits=2, right_digits=1, min_value=15.0, max_value=30.0
+    instance_id = 0
+    resource_instance_id = -1
+    int_value = None
+    str_value = None
+    binary_value = None
+    float_value = factory.LazyAttribute(
+        lambda o: (
+            round(random.uniform(15.0, 30.0), 1)
+            if o.int_value is None
+            and o.str_value is None
+            and o.binary_value is None
+            and o.resource_type.data_type == ResourceType.FLOAT
+            else None
+        )
+    )
+    timestamp_created = factory.Sequence(
+        lambda n: timezone.now() - timedelta(milliseconds=500) + timedelta(microseconds=n)
     )
 
 
@@ -78,8 +97,10 @@ class EndpointOperationFactory(DjangoModelFactory):
     class Meta:
         model = EndpointOperation
 
-    resource = factory.SubFactory(ResourceFactory)
-    operation_type = "send"
+    endpoint = factory.SubFactory(EndpointFactory)
+    resource_type = factory.SubFactory(ResourceTypeFactory)
+    instance_id = 0
+    operation_type = "write"
     status = EndpointOperation.Status.QUEUED
 
 

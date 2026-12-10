@@ -105,9 +105,9 @@ class TestFotaStateMachine:
         assert fw_update.execute_operation_id == first_exec_id
         assert (
             EndpointOperation.objects.filter(
-                resource__endpoint=ep,
-                resource__resource_type__object_id=5,
-                resource__resource_type__resource_id=2,
+                endpoint=ep,
+                resource_type__object_id=5,
+                resource_type__resource_id=2,
             ).count()
             == 1
         )

@@ -4,29 +4,32 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-import importlib
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from django.apps import apps as django_apps
-from django.contrib.auth.models import Permission
-from django.db import IntegrityError, models
+from django.contrib import admin
+from django.db import IntegrityError, connection, models, transaction
 
 from sensordata.factories import (
     EndpointFactory,
+    EventFactory,
     ResourceFactory,
     ResourceTypeFactory,
     SiteFactory,
     SiteMembershipFactory,
     UserFactory,
 )
-from sensordata.models import ResourceType, Site, SiteMembership
-
-backfill_module = importlib.import_module("sensordata.migrations.0002_squash")
-DEFAULT_SITE_NAME = backfill_module.DEFAULT_SITE_NAME
-_build_membership_fields = backfill_module.build_membership_fields
-backfill_legacy_site_memberships = backfill_module.backfill_legacy_site_memberships
+from sensordata.models import (
+    Endpoint,
+    EndpointOperation,
+    Resource,
+    ResourceType,
+    Site,
+    SiteMembership,
+)
 
 
 @pytest.mark.django_db
@@ -177,74 +180,174 @@ class TestEndpointSiteAssignment:
 
 
 @pytest.mark.django_db
-class TestLegacyMembershipBackfill:
-    def test_build_membership_fields_returns_none_without_legacy_permissions(self):
-        assert _build_membership_fields(set()) is None
+class TestTimescaleSchemaAndConstraints:
+    def test_endpoint_uses_integer_primary_key_and_unique_name(self):
+        endpoint = EndpointFactory(endpoint="urn:imei:pk-check")
+        assert isinstance(endpoint.id, int)
+        assert endpoint.pk == endpoint.id
+        assert endpoint.last_registration_event_at is None
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Endpoint.objects.create(endpoint="urn:imei:pk-check")
 
-    def test_build_membership_fields_maps_admin_capabilities(self):
-        fields = _build_membership_fields(
-            {"view_endpoint", "change_firmware", "add_endpointoperation"}
+    def test_resource_hypertable_exists_in_timescaledb(self):
+        from datetime import timedelta
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT hypertable_name, num_dimensions "
+                "FROM timescaledb_information.hypertables "
+                "WHERE hypertable_name = 'sensordata_resource'"
+            )
+            row = cursor.fetchone()
+            cursor.execute(
+                "SELECT column_name, time_interval "
+                "FROM timescaledb_information.dimensions "
+                "WHERE hypertable_name = 'sensordata_resource'"
+            )
+            dim = cursor.fetchone()
+        assert row == ("sensordata_resource", 1)
+        assert dim == ("timestamp_created", timedelta(days=7))
+
+    def test_resource_composite_primary_key_and_no_inbound_fks(self):
+        assert isinstance(Resource._meta.pk, models.CompositePrimaryKey)
+        assert Resource._meta.pk.field_names == (
+            "endpoint",
+            "resource_type",
+            "instance_id",
+            "resource_instance_id",
+            "timestamp_created",
+        )
+        assert Resource not in admin.site._registry
+        for model in django_apps.get_app_config("sensordata").get_models():
+            for field in model._meta.local_fields:
+                if isinstance(field, models.ForeignKey):
+                    assert field.related_model is not Resource
+
+    @pytest.mark.parametrize("bad_instance", [-1, 65535])
+    def test_resource_instance_id_check_constraint(self, bad_instance):
+        ep = EndpointFactory()
+        rt = ResourceTypeFactory()
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Resource.objects.create(
+                endpoint=ep,
+                resource_type=rt,
+                instance_id=bad_instance,
+                float_value=1.0,
+            )
+
+    @pytest.mark.parametrize("bad_res_inst", [-2, 65535])
+    def test_resource_resource_instance_id_check_constraint(self, bad_res_inst):
+        ep = EndpointFactory()
+        rt = ResourceTypeFactory()
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Resource.objects.create(
+                endpoint=ep,
+                resource_type=rt,
+                resource_instance_id=bad_res_inst,
+                float_value=1.0,
+            )
+
+    def test_resource_allows_boundary_instance_ids_and_multi_instance_rows(self):
+        ep = EndpointFactory()
+        rt = ResourceTypeFactory(
+            object_id=3, resource_id=7, name="power_source_v", data_type=ResourceType.INTEGER
+        )
+        ts = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
+        r0 = Resource.objects.create(
+            endpoint=ep,
+            resource_type=rt,
+            instance_id=65534,
+            resource_instance_id=0,
+            int_value=3700,
+            timestamp_created=ts,
+        )
+        r1 = Resource.objects.create(
+            endpoint=ep,
+            resource_type=rt,
+            instance_id=65534,
+            resource_instance_id=65534,
+            int_value=5000,
+            timestamp_created=ts,
+        )
+        assert r0.pk != r1.pk
+        assert (
+            Resource.objects.filter(endpoint=ep, resource_type=rt, timestamp_created=ts).count()
+            == 2
         )
 
-        assert fields == {
-            "role": "ADMIN",
-            "can_view_overview": True,
-            "can_view_firmware": True,
-            "can_view_data_analysis": True,
-            "can_manage_firmware": True,
-            "can_perform_operations": True,
-            "can_manage_devices": False,
-        }
+    def test_resource_at_most_one_value_check_constraint(self):
+        ep = EndpointFactory()
+        rt = ResourceTypeFactory()
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Resource.objects.create(
+                endpoint=ep,
+                resource_type=rt,
+                int_value=1,
+                float_value=2.0,
+            )
 
-    def test_backfill_assigns_to_only_active_site(self):
-        site = SiteFactory(name="Only Active Site", is_active=True)
-        user = UserFactory(is_superuser=False)
-        permission = Permission.objects.get(codename="view_endpoint")
-        user.user_permissions.add(permission)
+    def test_resource_supports_long_text_and_64bit_int_and_nullable_event(self):
+        ep = EndpointFactory()
+        rt_str = ResourceTypeFactory(
+            object_id=3, resource_id=14, name="utc_offset", data_type=ResourceType.STRING
+        )
+        rt_int = ResourceTypeFactory(
+            object_id=10240, resource_id=0, name="ep_registered", data_type=ResourceType.INTEGER
+        )
+        long_text = "x" * 2048
+        big_int = 2**62
+        event = EventFactory(endpoint=ep)
+        r_str = Resource.objects.create(
+            endpoint=ep, resource_type=rt_str, str_value=long_text, event=event
+        )
+        r_int = Resource.objects.create(
+            endpoint=ep, resource_type=rt_int, int_value=big_int, event=None
+        )
+        assert r_str.str_value == long_text
+        assert r_str.event == event
+        assert list(event.resources.all()) == [r_str]
+        assert r_int.int_value == big_int
+        assert r_int.event is None
 
-        backfill_legacy_site_memberships(django_apps, None)
+    def test_resource_timestamp_created_not_null(self):
+        assert Resource._meta.get_field("timestamp_created").null is False
+        ep = EndpointFactory()
+        rt = ResourceTypeFactory()
+        with pytest.raises(IntegrityError), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "INSERT INTO sensordata_resource "
+                    "(endpoint_id, resource_type_id, instance_id, resource_instance_id, "
+                    "float_value, timestamp_created) "
+                    "VALUES (%s, %s, 0, -1, 1.0, NULL)",
+                    [ep.id, rt.id],
+                )
 
-        membership = SiteMembership.objects.get(user=user)
-        assert membership.site == site
-        assert membership.role == SiteMembership.Role.USER
-        assert membership.can_view_overview is True
-        assert membership.can_view_data_analysis is True
-        assert membership.can_view_firmware is False
-
-    def test_backfill_uses_default_site_when_multiple_active_sites(self):
-        SiteFactory(name="Alpha Site", is_active=True)
-        SiteFactory(name="Bravo Site", is_active=True)
-        user = UserFactory(is_superuser=False)
-        permission = Permission.objects.get(codename="change_firmware")
-        user.user_permissions.add(permission)
-
-        backfill_legacy_site_memberships(django_apps, None)
-
-        membership = SiteMembership.objects.get(user=user)
-        assert membership.site.name == DEFAULT_SITE_NAME
-        assert membership.role == SiteMembership.Role.ADMIN
-        assert membership.can_manage_firmware is True
-        assert membership.can_view_firmware is True
-
-    def test_backfill_skips_superusers_plain_users_and_existing_memberships(self):
-        only_site = SiteFactory(name="Only Active Site", is_active=True)
-        superuser = UserFactory(is_superuser=True, is_staff=True)
-        plain_user = UserFactory(is_superuser=False)
-        existing_user = UserFactory(is_superuser=False)
-        new_user = UserFactory(is_superuser=False)
-
-        legacy_permission = Permission.objects.get(codename="view_endpoint")
-        superuser.user_permissions.add(legacy_permission)
-        existing_user.user_permissions.add(legacy_permission)
-        new_user.user_permissions.add(legacy_permission)
-        SiteMembershipFactory(user=existing_user, site=only_site, role=SiteMembership.Role.ADMIN)
-
-        backfill_legacy_site_memberships(django_apps, None)
-
-        assert SiteMembership.objects.filter(user=superuser).count() == 0
-        assert SiteMembership.objects.filter(user=plain_user).count() == 0
-        assert SiteMembership.objects.filter(user=existing_user).count() == 1
-        assert SiteMembership.objects.filter(user=new_user, site=only_site).count() == 1
+    def test_endpoint_operation_constraints_and_value(self):
+        ep = EndpointFactory()
+        rt = ResourceTypeFactory(
+            object_id=3, resource_id=14, name="utc_offset", data_type=ResourceType.STRING
+        )
+        op = EndpointOperation.objects.create(
+            endpoint=ep, resource_type=rt, instance_id=1, str_value="+02:00", operation_type="write"
+        )
+        assert op.get_value() == "+02:00"
+        with pytest.raises(IntegrityError), transaction.atomic():
+            EndpointOperation.objects.create(
+                endpoint=ep,
+                resource_type=rt,
+                instance_id=65535,
+                str_value="+02:00",
+                operation_type="write",
+            )
+        with pytest.raises(IntegrityError), transaction.atomic():
+            EndpointOperation.objects.create(
+                endpoint=ep,
+                resource_type=rt,
+                int_value=1,
+                str_value="+02:00",
+                operation_type="write",
+            )
 
 
 def test_database_model_diagram_matches_django_models():

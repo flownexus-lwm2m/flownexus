@@ -51,8 +51,9 @@ def _api_actor(request) -> str:
 
 def _resource_data(resource) -> dict:
     return {
-        "resource_id": resource.id,
         "resource_type": str(resource.resource_type),
+        "instance_id": resource.instance_id,
+        "resource_instance_id": resource.resource_instance_id,
         "value": resource.get_value(),
         "timestamp_created": resource.timestamp_created,
     }
@@ -145,9 +146,10 @@ class EndpointDetailView(APIView):
 class EndpointResourceSerializer(serializers.Serializer):
     """Serializer for endpoint resource data."""
 
-    resource_id = serializers.IntegerField()
     resource_type = serializers.CharField()
-    value = serializers.CharField()
+    instance_id = serializers.IntegerField()
+    resource_instance_id = serializers.IntegerField()
+    value = serializers.CharField(allow_null=True)
     timestamp_created = serializers.DateTimeField()
 
 
@@ -162,23 +164,12 @@ class EndpointResourceListView(APIView):
     )
     def get(self, request, endpoint_id):
         endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
-        resources = Resource.objects.filter(endpoint=endpoint).select_related("resource_type")
+        resources = (
+            Resource.objects.filter(endpoint=endpoint)
+            .select_related("resource_type")
+            .order_by("timestamp_created")
+        )
         return Response([_resource_data(r) for r in resources])
-
-
-class EndpointResourceDetailView(APIView):
-    """API View for retrieving a single resource associated with an endpoint."""
-
-    serializer_class = EndpointResourceSerializer
-
-    @extend_schema(
-        operation_id="endpoints_resources_retrieve",
-        responses={200: EndpointResourceSerializer},
-    )
-    def get(self, request, endpoint_id, resource_id):
-        endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
-        resource = get_object_or_404(Resource, endpoint=endpoint, id=resource_id)
-        return Response(_resource_data(resource))
 
 
 class EndpointFirmwareView(APIView):
@@ -232,7 +223,9 @@ class EndpointOperationView(APIView):
     )
     def get(self, request, endpoint_id):
         endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
-        operations = EndpointOperation.objects.filter(resource__endpoint=endpoint)
+        operations = EndpointOperation.objects.filter(endpoint=endpoint).select_related(
+            "endpoint", "resource_type"
+        )
         serializer = EndpointOperationSerializer(operations, many=True)
         return Response(serializer.data)
 
@@ -245,14 +238,7 @@ class EndpointOperationView(APIView):
         endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
         serializer = EndpointOperationSerializer(data=request.data)
         if serializer.is_valid():
-            resource = serializer.validated_data["resource"]
-            if resource.endpoint_id != endpoint.endpoint:
-                return Response(
-                    {"resource": "Resource does not belong to this endpoint."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            operation = serializer.save()
+            operation = serializer.save(endpoint=endpoint)
             with log_context(actor=_api_actor(request)):
                 audit.command_queued(operation)
             return Response(serializer.data, status=status.HTTP_201_CREATED)

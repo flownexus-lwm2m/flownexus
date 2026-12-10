@@ -10,7 +10,8 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models.functions import Now
+from django.db.models.lookups import LessThanOrEqual
+from django.utils import timezone
 
 
 class Site(models.Model):
@@ -128,8 +129,9 @@ class SiteMembership(models.Model):
 class Endpoint(models.Model):
     """Represents a specific device in the IoT ecosystem."""
 
-    endpoint = models.CharField(max_length=255, primary_key=True)
+    endpoint = models.CharField(max_length=255, unique=True)
     registered = models.BooleanField(default=False)
+    last_registration_event_at = models.DateTimeField(null=True, blank=True)
     site = models.ForeignKey(
         Site, on_delete=models.PROTECT, related_name="endpoints", null=True, blank=True
     )
@@ -176,21 +178,72 @@ class ResourceType(models.Model):
         return dict(ResourceType.TYPE_CHOICES).get(self.data_type)
 
 
+class Event(models.Model):
+    """
+    Represents a significant event in the system that is associated with an
+    endpoint and various resources.
+    """
+
+    endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT)
+    event_type = models.CharField(max_length=100)
+    time = models.DateTimeField(auto_now_add=True, blank=True)
+
+    def __str__(self):
+        return f"{self.endpoint} - {self.event_type} - {self.time}"
+
+
 class Resource(models.Model):
     """Stores individual resource data, such as sensor readings, from an endpoint."""
 
-    endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT)
+    pk = models.CompositePrimaryKey(
+        "endpoint",
+        "resource_type",
+        "instance_id",
+        "resource_instance_id",
+        "timestamp_created",
+    )
+    endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT, db_index=False)
     resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT)
+    instance_id = models.IntegerField(default=0)
+    resource_instance_id = models.IntegerField(default=-1)
+    event = models.ForeignKey(
+        Event, on_delete=models.PROTECT, null=True, blank=True, related_name="resources"
+    )
     int_value = models.BigIntegerField(null=True, blank=True)
     float_value = models.FloatField(null=True, blank=True)
-    str_value = models.CharField(max_length=512, null=True, blank=True)
+    str_value = models.TextField(null=True, blank=True)
     binary_value = models.BinaryField(null=True, blank=True)
-    timestamp_created = models.DateTimeField(blank=True, null=True, db_index=True, db_default=Now())
+    timestamp_created = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(instance_id__gte=0, instance_id__lte=65534),
+                name="resource_object_instance_id_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(resource_instance_id__gte=-1, resource_instance_id__lte=65534),
+                name="resource_resource_instance_id_range",
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(
+                    models.Func(
+                        "int_value",
+                        "float_value",
+                        "str_value",
+                        "binary_value",
+                        function="num_nonnulls",
+                        output_field=models.IntegerField(),
+                    ),
+                    models.Value(1),
+                ),
+                name="resource_at_most_one_value",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.endpoint} - {self.resource_type} - {self.timestamp_created}"
 
-    # Gets the correct value field, based on the linked ResourceType
     def get_value(self):
         value_field = self.resource_type.get_value_field()
         if value_field:
@@ -204,34 +257,8 @@ class Resource(models.Model):
         return None
 
 
-class Event(models.Model):
-    """
-    Represents a significant event in the system that is associated with a
-    endpoint and various resources.
-    """
-
-    endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT)
-    event_type = models.CharField(max_length=100)
-    time = models.DateTimeField(auto_now_add=True, blank=True)
-
-    def __str__(self):
-        return f"{self.endpoint} - {self.event_type} - {self.time}"
-
-
-class EventResource(models.Model):
-    """Acts as a many-to-many bridge table that links resources to their respective events."""
-
-    event = models.ForeignKey(Event, related_name="resources", on_delete=models.PROTECT)
-    resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["event", "resource"], name="unique_event_resource")
-        ]
-
-
 class EndpointOperation(models.Model):
-    """Operation to be performed on an endpoint"""
+    """Operation to be performed on an endpoint."""
 
     class Status(models.TextChoices):
         SENDING = "SENDING"
@@ -241,11 +268,14 @@ class EndpointOperation(models.Model):
         AMBIGUOUS = "AMBIGUOUS"
         CANCELLED = "CANCELLED"
 
-    resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
-    operation_type = models.CharField(max_length=100)  # e.g., 'send', 'update'
-    instance_id = models.PositiveIntegerField(
-        default=0, help_text="Object instance the operation targets"
-    )
+    endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT)
+    resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT)
+    instance_id = models.IntegerField(default=0, help_text="Object instance the operation targets")
+    int_value = models.BigIntegerField(null=True, blank=True)
+    float_value = models.FloatField(null=True, blank=True)
+    str_value = models.TextField(null=True, blank=True)
+    binary_value = models.BinaryField(null=True, blank=True)
+    operation_type = models.CharField(max_length=100)
     status = models.CharField(
         max_length=100,
         choices=Status,
@@ -253,10 +283,38 @@ class EndpointOperation(models.Model):
     )
     transmit_counter = models.IntegerField(default=0)
     timestamp_created = models.DateTimeField(auto_now_add=True, blank=True)
-    last_attempt = models.DateTimeField(null=True)
+    last_attempt = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(instance_id__gte=0, instance_id__lte=65534),
+                name="endpointoperation_instance_id_range",
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(
+                    models.Func(
+                        "int_value",
+                        "float_value",
+                        "str_value",
+                        "binary_value",
+                        function="num_nonnulls",
+                        output_field=models.IntegerField(),
+                    ),
+                    models.Value(1),
+                ),
+                name="endpointoperation_at_most_one_value",
+            ),
+        ]
 
     def __str__(self):
-        return f"{self.resource} - {self.operation_type} - {self.status}"
+        return f"{self.endpoint} - {self.resource_type} - {self.operation_type} - {self.status}"
+
+    def get_value(self):
+        value_field = self.resource_type.get_value_field()
+        if value_field:
+            return getattr(self, value_field)
+        return None
 
 
 class Firmware(models.Model):

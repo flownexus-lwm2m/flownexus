@@ -15,7 +15,7 @@ from django.db import connection, connections, transaction
 
 import core.settings as core_settings_module
 from core.db import close_db_pools, release_db_connections
-from sensordata.factories import EndpointFactory, EndpointOperationFactory, ResourceFactory
+from sensordata.factories import EndpointFactory, EndpointOperationFactory
 from sensordata.models import ResourceType
 from sensordata.tasks import read_device_object, read_firmware_object, send_operation
 
@@ -137,8 +137,9 @@ def test_send_operation_releases_db_connection_before_leshan_http():
     rt = ResourceType.objects.create(
         object_id=3303, resource_id=5700, name="temperature", data_type=ResourceType.FLOAT
     )
-    resource = ResourceFactory(endpoint=endpoint, resource_type=rt, float_value=21.5)
-    operation = EndpointOperationFactory(resource=resource, operation_type="send")
+    operation = EndpointOperationFactory(
+        endpoint=endpoint, resource_type=rt, float_value=21.5, operation_type="write"
+    )
 
     call_order: list[str] = []
     mock_resp = MagicMock(status_code=200)

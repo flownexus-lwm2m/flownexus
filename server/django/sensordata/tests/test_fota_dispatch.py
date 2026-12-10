@@ -400,7 +400,7 @@ class TestFotaDispatchAndReliability:
         ):
             resp = client.post(
                 reverse("frontend:firmware_list"),
-                {"start_update": "1", "endpoint": ep.endpoint, "firmware": fw.id},
+                {"start_update": "1", "endpoint": ep.pk, "firmware": fw.id},
             )
             assert resp.status_code == 302
 
@@ -420,7 +420,7 @@ class TestFotaDispatchAndReliability:
         ):
             resp = client.post(
                 reverse("admin:sensordata_firmwareupdate_add"),
-                {"endpoint": ep.endpoint, "firmware": fw.id},
+                {"endpoint": ep.pk, "firmware": fw.id},
             )
             assert resp.status_code == 302
 
@@ -435,7 +435,7 @@ class TestFotaDispatchAndReliability:
         ):
             resp = client.post(
                 reverse("admin:sensordata_firmwareupdate_add"),
-                {"endpoint": ep2.endpoint, "firmware": fw.id},
+                {"endpoint": ep2.pk, "firmware": fw.id},
                 follow=True,
             )
         assert resp.status_code == 200

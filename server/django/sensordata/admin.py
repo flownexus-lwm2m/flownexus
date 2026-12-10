@@ -23,10 +23,8 @@ from .models import (
     Endpoint,
     EndpointOperation,
     Event,
-    EventResource,
     Firmware,
     FirmwareUpdate,
-    Resource,
     ResourceType,
     Site,
     SiteMembership,
@@ -38,9 +36,9 @@ log = logging.getLogger("sensordata")
 
 @admin.register(Endpoint)
 class EndpointAdmin(admin.ModelAdmin):
-    list_display = ("endpoint", "registered")
-    search_fields = ("endpoint", "registered")
-    readonly_fields = ("endpoint", "registered")
+    list_display = ("endpoint", "registered", "last_registration_event_at")
+    search_fields = ("endpoint",)
+    readonly_fields = ("endpoint", "registered", "last_registration_event_at")
 
     def has_add_permission(self, request):
         return False
@@ -64,74 +62,57 @@ class ResourceTypeAdmin(admin.ModelAdmin):
         return False
 
 
-class EventResourceInline(admin.TabularInline):
-    model = EventResource
-    extra = 0
-    can_delete = False
-    readonly_fields = ("resource",)
-
-
-@admin.register(Resource)
-class ResourceAdmin(admin.ModelAdmin):
-    list_display = ("endpoint", "resource_type", "timestamp_created")
-    search_fields = ("endpoint__endpoint", "resource_type__name")
-    list_filter = ("endpoint__endpoint", "resource_type", "timestamp_created")
-    readonly_fields = ("timestamp_created",)
-
-
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
     list_display = ("endpoint", "event_type", "time")
-    search_fields = ("endpoint", "event_type")
+    search_fields = ("endpoint__endpoint", "event_type")
     list_filter = ("endpoint", "event_type")
     readonly_fields = ("endpoint", "event_type", "time")
-    inlines = [EventResourceInline]
-
-
-@admin.register(EventResource)
-class EventResourceAdmin(admin.ModelAdmin):
-    list_display = ("event", "resource")
-    search_fields = ("event__event_type", "resource__resource_type__name")
-    list_filter = ("event", "resource__resource_type")
-    readonly_fields = ("event", "resource")
 
 
 @admin.register(EndpointOperation)
 class EndpointOperationAdmin(admin.ModelAdmin):
     list_display = (
-        "resource",
+        "endpoint",
+        "resource_type",
+        "instance_id",
         "operation_type",
         "status",
         "timestamp_created",
         "transmit_counter",
         "last_attempt",
     )
-    search_fields = ("resource__endpoint__endpoint", "operation_type", "status")
-    list_filter = ("resource__resource_type", "operation_type", "status", "timestamp_created")
+    search_fields = ("endpoint__endpoint", "resource_type__name", "operation_type", "status")
+    list_filter = ("resource_type", "operation_type", "status", "timestamp_created")
     readonly_fields = (
         "status",
         "timestamp_created",
         "transmit_counter",
         "last_attempt",
-        "operation_type",
     )
 
-    # "sesource" has to be setup during create, make read-only after that
     def get_readonly_fields(self, request, obj=None):
         if obj is not None:
-            return ("resource",) + self.readonly_fields
+            return (
+                "endpoint",
+                "resource_type",
+                "instance_id",
+                "int_value",
+                "float_value",
+                "str_value",
+                "binary_value",
+                "operation_type",
+            ) + self.readonly_fields
         return self.readonly_fields
 
     def save_model(self, request, obj, form, change):
-        # Update created timestamp, as we handle a manual entry.
         obj.timestamp_created = timezone.now()
         super().save_model(request, obj, form, change)
 
         if not change:
             audit.command_queued(obj, actor=actor_from_user(request.user))
 
-        # Trigger the async task to process the operation
-        process_pending_operations.delay(obj.resource.endpoint.endpoint)
+        process_pending_operations.delay(obj.endpoint.endpoint)
 
 
 @admin.register(Firmware)
