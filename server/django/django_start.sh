@@ -14,9 +14,36 @@
 
 set -eu
 
+wait_for_db() {
+    python -c '
+import os, sys, time, psycopg
+params = dict(
+    host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
+    port=os.getenv("POSTGRES_PORT", "5432"),
+    dbname=os.getenv("POSTGRES_DB", "flownexus"),
+    user=os.getenv("POSTGRES_USER", "flownexus"),
+    password=os.getenv("POSTGRES_PASSWORD", "flownexus"),
+    connect_timeout=2,
+)
+deadline = time.monotonic() + int(os.getenv("DB_WAIT_TIMEOUT", "30"))
+last_err = None
+while time.monotonic() < deadline:
+    try:
+        with psycopg.connect(**params) as conn:
+            conn.execute("SELECT 1")
+        sys.exit(0)
+    except Exception as exc:
+        last_err = exc
+        time.sleep(0.5)
+print(f"Database not ready: {last_err}", file=sys.stderr)
+sys.exit(1)
+'
+}
+
 run() {
     case "$1" in
         migrate)
+            wait_for_db
             python manage.py migrate --noinput
             users=$(python manage.py shell -c \
                 "from django.contrib.auth import get_user_model; print(get_user_model().objects.count())" \
@@ -28,12 +55,14 @@ run() {
             python manage.py load_initial_resource_types
             ;;
         web)
+            wait_for_db
             exec uvicorn core.asgi:application --host 0.0.0.0 --port 8000 \
                 --workers "${DJANGO_WORKERS:-2}" \
                 --no-access-log \
                 --log-config core/uvicorn_log_config.json
             ;;
         worker)
+            wait_for_db
             # gevent keeps memory low; the worker mostly waits for HTTP responses.
             exec celery -A core -q worker -P gevent -c 100
             ;;

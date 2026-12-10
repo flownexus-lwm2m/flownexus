@@ -144,7 +144,7 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
             api=DjangoApi(
                 stack.ingest_url,
                 endpoint,
-                config.artifact_dir / "db.sqlite3",
+                stack.db_dsn,
                 leshan_token=stack.leshan_token,
             ),
             v2_bin=v2_bin,

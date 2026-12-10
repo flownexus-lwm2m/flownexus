@@ -16,7 +16,6 @@ import os
 import re
 import signal
 import socket
-import sqlite3
 import subprocess
 import threading
 import time
@@ -27,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, Queue
 
+import psycopg
 import requests
 
 
@@ -65,6 +65,7 @@ class RunConfig:
     leshan_http_port: int
     leshan_coap_port: int
     redis_port: int
+    postgres_port: int
     timeout: float = 90.0
     poll_interval: float = 0.25
     retain_artifacts: bool = True
@@ -81,6 +82,7 @@ class RunConfig:
             leshan_http_port=free_tcp_port(),
             leshan_coap_port=free_udp_port(),
             redis_port=free_tcp_port(),
+            postgres_port=free_tcp_port(),
         )
 
 
@@ -422,7 +424,7 @@ class DjangoApi:
 
     base_url: str
     endpoint: str
-    db_path: Path | None = None
+    db_dsn: str | None = None
     leshan_token: str = ""
     auth: tuple[str, str] = ("admin", "password")
     _session: requests.Session = field(init=False, repr=False)
@@ -461,12 +463,12 @@ class DjangoApi:
     def events(self) -> list[dict]:
         """Read event rows from the isolated DB because no event API exists."""
 
-        if self.db_path is None:
-            raise HarnessError("DjangoApi.events requires the isolated database path")
-        with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as connection:
+        if self.db_dsn is None:
+            raise HarnessError("DjangoApi.events requires the isolated database DSN")
+        with psycopg.connect(self.db_dsn, autocommit=True) as connection:
             rows = connection.execute(
                 "SELECT id, event_type, time FROM sensordata_event "
-                "WHERE endpoint_id = ? ORDER BY id",
+                "WHERE endpoint_id = %s ORDER BY id",
                 (self.endpoint,),
             ).fetchall()
         return [{"id": row[0], "event_type": row[1], "time": row[2]} for row in rows]
@@ -557,6 +559,7 @@ def write_run_metadata(config: RunConfig) -> None:
                     "leshan_http": config.leshan_http_port,
                     "leshan_coap": config.leshan_coap_port,
                     "redis": config.redis_port,
+                    "postgres": config.postgres_port,
                 },
             },
             indent=2,

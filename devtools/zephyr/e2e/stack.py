@@ -15,9 +15,14 @@ import time
 
 from .harness import HarnessError, ManagedProcess, ProcessSupervisor, RunConfig, wait_for_http
 
+DEFAULT_TIMESCALEDB_IMAGE = (
+    "docker.io/timescale/timescaledb:2.32.3-pg17"
+    "@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764"
+)
+
 
 class LocalStack:
-    """Run Django, Celery, Redis, and the Leshan image in isolation."""
+    """Run TimescaleDB, Django, Celery, Redis, and the Leshan image in isolation."""
 
     def __init__(
         self,
@@ -28,18 +33,31 @@ class LocalStack:
     ) -> None:
         self.config = config
         self.supervisor = ProcessSupervisor(config.artifact_dir)
-        self._redis_container = f"flownexus-e2e-redis-{config.endpoint.rsplit('-', 1)[-1]}"
-        self._leshan_container = f"flownexus-e2e-leshan-{config.endpoint.rsplit('-', 1)[-1]}"
-        self._containers = (self._redis_container, self._leshan_container)
+        run_suffix = config.endpoint.rsplit("-", 1)[-1]
+        self._timescaledb_container = f"flownexus-e2e-timescaledb-{run_suffix}"
+        self._redis_container = f"flownexus-e2e-redis-{run_suffix}"
+        self._leshan_container = f"flownexus-e2e-leshan-{run_suffix}"
+        self._containers = (
+            self._timescaledb_container,
+            self._redis_container,
+            self._leshan_container,
+        )
         self._processes: dict[str, ManagedProcess] = {}
         self._runtime: str | None = None
-        self.db_path = config.artifact_dir / "db.sqlite3"
+        self.postgres_password = secrets.token_hex(16)
         self.media_path = config.artifact_dir / "media"
         self._firmware_base_url = firmware_base_url
         self._coap_bind_host = coap_bind_host
         self.leshan_token = os.environ.get(
             "FLOWNEXUS_LESHAN_TOKEN", ""
         ).strip() or secrets.token_hex(24)
+
+    @property
+    def db_dsn(self) -> str:
+        return (
+            f"postgresql://flownexus:{self.postgres_password}"
+            f"@127.0.0.1:{self.config.postgres_port}/flownexus"
+        )
 
     @property
     def django_url(self) -> str:
@@ -66,7 +84,11 @@ class LocalStack:
         env.update(
             {
                 "DJANGO_SETTINGS_MODULE": "core.settings",
-                "DJANGO_DB_PATH": str(self.db_path),
+                "POSTGRES_HOST": "127.0.0.1",
+                "POSTGRES_PORT": str(self.config.postgres_port),
+                "POSTGRES_DB": "flownexus",
+                "POSTGRES_USER": "flownexus",
+                "POSTGRES_PASSWORD": self.postgres_password,
                 "MEDIA_ROOT": str(self.media_path),
                 "FIRMWARE_BASE_URL": self.firmware_base_url,
                 "DJANGO_ALLOWED_HOSTS": (
@@ -170,6 +192,53 @@ class LocalStack:
         self._runtime, leshan_image = self._select_runtime()
         self.config.artifact_dir.mkdir(parents=True, exist_ok=True)
         self.media_path.mkdir(parents=True, exist_ok=True)
+
+        timescaledb_image = os.environ.get("FLOWNEXUS_TIMESCALEDB_IMAGE", DEFAULT_TIMESCALEDB_IMAGE)
+        timescaledb = self.supervisor.start(
+            "timescaledb",
+            [
+                self._runtime,
+                "run",
+                "--rm",
+                "--name",
+                self._timescaledb_container,
+                "--shm-size=256m",
+                "--tmpfs",
+                "/var/lib/postgresql/data:rw,noexec,nosuid,size=512m",
+                "-p",
+                f"127.0.0.1:{self.config.postgres_port}:5432",
+                "-e",
+                "POSTGRES_DB=flownexus",
+                "-e",
+                "POSTGRES_USER=flownexus",
+                "-e",
+                f"POSTGRES_PASSWORD={self.postgres_password}",
+                "-e",
+                "NO_TS_TUNE=1",
+                "-e",
+                "TIMESCALEDB_TELEMETRY=off",
+                timescaledb_image,
+                "postgres",
+                "-c",
+                "shared_buffers=128MB",
+                "-c",
+                "max_connections=30",
+                "-c",
+                "fsync=off",
+                "-c",
+                "synchronous_commit=off",
+                "-c",
+                "full_page_writes=off",
+                "-c",
+                "timescaledb.max_background_workers=2",
+                "-c",
+                "timescaledb.telemetry_level=off",
+            ],
+            cwd=self.config.root,
+            env=self._env(),
+        )
+        self._processes["timescaledb"] = timescaledb
+        self._wait_timescaledb(timescaledb)
 
         redis = self.supervisor.start(
             "redis",
@@ -275,6 +344,40 @@ class LocalStack:
         )
         self._processes["leshan"] = leshan
         wait_for_http(f"{self.leshan_url}/health", timeout=self.config.timeout, process=leshan)
+
+    def _wait_timescaledb(self, process: ManagedProcess) -> None:
+        deadline = time.monotonic() + self.config.timeout
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise HarnessError(
+                    f"TimescaleDB exited with {process.poll()}; see {process.log_path}"
+                )
+            ready = subprocess.run(
+                [
+                    self._runtime,
+                    "exec",
+                    self._timescaledb_container,
+                    "pg_isready",
+                    "-h",
+                    "127.0.0.1",
+                    "-U",
+                    "flownexus",
+                    "-d",
+                    "flownexus",
+                ],
+                capture_output=True,
+                check=False,
+            )
+            if ready.returncode == 0:
+                try:
+                    with socket.create_connection(
+                        ("127.0.0.1", self.config.postgres_port), timeout=1
+                    ):
+                        return
+                except OSError:
+                    pass
+            time.sleep(0.25)
+        raise HarnessError(f"Timed out waiting for TimescaleDB; see {process.log_path}")
 
     def _wait_celery(self, process: ManagedProcess) -> None:
         deadline = time.monotonic() + self.config.timeout

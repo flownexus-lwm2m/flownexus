@@ -17,8 +17,10 @@ from celery.signals import (
     task_failure,
     task_postrun,
     task_prerun,
+    worker_shutdown,
 )
 
+from core.db import close_db_pools
 from core.logging import (
     get_logger,
     get_request_id,
@@ -101,6 +103,11 @@ def _on_task_postrun(task_id=None, task=None, state=None, **kwargs):
     finally:
         if req_token is not None:
             reset_request_id(req_token)
+
+
+@worker_shutdown.connect
+def _on_worker_shutdown(**kwargs):
+    close_db_pools()
 
 
 @task_failure.connect

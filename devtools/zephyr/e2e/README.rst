@@ -2,8 +2,8 @@ Local Zephyr E2E tests
 ======================
 
 The End-to-End (E2E) test harness runs a ``native_sim`` or Renode Zephyr client
-against an isolated local Django, Redis, Celery, and Leshan stack. Each pytest
-session creates a temporary SQLite database, a unique endpoint name,
+against an isolated local TimescaleDB, Django, Redis, Celery, and Leshan stack. Each pytest
+session creates a ``tmpfs``-backed TimescaleDB container, a unique endpoint name,
 dynamically allocated host ports, and an artifact directory, and stops only the
 processes and containers it started.
 
@@ -15,7 +15,7 @@ Leshan contract.
 .. note::
 
    This harness is temporary until flownexus exposes a public device
-   Application Programming Interface (API). Currently tests read SQLite and
+   Application Programming Interface (API). Currently tests read TimescaleDB and
    post to internal endpoints directly.
 
 Commands

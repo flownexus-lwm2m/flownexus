@@ -38,6 +38,24 @@ jobs:
   checks:
     name: Checks (unit, compliance, docs, deploy lint)
     runs-on: ubuntu-latest
+    services:
+      timescaledb:
+        image: docker.io/timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764
+        env:
+          POSTGRES_DB: flownexus
+          POSTGRES_USER: flownexus
+          POSTGRES_PASSWORD: flownexus
+          NO_TS_TUNE: "1"
+          TIMESCALEDB_TELEMETRY: "off"
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=256m
+          --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=512m
+          --health-cmd="pg_isready -h 127.0.0.1 -U flownexus -d flownexus"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,6 +79,11 @@ jobs:
         env:
           CONTAINER_RUNTIME: docker
           MAVEN_CACHE: ${{ runner.temp }}/m2
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: "5432"
+          POSTGRES_DB: flownexus
+          POSTGRES_USER: flownexus
+          POSTGRES_PASSWORD: flownexus
         run: make test-unit
 
       - name: Run ruff checks

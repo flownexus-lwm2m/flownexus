@@ -16,6 +16,62 @@
 version: "3.8"
 
 services:
+  timescaledb:
+    container_name: flownexus-timescaledb
+    image: docker.io/timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764
+    shm_size: 256m
+    stop_grace_period: 30s
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=30
+      - -c
+      - wal_buffers=8MB
+      - -c
+      - min_wal_size=64MB
+      - -c
+      - max_wal_size=512MB
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_parallel_workers=1
+      - -c
+      - timescaledb.max_background_workers=4
+      - -c
+      - timescaledb.telemetry_level=off
+    volumes:
+      - ${TIMESCALEDB_DATA_HOST_PATH:-./data/timescaledb}:/var/lib/postgresql/data:rw,Z
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks:
+      - flownexus-network
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-flownexus}
+      - POSTGRES_USER=${POSTGRES_USER:-flownexus}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-flownexus}
+      - PGDATA=/var/lib/postgresql/data/pgdata
+      - NO_TS_TUNE=1
+      - TIMESCALEDB_TELEMETRY=off
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER:-flownexus} -d $${POSTGRES_DB:-flownexus}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
   django:
     container_name: flownexus-django
     image: localhost/flownexus-django:latest
@@ -27,8 +83,6 @@ services:
       args:
         APP_VERSION: ${APP_VERSION:-dev}
     volumes:
-      # Persistent SQLite database storage
-      - ${DJANGO_DB_HOST_PATH:-./data}:/data:rw,z
       # Firmware binaries for upload and download
       - ${FIRMWARE_STORAGE_HOST_PATH:-./firmware}:/var/www/flownexus/binaries:rw,z
     # Only bind to localhost - nginx will reverse proxy
@@ -42,7 +96,14 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - C_FORCE_ROOT=true
       - DJANGO_SETTINGS_MODULE=core.settings
-      - DJANGO_DB_PATH=/data/db.sqlite3
+      - POSTGRES_HOST=timescaledb
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-flownexus}
+      - POSTGRES_USER=${POSTGRES_USER:-flownexus}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-flownexus}
+      - DJANGO_DB_POOL_MIN_SIZE=${DJANGO_DB_POOL_MIN_SIZE:-1}
+      - DJANGO_DB_POOL_MAX_SIZE=${DJANGO_DB_POOL_MAX_SIZE:-6}
+      - DJANGO_DB_POOL_TIMEOUT=${DJANGO_DB_POOL_TIMEOUT:-30}
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
@@ -55,8 +116,12 @@ services:
       start_period: 40s
     restart: unless-stopped
     depends_on:
-      - redis
-      - leshan
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      leshan:
+        condition: service_started
 
   celery:
     container_name: flownexus-celery
@@ -64,7 +129,6 @@ services:
     command: ["worker"]
     stop_grace_period: 5s
     volumes:
-      - ${DJANGO_DB_HOST_PATH:-./data}:/data:rw,z
       - ${FIRMWARE_STORAGE_HOST_PATH:-./firmware}:/var/www/flownexus/binaries:rw,z
     networks:
       - flownexus-network
@@ -74,7 +138,14 @@ services:
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - C_FORCE_ROOT=true
       - DJANGO_SETTINGS_MODULE=core.settings
-      - DJANGO_DB_PATH=/data/db.sqlite3
+      - POSTGRES_HOST=timescaledb
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-flownexus}
+      - POSTGRES_USER=${POSTGRES_USER:-flownexus}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-flownexus}
+      - DJANGO_DB_POOL_MIN_SIZE=${DJANGO_DB_POOL_MIN_SIZE:-1}
+      - DJANGO_DB_POOL_MAX_SIZE=${DJANGO_DB_POOL_MAX_SIZE:-6}
+      - DJANGO_DB_POOL_TIMEOUT=${DJANGO_DB_POOL_TIMEOUT:-30}
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
@@ -87,7 +158,10 @@ services:
       retries: 3
       start_period: 45s
     depends_on:
-      - django
+      timescaledb:
+        condition: service_healthy
+      django:
+        condition: service_started
 
   redis:
     container_name: flownexus-redis

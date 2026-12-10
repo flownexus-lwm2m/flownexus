@@ -7,7 +7,9 @@
 
 import argparse
 import os
+import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,17 +25,45 @@ COMPOSE_FILE = ROOT_DIR / "server/compose.yml"
 OBS_COMPOSE_FILE = ROOT_DIR / "server/compose.observability.yml"
 SCENARIO_DIR = ROOT_DIR / "devtools/mock/scenarios"
 SIM_CONFIG = ROOT_DIR / "devtools/mock/config.yaml"
+DEFAULT_TIMESCALEDB_IMAGE = (
+    "docker.io/timescale/timescaledb:2.32.3-pg17"
+    "@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764"
+)
 
 processes = []
 log_handles = []
 redis_started = False
 observability_started = False
 observability_log_dir: Path | None = None
+timescaledb_container: str | None = None
+container_runtime: str | None = None
 
 
-def build_env(db_path):
+def detect_container_runtime() -> str:
+    configured = os.environ.get("CONTAINER_RUNTIME", "").strip()
+    if configured:
+        return configured
+    for candidate in ("podman", "docker"):
+        if shutil.which(candidate) is None:
+            continue
+        if subprocess.run([candidate, "info"], capture_output=True, check=False).returncode == 0:
+            return candidate
+    sys.exit("No working container runtime found (podman or docker)")
+
+
+def free_tcp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def build_env(pg_port: int):
     env = os.environ.copy()
-    env["DJANGO_DB_PATH"] = str(db_path)
+    env["POSTGRES_HOST"] = "127.0.0.1"
+    env["POSTGRES_PORT"] = str(pg_port)
+    env["POSTGRES_DB"] = "flownexus"
+    env["POSTGRES_USER"] = "flownexus"
+    env["POSTGRES_PASSWORD"] = "flownexus"
     env["LESHAN_URI"] = "http://localhost:8081"
     env.setdefault("FLOWNEXUS_LESHAN_TOKEN", "dev-leshan-token")
     env["PYTHONPATH"] = str(ROOT_DIR / "server/django")
@@ -99,6 +129,95 @@ def start_process(command, env, description, cwd=ROOT_DIR, quiet=False, log_path
     return process
 
 
+def start_timescaledb(runtime: str, scenario_name: str, pg_port: int, fresh: bool, quiet: bool):
+    global timescaledb_container, container_runtime
+    container_runtime = runtime
+    container = f"flownexus-mock-timescaledb-{scenario_name}"
+    image = os.environ.get("TIMESCALEDB_IMAGE", DEFAULT_TIMESCALEDB_IMAGE)
+
+    subprocess.run(
+        [runtime, "rm", "-f", container],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+    storage_args = (
+        ["--tmpfs", "/var/lib/postgresql/data:rw,noexec,nosuid,size=512m"]
+        if fresh
+        else ["-v", f"flownexus-mock-pgdata-{scenario_name}:/var/lib/postgresql/data"]
+    )
+    cmd = [
+        runtime,
+        "run",
+        "-d",
+        "--name",
+        container,
+        "--shm-size=256m",
+        *storage_args,
+        "-p",
+        f"127.0.0.1:{pg_port}:5432",
+        "-e",
+        "POSTGRES_DB=flownexus",
+        "-e",
+        "POSTGRES_USER=flownexus",
+        "-e",
+        "POSTGRES_PASSWORD=flownexus",
+        "-e",
+        "NO_TS_TUNE=1",
+        "-e",
+        "TIMESCALEDB_TELEMETRY=off",
+        image,
+        "postgres",
+        "-c",
+        "shared_buffers=128MB",
+        "-c",
+        "effective_cache_size=512MB",
+        "-c",
+        "work_mem=4MB",
+        "-c",
+        "maintenance_work_mem=64MB",
+        "-c",
+        "max_connections=30",
+        "-c",
+        "timescaledb.max_background_workers=2",
+        "-c",
+        "timescaledb.telemetry_level=off",
+    ]
+    run_command(cmd, os.environ.copy(), "TimescaleDB startup", quiet=quiet)
+    timescaledb_container = container
+
+    print("Waiting for TimescaleDB...")
+    for _ in range(60):
+        ready = subprocess.run(
+            [
+                runtime,
+                "exec",
+                container,
+                "pg_isready",
+                "-h",
+                "127.0.0.1",
+                "-U",
+                "flownexus",
+                "-d",
+                "flownexus",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if ready.returncode == 0:
+            try:
+                with socket.create_connection(("127.0.0.1", pg_port), timeout=1):
+                    print("TimescaleDB is ready!")
+                    return container
+            except OSError:
+                pass
+        time.sleep(0.5)
+
+    sys.exit("TimescaleDB did not become ready in time")
+
+
 def shutdown(signum=None, frame=None):
     del signum, frame
     print("\nShutting down mock environment...")
@@ -144,11 +263,23 @@ def shutdown(signum=None, frame=None):
             stderr=subprocess.DEVNULL,
         )
 
+    if timescaledb_container and container_runtime:
+        subprocess.run(
+            [container_runtime, "stop", "-t", "10", timescaledb_container],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            [container_runtime, "rm", "-f", timescaledb_container],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
     sys.exit(0)
 
 
 def setup_database(env, scenario_name, quiet):
-    print("\n--- Setting up temporary database ---")
+    print("\n--- Setting up TimescaleDB database ---")
     run_command(
         ["uv", "run", "--no-dev", "python", "server/django/manage.py", "migrate"],
         env,
@@ -245,7 +376,11 @@ def main():
 
     parser = argparse.ArgumentParser(description="Run the flownexus mock environment")
     parser.add_argument("--scenario", default="default", help="Scenario config name")
-    parser.add_argument("--fresh", action="store_true", help="Delete existing temp database")
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Run TimescaleDB on tmpfs for a clean database",
+    )
     parser.add_argument(
         "--no-observability",
         dest="observability",
@@ -260,12 +395,9 @@ def main():
 
     temp_dir = Path(tempfile.gettempdir())
     sim_config = create_sim_config(scenario, temp_dir)
-    db_path = temp_dir / f"flownexus_mock_{args.scenario}.sqlite3"
-    if args.fresh and db_path.exists():
-        print(f"Removing existing database: {db_path}")
-        db_path.unlink()
-
-    env = build_env(db_path)
+    pg_port = int(os.environ.get("MOCK_POSTGRES_PORT", "0")) or free_tcp_port()
+    runtime = detect_container_runtime()
+    env = build_env(pg_port)
     quiet = not args.verbose
 
     django_log_path = None
@@ -279,7 +411,10 @@ def main():
             for log_file in (django_log_path, celery_log_path):
                 log_file.write_text("", encoding="utf-8")
 
-    print(f"Using temporary database: {db_path}")
+    print("\n--- Starting TimescaleDB ---")
+    db_mode = "tmpfs (fresh)" if args.fresh else f"volume flownexus-mock-pgdata-{args.scenario}"
+    print(f"Database: 127.0.0.1:{pg_port}/flownexus ({db_mode})")
+    start_timescaledb(runtime, args.scenario, pg_port, args.fresh, quiet)
     setup_database(env, args.scenario, quiet)
 
     print("\n--- Starting Redis ---")
@@ -362,7 +497,7 @@ def main():
     if args.observability:
         print("Ops Logs UI:   http://127.0.0.1:9428/ops/select/vmui/")
         print("Audit Logs UI: http://127.0.0.1:9429/audit/select/vmui/")
-    print(f"Database: {db_path}")
+    print(f"Database: postgresql://flownexus@127.0.0.1:{pg_port}/flownexus ({db_mode})")
     print("=" * 60)
     print_login_info(args.scenario, scenario)
     print("\nPress Ctrl+C to stop everything.")

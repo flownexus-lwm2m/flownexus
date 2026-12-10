@@ -224,7 +224,7 @@ def e2e_context(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixtur
         api = DjangoApi(
             stack.ingest_url,
             config.endpoint,
-            config.artifact_dir / "db.sqlite3",
+            stack.db_dsn,
             leshan_token=stack.leshan_token,
         )
         yield E2EContext(config, stack, supervisor, device, api, proxy)

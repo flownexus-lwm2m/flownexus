@@ -31,6 +31,7 @@ VALID_PROD_ENV = {
     "DJANGO_DEBUG": "False",
     "DJANGO_SECRET_KEY": "prod-secret-key-value",
     "FLOWNEXUS_LESHAN_TOKEN": "valid-token",
+    "POSTGRES_PASSWORD": "prod-postgres-password",
     "DJANGO_ALLOWED_HOSTS": "dashboard.example.org,localhost",
 }
 
@@ -152,6 +153,9 @@ class TestProductionSettingsValidation:
             ({"DJANGO_SECRET_KEY": "django-insecure-default"}, "DJANGO_SECRET_KEY"),
             ({"FLOWNEXUS_LESHAN_TOKEN": ""}, "FLOWNEXUS_LESHAN_TOKEN"),
             ({"FLOWNEXUS_LESHAN_TOKEN": "   "}, "FLOWNEXUS_LESHAN_TOKEN"),
+            ({"POSTGRES_PASSWORD": ""}, "POSTGRES_PASSWORD"),
+            ({"POSTGRES_PASSWORD": "   "}, "POSTGRES_PASSWORD"),
+            ({"POSTGRES_PASSWORD": "flownexus"}, "POSTGRES_PASSWORD"),
             ({"DJANGO_ALLOWED_HOSTS": "*"}, "DJANGO_ALLOWED_HOSTS"),
             ({"DJANGO_ALLOWED_HOSTS": "dashboard.example.org,*"}, "DJANGO_ALLOWED_HOSTS"),
             ({"DJANGO_ALLOWED_HOSTS": ""}, "DJANGO_ALLOWED_HOSTS"),

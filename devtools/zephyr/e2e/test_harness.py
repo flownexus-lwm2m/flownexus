@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -16,13 +17,16 @@ import requests
 
 from . import contract
 from .harness import (
+    DjangoApi,
     HarnessError,
     ProcessSupervisor,
+    RunConfig,
     attach_device,
     matching_resource,
     named_operation,
     named_resource,
     poll_until,
+    write_run_metadata,
 )
 
 
@@ -177,3 +181,17 @@ def test_every_golden_file_has_a_scenario() -> None:
 
     recorded = {(path.parent.name, path.stem) for path in GOLDEN_DIR.glob("*/*.json")}
     assert recorded == {(scenario.kind, name) for name, scenario in SCENARIOS.items()}
+
+
+def test_run_config_allocates_postgres_port_and_metadata(tmp_path: Path) -> None:
+    config = RunConfig.create(tmp_path, artifact_root=tmp_path / "artifacts")
+    assert config.postgres_port > 0
+    write_run_metadata(config)
+    metadata = json.loads((config.artifact_dir / "run.json").read_text())
+    assert metadata["ports"]["postgres"] == config.postgres_port
+
+
+def test_django_api_events_requires_db_dsn() -> None:
+    api = DjangoApi("http://127.0.0.1:8000/flownexus/ingest", "urn:imei:test")
+    with pytest.raises(HarnessError, match="DSN"):
+        api.events()

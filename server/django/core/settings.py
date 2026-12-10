@@ -24,6 +24,20 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Defaults are for local development; production MUST override via env vars.
 # See https://docs.djangoproject.com/en/5.0/howto/deployment/checklist/
 
+
+def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError as err:
+        raise ImproperlyConfigured(f"{name} must be an integer, got {raw!r}.") from err
+    if value < minimum:
+        raise ImproperlyConfigured(f"{name} must be >= {minimum}, got {value}.")
+    return value
+
+
 SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
     "django-insecure-ttm_sr56l7mv#4smgm*+tffm*$q%!qqp@#q7*_*y38^^#9%@7*",
@@ -32,6 +46,12 @@ SECRET_KEY = os.getenv(
 DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
 
 LESHAN_TOKEN = os.getenv("FLOWNEXUS_LESHAN_TOKEN", "").strip()
+
+POSTGRES_HOST = os.getenv("POSTGRES_HOST", "127.0.0.1")
+POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5432")
+POSTGRES_DB = os.getenv("POSTGRES_DB", "flownexus")
+POSTGRES_USER = os.getenv("POSTGRES_USER", "flownexus")
+POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "flownexus")
 
 ALLOWED_HOSTS = [
     host.strip() for host in os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",") if host.strip()
@@ -47,6 +67,10 @@ if not DEBUG:
     if not LESHAN_TOKEN:
         raise ImproperlyConfigured(
             "Production (DEBUG=False) requires a non-empty FLOWNEXUS_LESHAN_TOKEN."
+        )
+    if not POSTGRES_PASSWORD.strip() or POSTGRES_PASSWORD == "flownexus":
+        raise ImproperlyConfigured(
+            "Production (DEBUG=False) requires a non-default POSTGRES_PASSWORD."
         )
     if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
         raise ImproperlyConfigured(
@@ -233,21 +257,39 @@ MEDIA_ROOT = os.getenv("MEDIA_ROOT", BASE_DIR / "media" / "binaries")
 # Empty string falls back to relative /binaries/<file> for legacy device firmware.
 FIRMWARE_BASE_URL = os.getenv("FIRMWARE_BASE_URL", "").rstrip("/")
 
-# Database
-# https://docs.djangoproject.com/en/5.0/ref/settings/#databases
+# Database (TimescaleDB / PostgreSQL)
+# https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-# Support for temporary database path (used by mock environments)
-DB_PATH = os.getenv("DJANGO_DB_PATH", BASE_DIR / "dev.sqlite3")
+DB_POOL_MIN_SIZE = _env_int("DJANGO_DB_POOL_MIN_SIZE", 1, minimum=0)
+DB_POOL_MAX_SIZE = _env_int("DJANGO_DB_POOL_MAX_SIZE", 6, minimum=0)
+DB_POOL_TIMEOUT = _env_int("DJANGO_DB_POOL_TIMEOUT", 30, minimum=1)
+if DB_POOL_MAX_SIZE > 0 and DB_POOL_MIN_SIZE > DB_POOL_MAX_SIZE:
+    raise ImproperlyConfigured(
+        f"DJANGO_DB_POOL_MIN_SIZE ({DB_POOL_MIN_SIZE}) cannot exceed "
+        f"DJANGO_DB_POOL_MAX_SIZE ({DB_POOL_MAX_SIZE})."
+    )
+
+DB_OPTIONS: dict[str, object] = {
+    "connect_timeout": 10,
+}
+if DB_POOL_MAX_SIZE > 0:
+    DB_OPTIONS["pool"] = {
+        "min_size": DB_POOL_MIN_SIZE,
+        "max_size": DB_POOL_MAX_SIZE,
+        "timeout": DB_POOL_TIMEOUT,
+    }
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": DB_PATH,
-        "OPTIONS": {
-            "timeout": 20,
-            "transaction_mode": "IMMEDIATE",
-            "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
-        },
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": POSTGRES_DB,
+        "USER": POSTGRES_USER,
+        "PASSWORD": POSTGRES_PASSWORD,
+        "HOST": POSTGRES_HOST,
+        "PORT": POSTGRES_PORT,
+        "CONN_MAX_AGE": 0,
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": DB_OPTIONS,
     }
 }
 

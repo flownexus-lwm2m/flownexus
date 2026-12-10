@@ -11,14 +11,15 @@ usage() {
     cat <<'EOF'
 Usage: image-smoke-test
 
-Start the Redis, Leshan and Django images on a private network and check
-that they work together as in production.
+Start the TimescaleDB, Redis, Leshan and Django images on a private network
+and check that they work together as in production.
 
 Environment:
   CONTAINER_RUNTIME  podman or docker (default: podman if it works, else docker)
   DJANGO_IMAGE       (default: localhost/flownexus-django:latest)
   REDIS_IMAGE        (default: localhost/flownexus-redis:latest)
   LESHAN_IMAGE       (default: localhost/flownexus-leshan:latest)
+  TIMESCALEDB_IMAGE  (default: pinned timescale/timescaledb:2.32.3-pg17)
   SMOKE_TIMEOUT      Seconds to wait for Django (default: 120)
 EOF
 }
@@ -41,28 +42,29 @@ fi
 django_image="${DJANGO_IMAGE:-localhost/flownexus-django:latest}"
 redis_image="${REDIS_IMAGE:-localhost/flownexus-redis:latest}"
 leshan_image="${LESHAN_IMAGE:-localhost/flownexus-leshan:latest}"
+timescaledb_image="${TIMESCALEDB_IMAGE:-docker.io/timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764}"
 timeout="${SMOKE_TIMEOUT:-120}"
 
 id="smoke-$$"
 network="flownexus-$id"
-data="flownexus-data-$id"
+timescaledb="flownexus-timescaledb-$id"
 redis="flownexus-redis-$id"
 leshan="flownexus-leshan-$id"
 django="flownexus-django-$id"
 celery="flownexus-celery-$id"
 leshan_token="smoke-leshan-token-$id"
+pg_password="smoke-pg-pass-$id"
 
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
-        for container in "$redis" "$leshan" "$django" "$celery"; do
+        for container in "$timescaledb" "$redis" "$leshan" "$django" "$celery"; do
             printf '%s\n' "----- $container logs -----" >&2
             "$runtime" logs "$container" >&2 2>&1 || true
         done
     fi
-    "$runtime" rm -f "$celery" "$django" "$leshan" "$redis" > /dev/null 2>&1 || true
+    "$runtime" rm -f "$celery" "$django" "$leshan" "$redis" "$timescaledb" > /dev/null 2>&1 || true
     "$runtime" network rm "$network" > /dev/null 2>&1 || true
-    "$runtime" volume rm "$data" > /dev/null 2>&1 || true
     exit "$status"
 }
 trap cleanup EXIT INT TERM
@@ -77,7 +79,46 @@ assert resp.status_code == want, f"{method} {url}: got {resp.status_code}, expec
 }
 
 "$runtime" network create "$network" > /dev/null
-"$runtime" volume create "$data" > /dev/null
+
+"$runtime" run -d --name "$timescaledb" --network "$network" \
+    --shm-size=256m \
+    --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=512m \
+    -e POSTGRES_DB=flownexus \
+    -e POSTGRES_USER=flownexus \
+    -e POSTGRES_PASSWORD="$pg_password" \
+    -e NO_TS_TUNE=1 \
+    -e TIMESCALEDB_TELEMETRY=off \
+    "$timescaledb_image" \
+    postgres \
+    -c shared_buffers=256MB \
+    -c effective_cache_size=512MB \
+    -c work_mem=4MB \
+    -c maintenance_work_mem=64MB \
+    -c max_connections=30 \
+    -c wal_buffers=8MB \
+    -c min_wal_size=64MB \
+    -c max_wal_size=512MB \
+    -c checkpoint_completion_target=0.9 \
+    -c random_page_cost=1.1 \
+    -c max_parallel_workers_per_gather=0 \
+    -c max_parallel_workers=1 \
+    -c timescaledb.max_background_workers=4 \
+    -c timescaledb.telemetry_level=off > /dev/null
+
+printf '%s\n' "Waiting for TimescaleDB..."
+elapsed=0
+until "$runtime" exec "$timescaledb" pg_isready -h 127.0.0.1 -U flownexus -d flownexus > /dev/null 2>&1; do
+    if [ "$("$runtime" inspect -f '{{.State.Running}}' "$timescaledb")" != "true" ]; then
+        printf '%s\n' "TimescaleDB container exited" >&2
+        exit 1
+    fi
+    elapsed=$((elapsed + 1))
+    if [ "$elapsed" -ge "$timeout" ]; then
+        printf '%s\n' "Timed out waiting for TimescaleDB" >&2
+        exit 1
+    fi
+    sleep 1
+done
 
 "$runtime" run -d --name "$redis" --network "$network" "$redis_image" > /dev/null
 "$runtime" run -d --name "$leshan" --network "$network" \
@@ -88,13 +129,17 @@ django_run() {
     name="$1"
     shift
     "$runtime" run -d --name "$name" --network "$network" \
-        -v "$data:/data" --tmpfs /var/www/flownexus/binaries \
+        --tmpfs /var/www/flownexus/binaries \
         -e LESHAN_URI="http://$leshan:8080" \
         -e CELERY_BROKER_URL="redis://$redis:6379/0" \
         -e CELERY_RESULT_BACKEND="redis://$redis:6379/0" \
         -e C_FORCE_ROOT=true \
         -e DJANGO_SETTINGS_MODULE=core.settings \
-        -e DJANGO_DB_PATH=/data/db.sqlite3 \
+        -e POSTGRES_HOST="$timescaledb" \
+        -e POSTGRES_PORT=5432 \
+        -e POSTGRES_DB=flownexus \
+        -e POSTGRES_USER=flownexus \
+        -e POSTGRES_PASSWORD="$pg_password" \
         -e MEDIA_ROOT=/var/www/flownexus/binaries \
         -e DJANGO_DEBUG=False \
         -e DJANGO_SECRET_KEY=image-smoke-test \
@@ -139,6 +184,9 @@ printf '%s\n' "Checking Leshan from Django..."
 expect_status GET "http://$leshan:8080/health" 200
 
 printf '%s\n' "Checking container healthcheck commands..."
+"$runtime" exec "$timescaledb" pg_isready -h 127.0.0.1 -U flownexus -d flownexus > /dev/null
+"$runtime" exec -e PGPASSWORD="$pg_password" "$timescaledb" psql -h 127.0.0.1 -U flownexus -d flownexus -tAc \
+    "SELECT extname FROM pg_extension WHERE extname='timescaledb'" | grep -qx timescaledb
 "$runtime" exec "$redis" redis-cli ping | grep -q PONG
 "$runtime" exec "$leshan" curl -fsS http://127.0.0.1:8080/health > /dev/null
 "$runtime" exec "$django" /django/django_start.sh healthcheck

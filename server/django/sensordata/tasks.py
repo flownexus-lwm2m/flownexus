@@ -16,6 +16,7 @@ from django.db import transaction
 from django.utils import timezone
 from requests import RequestException
 
+from core.db import release_db_connections
 from core.logging import get_logger, get_request_id, log_context
 
 from .fota import (
@@ -129,6 +130,9 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource, resource_type
             f"Sending FOTA execute (operation {e_ops.id}) to {ep}",
             fota_id=fota_id,
         )
+
+    # Return the DB connection to the pool before blocking on the Leshan HTTP call.
+    release_db_connections()
 
     # NONE type means this resource is an execute command (POST without body).
     response = None
@@ -257,6 +261,7 @@ def read_device_object(endpoint_id: str) -> None:
     from .serializers.composite_resource_serializer import CompositeResourceSerializer
 
     with log_context(device_id=endpoint_id):
+        release_db_connections()
         url = _client_url(endpoint_id, "3")
         headers = _leshan_headers()
         try:
@@ -296,6 +301,7 @@ def read_firmware_object(endpoint_id: str) -> None:
     from .serializers.composite_resource_serializer import CompositeResourceSerializer
 
     with log_context(device_id=endpoint_id):
+        release_db_connections()
         url = _client_url(endpoint_id, "5")
         headers = _leshan_headers()
         try:

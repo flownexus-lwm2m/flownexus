@@ -75,7 +75,10 @@ def add_binary_value_if_missing(apps, schema_editor):
         )
     }
     if "binary_value" not in columns:
-        schema_editor.execute("ALTER TABLE sensordata_resource ADD COLUMN binary_value BLOB NULL")
+        col_type = connection.data_types["BinaryField"]
+        schema_editor.execute(
+            f"ALTER TABLE sensordata_resource ADD COLUMN binary_value {col_type} NULL"
+        )
 
 
 def build_membership_fields(permission_codenames):

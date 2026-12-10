@@ -18,7 +18,7 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 
 .PHONY: test-all checks system-test \
-	test-django test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
+	test-django test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
 	checkpatch build-sim test-sim build-renode leshan-image django-image redis-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site server-build server-run deploy release
@@ -37,9 +37,28 @@ system-test: checkpatch build-sim test-sim leshan-image django-image redis-image
 
 # --- Checks ---
 
-# Run Django tests using uv
+# Ephemeral tmpfs-backed TimescaleDB container for local Django tests
+TEST_DB_PORT ?= 5439
+TIMESCALEDB_IMAGE := $(shell sed -n 's/^[[:space:]]*image:[[:space:]]*\(.*timescaledb[^ ]*\)$$/\1/p' server/compose.yml | head -n 1)
+
+test-db-up:
+	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" TEST_DB_PORT="$(TEST_DB_PORT)" \
+		TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up
+
+test-db-down:
+	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/test-db down
+
+# Run Django tests using uv (uses POSTGRES_HOST if set, e.g. CI services, else local tmpfs DB)
 test-django:
-	cd server/django && uv run --extra test pytest sensordata/tests/ frontend/tests.py
+	@if [ -z "$${POSTGRES_HOST:-}" ]; then \
+		CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" TEST_DB_PORT="$(TEST_DB_PORT)" \
+			TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up; \
+		cd server/django && POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$(TEST_DB_PORT)" \
+			POSTGRES_DB=flownexus POSTGRES_USER=flownexus POSTGRES_PASSWORD=flownexus \
+			uv run --extra test pytest sensordata/tests/ frontend/tests.py; \
+	else \
+		cd server/django && uv run --extra test pytest sensordata/tests/ frontend/tests.py; \
+	fi
 
 # Run the Leshan server unit tests with the Maven image of the Containerfile.
 # The sources are copied inside the container; downloads stay in MAVEN_CACHE
@@ -72,11 +91,12 @@ docs-generate:
 	mkdir -p doc/build/generated
 	uv run --group docs python server/django/manage.py generate_openapi -o doc/build/generated/openapi-schema.yaml
 
-# Lint the deployment and test the rendered nginx and Vector configs in containers
+# Lint the deployment and test the rendered nginx, Vector, and stack configs in containers
 deploy-test:
 	cd deploy/ansible && uv run --only-group deploy ansible-lint
 	deploy/ansible/tests/nginx-test
 	deploy/ansible/tests/vector-test
+	deploy/ansible/tests/stack-test
 
 # --- System tests ---
 
@@ -177,10 +197,11 @@ server-build:
 # Uses --build to rebuild images from the current source.
 server-run:
 	@echo "Starting flownexus server stack..."
+	@mkdir -p server/data/timescaledb server/firmware
 	@podman-compose -f server/compose.yml down 2>/dev/null || true
 	@trap 'echo "Shutting down containers..."; podman-compose -f server/compose.yml down; exit 0' INT TERM; \
 	APP_VERSION=$$(git describe --always --dirty --tags 2>/dev/null || echo "dev") \
-		DJANGO_DB_HOST_PATH=$$(pwd)/server/data \
+		TIMESCALEDB_DATA_HOST_PATH=$$(pwd)/server/data/timescaledb \
 		FIRMWARE_STORAGE_HOST_PATH=$$(pwd)/server/firmware \
 		podman-compose -f server/compose.yml up --build; \
 	echo "Shutting down containers..."; \

@@ -181,7 +181,7 @@ class Resource(models.Model):
 
     endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT)
     resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT)
-    int_value = models.IntegerField(null=True, blank=True)
+    int_value = models.BigIntegerField(null=True, blank=True)
     float_value = models.FloatField(null=True, blank=True)
     str_value = models.CharField(max_length=512, null=True, blank=True)
     binary_value = models.BinaryField(null=True, blank=True)

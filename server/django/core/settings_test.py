@@ -14,6 +14,19 @@ from .settings import *  # noqa: F403
 
 LESHAN_TOKEN = "test-leshan-token"
 
+# Disable backend pooling in unit tests so pytest-xdist workers do not keep
+# idle pool threads attached to test databases during teardown.
+DATABASES = {
+    "default": {
+        **DATABASES["default"],  # noqa: F405
+        "OPTIONS": {
+            k: v
+            for k, v in DATABASES["default"]["OPTIONS"].items()  # noqa: F405
+            if k != "pool"
+        },
+    }
+}
+
 # Use fast password hashing to speed up user creation in tests
 # MD5 is not secure but is 1000x faster than PBKDF2 - acceptable for tests
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

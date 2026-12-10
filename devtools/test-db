@@ -1,0 +1,95 @@
+#!/bin/sh
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: test-db {up|down}
+
+Manage the tmpfs-backed TimescaleDB container used by local Django tests.
+
+Environment:
+  CONTAINER_RUNTIME  podman or docker (default: podman if it works, else docker)
+  TEST_DB_CONTAINER  Container name (default: flownexus-test-timescaledb)
+  TEST_DB_PORT       Host TCP port (default: 5439)
+  TIMESCALEDB_IMAGE  TimescaleDB image reference
+EOF
+}
+
+runtime="${CONTAINER_RUNTIME:-}"
+if [ -z "$runtime" ]; then
+    if podman info > /dev/null 2>&1; then
+        runtime=podman
+    else
+        runtime=docker
+    fi
+fi
+
+name="${TEST_DB_CONTAINER:-flownexus-test-timescaledb}"
+port="${TEST_DB_PORT:-5439}"
+image="${TIMESCALEDB_IMAGE:-docker.io/timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764}"
+
+wait_ready() {
+    elapsed=0
+    until "$runtime" exec "$name" pg_isready -h 127.0.0.1 -U flownexus -d flownexus > /dev/null 2>&1; do
+        if [ "$("$runtime" inspect -f '{{.State.Running}}' "$name" 2> /dev/null || echo false)" != "true" ]; then
+            printf '%s\n' "Test TimescaleDB container ($name) exited" >&2
+            "$runtime" logs "$name" >&2 2>&1 || true
+            exit 1
+        fi
+        elapsed=$((elapsed + 1))
+        if [ "$elapsed" -ge 60 ]; then
+            printf '%s\n' "Timed out waiting for test TimescaleDB container ($name)" >&2
+            "$runtime" logs "$name" >&2 2>&1 || true
+            exit 1
+        fi
+        sleep 0.5
+    done
+}
+
+case "${1:-}" in
+    up)
+        running="$("$runtime" inspect -f '{{.State.Running}}' "$name" 2> /dev/null || true)"
+        if [ "$running" = "true" ]; then
+            wait_ready
+            exit 0
+        fi
+        if [ -n "$running" ]; then
+            "$runtime" rm -f "$name" > /dev/null 2>&1 || true
+        fi
+        "$runtime" run -d --name "$name" \
+            --shm-size=256m \
+            --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=512m \
+            -p "127.0.0.1:${port}:5432" \
+            -e POSTGRES_DB=flownexus \
+            -e POSTGRES_USER=flownexus \
+            -e POSTGRES_PASSWORD=flownexus \
+            -e NO_TS_TUNE=1 \
+            -e TIMESCALEDB_TELEMETRY=off \
+            "$image" \
+            postgres \
+            -c shared_buffers=128MB \
+            -c max_connections=100 \
+            -c fsync=off \
+            -c synchronous_commit=off \
+            -c full_page_writes=off \
+            -c timescaledb.max_background_workers=2 \
+            -c timescaledb.telemetry_level=off > /dev/null
+        wait_ready
+        ;;
+    down)
+        "$runtime" rm -f "$name" > /dev/null 2>&1 || true
+        ;;
+    -h|--help)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac
