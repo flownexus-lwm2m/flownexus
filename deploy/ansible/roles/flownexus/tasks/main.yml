@@ -13,3 +13,11 @@
       Set flownexus_dashboard_host, flownexus_fw_host, flownexus_image_prefix
       and flownexus_image_tag
     quiet: true
+
+- name: Reject default development database password
+  ansible.builtin.assert:
+    that:
+      - flownexus_db_password != 'flownexus'
+    fail_msg: >-
+      flownexus_db_password must not be the default development password 'flownexus'
+    quiet: true

@@ -41,3 +41,21 @@
   loop: "{{ stack_image_inspect.results }}"
   loop_control:
     label: "{{ item.item }}"
+
+- name: Pull TimescaleDB image
+  containers.podman.podman_image:
+    name: "{{ flownexus_timescaledb_image }}"
+
+- name: Inspect TimescaleDB image
+  ansible.builtin.command:
+    argv: [podman, image, inspect, "{{ flownexus_timescaledb_image }}"]
+  register: stack_timescaledb_inspect
+  changed_when: false
+
+- name: Pin TimescaleDB image by digest
+  ansible.builtin.set_fact:
+    stack_images: >-
+      {{ stack_images | default({}) | combine({
+        'timescaledb': (flownexus_timescaledb_image | regex_replace('(:[^/:@]+)?(@sha256:[0-9a-f]+)?$', ''))
+          ~ '@' ~ (stack_timescaledb_inspect.stdout | from_json | first).Digest
+      }) }}

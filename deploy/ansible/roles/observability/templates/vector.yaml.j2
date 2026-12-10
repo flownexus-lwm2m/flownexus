@@ -13,20 +13,24 @@ sources:
     since_now: true
     include_matches:
       _SYSTEMD_USER_UNIT:
+        - flownexus-timescaledb.service
         - flownexus-django.service
         - flownexus-celery.service
         - flownexus-leshan.service
         - flownexus-redis.service
+        - flownexus-db-backup.service
 
   flownexus_systemd_lifecycle:
     type: journald
     since_now: true
     include_matches:
       USER_UNIT:
+        - flownexus-timescaledb.service
         - flownexus-django.service
         - flownexus-celery.service
         - flownexus-leshan.service
         - flownexus-redis.service
+        - flownexus-db-backup.service
         - flownexus-victorialogs-ops.service
         - flownexus-victorialogs-audit.service
 
@@ -53,7 +57,9 @@ transforms:
       - flownexus_journald
     source: |
       unit = string(._SYSTEMD_USER_UNIT) ?? ""
-      fallback_service = if unit == "flownexus-django.service" {
+      fallback_service = if unit == "flownexus-timescaledb.service" {
+        "timescaledb"
+      } else if unit == "flownexus-django.service" {
         "django"
       } else if unit == "flownexus-celery.service" {
         "celery"
@@ -61,6 +67,8 @@ transforms:
         "leshan"
       } else if unit == "flownexus-redis.service" {
         "redis"
+      } else if unit == "flownexus-db-backup.service" {
+        "db-backup"
       } else {
         "unknown"
       }
@@ -93,6 +101,19 @@ transforms:
         } else {
           "INFO"
         }
+        if fallback_service == "timescaledb" {
+          pg, pg_err = parse_regex(raw_msg, r'^(?:\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\S+\s+\[\d+\]\s+)?(?P<pg_level>LOG|INFO|NOTICE|WARNING|ERROR|FATAL|PANIC|DETAIL|HINT|CONTEXT|STATEMENT):')
+          if pg_err == null {
+            pg_level = string(pg.pg_level) ?? ""
+            level = if pg_level == "ERROR" || pg_level == "FATAL" || pg_level == "PANIC" {
+              "ERROR"
+            } else if pg_level == "WARNING" {
+              "WARNING"
+            } else {
+              "INFO"
+            }
+          }
+        }
         . = {
           "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
           "level": level,
@@ -113,7 +134,9 @@ transforms:
         abort
       }
       unit = string(.USER_UNIT) ?? ""
-      service = if unit == "flownexus-django.service" {
+      service = if unit == "flownexus-timescaledb.service" {
+        "timescaledb"
+      } else if unit == "flownexus-django.service" {
         "django"
       } else if unit == "flownexus-celery.service" {
         "celery"
@@ -121,6 +144,8 @@ transforms:
         "leshan"
       } else if unit == "flownexus-redis.service" {
         "redis"
+      } else if unit == "flownexus-db-backup.service" {
+        "db-backup"
       } else if unit == "flownexus-victorialogs-ops.service" {
         "victorialogs-ops"
       } else if unit == "flownexus-victorialogs-audit.service" {

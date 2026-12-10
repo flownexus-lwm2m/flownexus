@@ -6,8 +6,8 @@
 {{ ansible_managed | comment }}
 [Unit]
 Description=flownexus Django web application
-After=flownexus-redis.service flownexus-leshan.service network-online.target
-Requires=flownexus-redis.service flownexus-leshan.service
+After=flownexus-timescaledb.service flownexus-redis.service flownexus-leshan.service network-online.target
+Requires=flownexus-timescaledb.service flownexus-redis.service flownexus-leshan.service
 
 [Container]
 ContainerName=flownexus-django
@@ -16,11 +16,11 @@ Exec=web
 LogDriver=journald
 Network=podman-flownexus-network
 PublishPort=127.0.0.1:8000:8000
-Volume={{ flownexus_data_dir }}:/data:z
 Volume={{ flownexus_web_root }}/binaries:/var/www/flownexus/binaries:z
 EnvironmentFile={{ flownexus_config_dir }}/django.env
 EnvironmentFile={{ flownexus_config_dir }}/env
 EnvironmentFile={{ flownexus_config_dir }}/leshan.env
+EnvironmentFile={{ flownexus_config_dir }}/db.env
 HealthCmd=/django/django_start.sh healthcheck
 HealthInterval=30s
 HealthTimeout=10s

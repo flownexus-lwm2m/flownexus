@@ -127,6 +127,114 @@ tests:
           - type: vrl
             source: |
               .level == "ERROR" && .service == "django" && .event == "django.log"
+
+  - name: timescaledb stderr LOG maps to INFO despite journald PRIORITY 3
+    inputs:
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "2026-12-10 23:13:42.699 UTC [1] LOG:  database system is ready to accept connections"
+    outputs:
+      - extract_from: parse_journald
+        conditions:
+          - type: vrl
+            source: |
+              .level == "INFO" && .service == "timescaledb" && .event == "timescaledb.log"
+
+  - name: timescaledb stderr INFO and NOTICE map to INFO
+    inputs:
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "2026-12-10 23:13:43.001 UTC [42] INFO:  analyzing public.sensordata_resource"
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "2026-12-10 23:13:43.002 UTC [42] NOTICE:  extension \"timescaledb\" already exists, skipping"
+    outputs:
+      - extract_from: parse_journald
+        conditions:
+          - type: vrl
+            source: |
+              .level == "INFO" && .service == "timescaledb" && .event == "timescaledb.log"
+
+  - name: timescaledb stderr WARNING maps to WARNING
+    inputs:
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "2026-12-10 23:13:41.590 UTC [31] WARNING:  no usable system locales were found"
+    outputs:
+      - extract_from: parse_journald
+        conditions:
+          - type: vrl
+            source: |
+              .level == "WARNING" && .service == "timescaledb" && .event == "timescaledb.log"
+
+  - name: timescaledb stderr ERROR FATAL PANIC map to ERROR
+    inputs:
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "2026-12-10 23:13:44.001 UTC [42] ERROR:  duplicate key value violates unique constraint"
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "2026-12-10 23:13:44.002 UTC [42] FATAL:  password authentication failed for user \"flownexus\""
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "2026-12-10 23:13:44.003 UTC [42] PANIC:  could not locate a valid checkpoint record"
+    outputs:
+      - extract_from: parse_journald
+        conditions:
+          - type: vrl
+            source: |
+              .level == "ERROR" && .service == "timescaledb" && .event == "timescaledb.log"
+
+  - name: timescaledb unprefixed stderr falls back to journald PRIORITY
+    inputs:
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-timescaledb.service
+          PRIORITY: "3"
+          message: "chown: changing ownership of '/var/lib/postgresql/data': Operation not permitted"
+    outputs:
+      - extract_from: parse_journald
+        conditions:
+          - type: vrl
+            source: |
+              .level == "ERROR" && .service == "timescaledb" && .event == "timescaledb.log"
+
+  - name: db-backup systemd failure maps to ERROR
+    inputs:
+      - insert_at: parse_systemd_lifecycle
+        type: log
+        log_fields:
+          USER_UNIT: flownexus-db-backup.service
+          PRIORITY: "4"
+          message: "flownexus-db-backup.service: Failed with result 'exit-code'."
+    outputs:
+      - extract_from: parse_systemd_lifecycle
+        conditions:
+          - type: vrl
+            source: |
+              .level == "ERROR" && .service == "db-backup" && .event == "systemd.unit_failed"
 EOF
 
 printf '%s\n' "== unit tests vector.yaml.j2"

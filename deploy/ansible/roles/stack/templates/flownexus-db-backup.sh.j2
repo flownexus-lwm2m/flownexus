@@ -1,0 +1,38 @@
+#!/bin/sh
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+{{ ansible_managed | comment }}
+
+set -eu
+umask 077
+
+backup_dir="{{ flownexus_backup_dir }}"
+keep="{{ flownexus_backup_keep }}"
+label=$(printf '%s' "${1:-daily}" | tr -c 'A-Za-z0-9._-' '_')
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+dest="${backup_dir}/db_${ts}_${label}.dump"
+tmp="${backup_dir}/.db_${ts}_${label}.$$.tmp"
+
+cleanup() {
+    rm -f "$tmp"
+}
+trap cleanup EXIT INT TERM
+
+mkdir -p "$backup_dir"
+
+podman exec flownexus-timescaledb sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_dump -Fc -h 127.0.0.1 -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+    > "$tmp"
+
+test -s "$tmp"
+mv "$tmp" "$dest"
+printf '%s\n' "$dest"
+
+if [ "$keep" -gt 0 ] 2>/dev/null; then
+    ls -1t -- "${backup_dir}"/db_*.dump 2>/dev/null | tail -n "+$((keep + 1))" | while IFS= read -r old; do
+        rm -f "$old"
+    done
+fi

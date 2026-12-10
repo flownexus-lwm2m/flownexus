@@ -1,0 +1,287 @@
+#!/bin/sh
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Render the stack Quadlets, env, and backup units, verify their contents, and
+# boot the pinned TimescaleDB image with the rendered 2 GB tuning flags to test
+# readiness, settings, pg_dump -Fc backups, and retention pruning.
+
+set -eu
+
+runtime="${CONTAINER_RUNTIME:-}"
+if [ -z "$runtime" ]; then
+    if podman info > /dev/null 2>&1; then runtime=podman; else runtime=docker; fi
+fi
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+work=$(mktemp -d)
+rendered="$work/rendered"
+backups="$work/backups"
+shim_bin="$work/bin"
+container="flownexus-stack-test-$$"
+
+cleanup() {
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        "$runtime" logs "$container" >&2 2>&1 || true
+    fi
+    "$runtime" rm -f "$container" > /dev/null 2>&1 || true
+    rm -rf "$work"
+    exit "$status"
+}
+trap cleanup EXIT INT TERM
+
+mkdir -p "$rendered" "$backups" "$shim_bin"
+
+printf '%s\n' "== render stack templates"
+(cd "$here/.." && uv run --only-group deploy ansible-playbook -i localhost, \
+    -e "output_dir=$rendered" \
+    -e "flownexus_backup_dir=$backups" \
+    -e "flownexus_backup_keep=2" \
+    tests/render-stack.yml > "$work/render.log") \
+    || { cat "$work/render.log" >&2; exit 1; }
+
+assert_contains() {
+    file="$1"
+    pattern="$2"
+    if ! grep -Fq -- "$pattern" "$file"; then
+        printf 'FAIL %s: missing %s\n' "$file" "$pattern" >&2
+        exit 1
+    fi
+}
+
+assert_absent() {
+    file="$1"
+    pattern="$2"
+    if grep -Fq -- "$pattern" "$file"; then
+        printf 'FAIL %s: unexpected %s\n' "$file" "$pattern" >&2
+        exit 1
+    fi
+}
+
+printf '%s\n' "== check rendered templates"
+sh -n "$rendered/flownexus-db-backup"
+
+assert_contains "$rendered/django.env" "POSTGRES_HOST=flownexus-timescaledb"
+assert_contains "$rendered/django.env" "POSTGRES_PORT=5432"
+assert_contains "$rendered/django.env" "DJANGO_DB_POOL_MIN_SIZE=1"
+assert_contains "$rendered/django.env" "DJANGO_DB_POOL_MAX_SIZE=6"
+assert_contains "$rendered/django.env" "DJANGO_DB_POOL_TIMEOUT=30"
+assert_absent "$rendered/django.env" "DJANGO_DB_PATH"
+assert_absent "$rendered/django.env" "sqlite"
+
+assert_contains "$rendered/flownexus-timescaledb.container" "ContainerName=flownexus-timescaledb"
+assert_contains "$rendered/flownexus-timescaledb.container" "ShmSize=256m"
+assert_contains "$rendered/flownexus-timescaledb.container" "Environment=PGDATA=/var/lib/postgresql/data/pgdata"
+assert_contains "$rendered/flownexus-timescaledb.container" "Environment=NO_TS_TUNE=1"
+assert_contains "$rendered/flownexus-timescaledb.container" "Environment=TIMESCALEDB_TELEMETRY=off"
+assert_contains "$rendered/flownexus-timescaledb.container" "EnvironmentFile=/home/flownexus/.config/flownexus/db.env"
+assert_contains "$rendered/flownexus-timescaledb.container" "HealthCmd=pg_isready -h 127.0.0.1 -U flownexus -d flownexus"
+assert_contains "$rendered/flownexus-timescaledb.container" "HealthStartPeriod=60s"
+assert_contains "$rendered/flownexus-timescaledb.container" "HealthOnFailure=stop"
+
+for unit in django celery; do
+    file="$rendered/flownexus-${unit}.container"
+    assert_contains "$file" "flownexus-timescaledb.service"
+    assert_contains "$file" "EnvironmentFile=/home/flownexus/.config/flownexus/db.env"
+    assert_absent "$file" ":/data:z"
+done
+
+assert_contains "$rendered/flownexus-db-backup.service" "Requires=flownexus-timescaledb.service"
+assert_contains "$rendered/flownexus-db-backup.service" "ExecStart=/home/flownexus/.local/bin/flownexus-db-backup daily"
+assert_contains "$rendered/flownexus-db-backup.timer" "OnCalendar=*-*-* 03:00:00"
+assert_contains "$rendered/flownexus-db-backup.timer" "Persistent=true"
+
+timescaledb_image=$(sed -n 's/^Image=//p' "$rendered/flownexus-timescaledb.container")
+postgres_exec=$(sed -n 's/^Exec=//p' "$rendered/flownexus-timescaledb.container")
+shm_size=$(sed -n 's/^ShmSize=//p' "$rendered/flownexus-timescaledb.container")
+health_cmd=$(sed -n 's/^HealthCmd=//p' "$rendered/flownexus-timescaledb.container")
+
+printf '%s\n' "== boot TimescaleDB with rendered 2 GB tuning flags"
+# shellcheck disable=SC2086
+"$runtime" run -d \
+    --name "$container" \
+    --shm-size "$shm_size" \
+    --tmpfs /var/lib/postgresql/data:rw,size=256m \
+    -e PGDATA=/var/lib/postgresql/data/pgdata \
+    -e NO_TS_TUNE=1 \
+    -e TIMESCALEDB_TELEMETRY=off \
+    -e POSTGRES_DB=flownexus \
+    -e POSTGRES_USER=flownexus \
+    -e POSTGRES_PASSWORD=test-secret-password-value \
+    "$timescaledb_image" \
+    $postgres_exec > /dev/null
+
+ready=0
+i=0
+while [ "$i" -lt 45 ]; do
+    # shellcheck disable=SC2086
+    if "$runtime" exec "$container" $health_cmd > /dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    sleep 1
+    i=$((i + 1))
+done
+if [ "$ready" -ne 1 ]; then
+    printf 'FAIL TimescaleDB did not become ready\n' >&2
+    exit 1
+fi
+
+psql_query() {
+    "$runtime" exec "$container" sh -c \
+        'PGPASSWORD="$POSTGRES_PASSWORD" exec psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"' \
+        -- "$1"
+}
+
+check_setting() {
+    name="$1"
+    want="$2"
+    got=$(psql_query "SHOW $name;")
+    if [ "$got" != "$want" ]; then
+        printf 'FAIL SHOW %s: got %s, expected %s\n' "$name" "$got" "$want" >&2
+        exit 1
+    fi
+    printf 'ok   %s = %s\n' "$name" "$got"
+}
+
+printf '%s\n' "== verify Postgres tuning and TimescaleDB extension"
+check_setting shared_buffers 256MB
+check_setting effective_cache_size 512MB
+check_setting work_mem 4MB
+check_setting maintenance_work_mem 64MB
+check_setting max_connections 30
+check_setting wal_buffers 8MB
+check_setting min_wal_size 64MB
+check_setting max_wal_size 512MB
+check_setting checkpoint_completion_target 0.9
+check_setting random_page_cost 1.1
+check_setting max_parallel_workers_per_gather 0
+check_setting max_parallel_workers 1
+check_setting timescaledb.max_background_workers 4
+check_setting timescaledb.telemetry_level off
+
+ext=$(psql_query "SELECT extname FROM pg_extension WHERE extname = 'timescaledb';")
+if [ "$ext" != "timescaledb" ]; then
+    printf 'FAIL timescaledb extension missing (got: %s)\n' "$ext" >&2
+    exit 1
+fi
+printf 'ok   extension timescaledb installed\n'
+
+has_tables=$(psql_query "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public');")
+if [ "$has_tables" != "f" ]; then
+    printf 'FAIL empty DB reported tables: %s\n' "$has_tables" >&2
+    exit 1
+fi
+
+psql_query "CREATE TABLE backup_probe (id integer PRIMARY KEY, label text NOT NULL); INSERT INTO backup_probe VALUES (1, 'ok');" > /dev/null
+psql_query "CREATE TABLE telemetry_probe (endpoint_id bigint NOT NULL, ts timestamptz NOT NULL, val double precision NOT NULL, PRIMARY KEY (endpoint_id, ts)); SELECT create_hypertable('telemetry_probe', by_range('ts', INTERVAL '7 days')); INSERT INTO telemetry_probe VALUES (1, '2026-01-01T00:00:00Z', 21.5), (1, '2026-02-01T00:00:00Z', 22.5);" > /dev/null
+has_tables=$(psql_query "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public');")
+if [ "$has_tables" != "t" ]; then
+    printf 'FAIL non-empty DB did not report tables: %s\n' "$has_tables" >&2
+    exit 1
+fi
+
+printf '%s\n' "== verify container inspect metadata matches release.yml drift check"
+image_id=$("$runtime" image inspect --format '{{.Id}}' "$timescaledb_image")
+inspect_json=$("$runtime" container inspect --format '{"running":{{json .State.Running}},"image":{{json .Image}},"cmd":{{json .Config.Cmd}}}' "$container")
+python3 - "$inspect_json" "$image_id" "$postgres_exec" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["running"] is True, data
+assert data["image"] == sys.argv[2], (data["image"], sys.argv[2])
+assert data["cmd"] == sys.argv[3].split(), (data["cmd"], sys.argv[3].split())
+PY
+printf 'ok   container inspect JSON, image ID, and postgres argv match rendered Quadlet\n'
+
+printf '%s\n' "== verify pg_dump -Fc backup script and retention"
+runtime_bin=$(command -v "$runtime")
+cat > "$shim_bin/podman" <<EOF
+#!/bin/sh
+if [ "\${1:-}" = "exec" ] && [ "\${2:-}" = "flownexus-timescaledb" ]; then
+    shift 2
+    exec "$runtime_bin" exec "$container" "\$@"
+fi
+exec "$runtime_bin" "\$@"
+EOF
+chmod +x "$shim_bin/podman"
+
+dump1=$(PATH="$shim_bin:$PATH" "$rendered/flownexus-db-backup" v0.0.1)
+sleep 1
+dump2=$(PATH="$shim_bin:$PATH" "$rendered/flownexus-db-backup" daily)
+sleep 1
+dump3=$(PATH="$shim_bin:$PATH" "$rendered/flownexus-db-backup" v0.0.2)
+
+mode=$(stat -c '%a' "$dump3")
+if [ "$mode" != "600" ]; then
+    printf 'FAIL backup mode is %s, expected 600\n' "$mode" >&2
+    exit 1
+fi
+printf 'ok   backup file mode = %s\n' "$mode"
+
+# Verify pg_restore can parse the custom-format dump and sees backup_probe.
+"$runtime" exec -i "$container" pg_restore --list < "$dump3" | grep -Fq "backup_probe"
+printf 'ok   pg_restore --list verified custom-format dump\n'
+
+count=$(ls -1 -- "$backups"/db_*.dump | wc -l | tr -d ' ')
+if [ "$count" -ne 2 ]; then
+    printf 'FAIL retention kept %s backups, expected 2\n' "$count" >&2
+    exit 1
+fi
+if [ -e "$dump1" ] || [ ! -e "$dump2" ] || [ ! -e "$dump3" ]; then
+    printf 'FAIL unexpected backup files after pruning\n' >&2
+    exit 1
+fi
+printf 'ok   retention kept newest 2 backups\n'
+
+printf '%s\n' "== verify documented TimescaleDB pg_restore round-trip"
+"$runtime" exec "$container" sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 \
+    -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\";" \
+    -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\";"' > /dev/null
+"$runtime" exec "$container" sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+    -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" \
+    -c "SELECT timescaledb_pre_restore();"' > /dev/null
+"$runtime" exec -i "$container" sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -Fc -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+    < "$dump3"
+"$runtime" exec "$container" sh -c \
+    'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+    -c "SELECT timescaledb_post_restore();"' > /dev/null
+
+restored_probe=$(psql_query "SELECT id || ':' || label FROM backup_probe;")
+if [ "$restored_probe" != "1:ok" ]; then
+    printf 'FAIL restored backup_probe = %s, expected 1:ok\n' "$restored_probe" >&2
+    exit 1
+fi
+restored_hypertable=$(psql_query "SELECT hypertable_name FROM timescaledb_information.hypertables WHERE hypertable_name = 'telemetry_probe';")
+if [ "$restored_hypertable" != "telemetry_probe" ]; then
+    printf 'FAIL telemetry_probe not restored as hypertable (got: %s)\n' "$restored_hypertable" >&2
+    exit 1
+fi
+restored_count=$(psql_query "SELECT COUNT(*) FROM telemetry_probe;")
+if [ "$restored_count" != "2" ]; then
+    printf 'FAIL restored telemetry_probe count = %s, expected 2\n' "$restored_count" >&2
+    exit 1
+fi
+psql_query "INSERT INTO telemetry_probe VALUES (1, '2026-03-01T00:00:00Z', 23.5);" > /dev/null
+post_insert_count=$(psql_query "SELECT COUNT(*) FROM telemetry_probe;")
+if [ "$post_insert_count" != "3" ]; then
+    printf 'FAIL post-restore insert count = %s, expected 3\n' "$post_insert_count" >&2
+    exit 1
+fi
+printf 'ok   pg_restore round-trip restored hypertable and exited restore mode\n'
+
+printf '%s\n' "== verify ALTER ROLE password sync via psql \\getenv"
+"$runtime" exec -i "$container" sh -c \
+    'exec psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1' <<'SQL' > /dev/null
+\getenv db_user POSTGRES_USER
+\getenv db_pass POSTGRES_PASSWORD
+ALTER ROLE :"db_user" WITH PASSWORD :'db_pass';
+SQL
+printf 'ok   psql \\getenv ALTER ROLE succeeded\n'
+
+printf '%s\n' "stack tests passed"

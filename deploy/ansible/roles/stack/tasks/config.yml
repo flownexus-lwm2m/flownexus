@@ -10,6 +10,8 @@
   loop:
     - "{{ flownexus_config_dir }}"
     - "{{ flownexus_state_dir }}"
+    - "{{ flownexus_home }}/.local/bin"
+    - "{{ flownexus_home }}/.config/systemd/user"
     - "{{ flownexus_home }}/.config/containers/systemd"
 
 # Without a configured key, the first deployment generates one and keeps it.
@@ -33,6 +35,21 @@
     mode: "0600"
   no_log: true
 
+# Without a configured password, the first deployment generates one and keeps it.
+# Changing flownexus_db_password updates db.env and syncs the role via ALTER ROLE in release.yml.
+- name: Write the database credentials
+  ansible.builtin.copy:
+    dest: "{{ flownexus_config_dir }}/db.env"
+    content: |
+      POSTGRES_DB={{ flownexus_db_name }}
+      POSTGRES_USER={{ flownexus_db_user }}
+      POSTGRES_PASSWORD={{ flownexus_db_password
+        or lookup('ansible.builtin.password', '/dev/null', length=64, chars=['ascii_letters', 'digits']) }}
+    force: "{{ flownexus_db_password | length > 0 }}"
+    mode: "0600"
+  register: stack_db_env
+  no_log: true
+
 - name: Write the Django settings
   ansible.builtin.template:
     src: django.env.j2
@@ -45,6 +62,20 @@
     dest: "{{ flownexus_home }}/.config/containers/systemd/flownexus-{{ item }}.container"
     mode: "0644"
   loop: "{{ flownexus_units }}"
+  register: stack_quadlets
+
+- name: Install database backup script
+  ansible.builtin.template:
+    src: flownexus-db-backup.sh.j2
+    dest: "{{ flownexus_home }}/.local/bin/flownexus-db-backup"
+    mode: "0700"
+
+- name: Install database backup systemd units
+  ansible.builtin.template:
+    src: "flownexus-db-backup.{{ item }}.j2"
+    dest: "{{ flownexus_home }}/.config/systemd/user/flownexus-db-backup.{{ item }}"
+    mode: "0644"
+  loop: [service, timer]
 
 - name: Create the container network
   containers.podman.podman_network:
@@ -54,3 +85,10 @@
   ansible.builtin.systemd_service:
     daemon_reload: true
     scope: user
+
+- name: Enable daily database backup timer
+  ansible.builtin.systemd_service:
+    name: flownexus-db-backup.timer
+    scope: user
+    enabled: true
+    state: started

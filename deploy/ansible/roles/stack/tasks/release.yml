@@ -9,47 +9,127 @@
     state: stopped
   loop: [celery, django]
 
-- name: Check the database
-  ansible.builtin.stat:
-    path: "{{ flownexus_data_dir }}/db.sqlite3"
-  register: stack_db
-
-- name: Check the database of the git-checkout deployment
-  ansible.builtin.stat:
-    path: "{{ flownexus_legacy_data_dir }}/db.sqlite3"
-  register: stack_legacy_db
-
-- name: Copy the database of the git-checkout deployment
-  when: stack_legacy_db.stat.exists and not stack_db.stat.exists
+- name: Inspect existing TimescaleDB container
   ansible.builtin.command:
     argv:
-      - sqlite3
-      - "{{ flownexus_legacy_data_dir }}/db.sqlite3"
-      - .backup '{{ flownexus_data_dir }}/db.sqlite3'
-  changed_when: true
+      - podman
+      - container
+      - inspect
+      - --format
+      - '{% raw %}{"running":{{json .State.Running}},"image":{{json .Image}},"cmd":{{json .Config.Cmd}}}{% endraw %}'
+      - flownexus-timescaledb
+  register: stack_db_inspect
+  failed_when: false
+  changed_when: false
 
-- name: Back up the database
-  when: stack_db.stat.exists or stack_legacy_db.stat.exists
+- name: Record running TimescaleDB state
+  ansible.builtin.set_fact:
+    stack_db_container: "{{ (stack_db_inspect.stdout | from_json) if stack_db_inspect.rc == 0 else {} }}"
+
+- name: Check whether TimescaleDB is running and needs a restart
+  ansible.builtin.set_fact:
+    stack_db_was_running: "{{ stack_db_container.running | default(false) | bool }}"
+    stack_db_env_changed: "{{ stack_db_env.changed | default(false) | bool }}"
+    stack_db_needs_restart: >-
+      {{ (stack_db_env.changed | default(false))
+         or ((stack_quadlets.results | selectattr('item', 'equalto', 'timescaledb') | first).changed | default(false))
+         or ((stack_db_container.image | default('')) != (stack_timescaledb_inspect.stdout | from_json | first).Id)
+         or ((stack_db_container.cmd | default([]))
+             != (['postgres'] + (flownexus_postgres_args | join(' ')).split())) }}
+
+- name: Ensure TimescaleDB is started
+  ansible.builtin.systemd_service:
+    name: flownexus-timescaledb
+    scope: user
+    state: started
+
+- name: Wait for TimescaleDB
   ansible.builtin.command:
     argv:
-      - sqlite3
-      - "{{ flownexus_data_dir }}/db.sqlite3"
-      - .backup '{{ flownexus_backup_dir }}/db_{{ ansible_facts.date_time.iso8601_basic_short }}_{{ flownexus_image_tag }}.sqlite3'
+      - podman
+      - exec
+      - flownexus-timescaledb
+      - pg_isready
+      - -h
+      - 127.0.0.1
+      - -U
+      - "{{ flownexus_db_user }}"
+      - -d
+      - "{{ flownexus_db_name }}"
+  register: stack_db_ready
+  until: stack_db_ready.rc == 0
+  retries: 30
+  delay: 2
+  changed_when: false
+
+- name: Check whether the database has existing tables
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - flownexus-timescaledb
+      - sh
+      - -c
+      - >-
+        PGPASSWORD="$POSTGRES_PASSWORD" exec psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+        -tAc "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public')"
+  register: stack_db_has_tables
+  changed_when: false
+
+- name: Back up the database before migrations
+  when: stack_db_has_tables.stdout | trim == 't'
+  ansible.builtin.command:
+    argv:
+      - "{{ flownexus_home }}/.local/bin/flownexus-db-backup"
+      - "{{ flownexus_image_tag }}"
   changed_when: true
 
-- name: Find database backups
-  ansible.builtin.find:
-    paths: "{{ flownexus_backup_dir }}"
-    patterns: db_*.sqlite3
-  register: stack_backups
+- name: Restart TimescaleDB when its configuration or running container drifted
+  when:
+    - stack_db_was_running | bool
+    - stack_db_needs_restart | bool
+  block:
+    - name: Restart TimescaleDB service
+      ansible.builtin.systemd_service:
+        name: flownexus-timescaledb
+        scope: user
+        state: restarted
 
-- name: Remove old database backups
-  ansible.builtin.file:
-    path: "{{ item.path }}"
-    state: absent
-  loop: "{{ (stack_backups.files | sort(attribute='mtime', reverse=true))[flownexus_backup_keep:] }}"
-  loop_control:
-    label: "{{ item.path }}"
+    - name: Wait for TimescaleDB after restart
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - flownexus-timescaledb
+          - pg_isready
+          - -h
+          - 127.0.0.1
+          - -U
+          - "{{ flownexus_db_user }}"
+          - -d
+          - "{{ flownexus_db_name }}"
+      register: stack_db_ready_restart
+      until: stack_db_ready_restart.rc == 0
+      retries: 30
+      delay: 2
+      changed_when: false
+
+- name: Sync PostgreSQL role password with db.env
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - -i
+      - flownexus-timescaledb
+      - sh
+      - -c
+      - exec psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1
+    stdin: |
+      \getenv db_user POSTGRES_USER
+      \getenv db_pass POSTGRES_PASSWORD
+      ALTER ROLE :"db_user" WITH PASSWORD :'db_pass';
+  changed_when: stack_db_env_changed | bool
+  no_log: true
 
 - name: Migrate the database
   ansible.builtin.command:
@@ -58,21 +138,22 @@
       - run
       - --rm
       - --name=flownexus-migrate
-      - --volume={{ flownexus_data_dir }}:/data:z
+      - --network=podman-flownexus-network
       - --env-file={{ flownexus_config_dir }}/django.env
       - --env-file={{ flownexus_config_dir }}/env
       - --env-file={{ flownexus_config_dir }}/leshan.env
+      - --env-file={{ flownexus_config_dir }}/db.env
       - "{{ stack_images.django }}"
       - migrate
   register: stack_migrate
   changed_when: "'No migrations to apply' not in stack_migrate.stdout"
 
-- name: Start the services
+- name: Start the application services
   ansible.builtin.systemd_service:
     name: flownexus-{{ item }}
     scope: user
     state: restarted
-  loop: "{{ flownexus_units }}"
+  loop: "{{ flownexus_units | reject('equalto', 'timescaledb') | list }}"
 
 - name: Wait for Django
   ansible.builtin.uri:

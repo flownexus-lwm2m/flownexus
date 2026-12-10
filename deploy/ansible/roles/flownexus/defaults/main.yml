@@ -22,7 +22,7 @@ flownexus_hosts: >-
 
 # Images pulled per release, and the quadlet units in start order
 flownexus_services: [django, redis, leshan]
-flownexus_units: [redis, leshan, django, celery]
+flownexus_units: [timescaledb, redis, leshan, django, celery]
 
 # Release metadata for the deployment record
 flownexus_revision: ""
@@ -31,14 +31,14 @@ flownexus_user: "{{ ansible_user | default('flownexus') }}"
 flownexus_home: "/home/{{ flownexus_user }}"
 flownexus_web_root: /var/www/flownexus
 flownexus_data_dir: "{{ flownexus_home }}/data"
+flownexus_pgdata_dir: "{{ flownexus_data_dir }}/postgres"
 flownexus_backup_dir: "{{ flownexus_home }}/backups"
 flownexus_backup_keep: 30
+flownexus_backup_calendar: "*-*-* 03:00:00"
 flownexus_logs_ops_dir: "{{ flownexus_home }}/logs/ops"
 flownexus_logs_audit_dir: "{{ flownexus_home }}/logs/audit"
 flownexus_config_dir: "{{ flownexus_home }}/.config/flownexus"
 flownexus_state_dir: "{{ flownexus_home }}/.local/state/flownexus"
-# Database location of the git-checkout deployment; copied once if present
-flownexus_legacy_data_dir: "{{ flownexus_home }}/flownexus/server/data"
 
 # TLS: one Let's Encrypt certificate for all enabled hosts
 flownexus_tls_cert_name: "{{ flownexus_dashboard_host }}"
@@ -58,6 +58,32 @@ flownexus_django_workers: 2
 flownexus_log_level: "INFO"
 # True: send relative /binaries/... 5/0/1 Package URIs for legacy firmware
 flownexus_firmware_relative_uri: false
+
+# TimescaleDB (pinned by tag + digest; tuned for 1 CPU / 2 GB RAM minimum)
+flownexus_timescaledb_image: "docker.io/timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764"
+flownexus_db_name: "flownexus"
+flownexus_db_user: "flownexus"
+# Empty: generate a password on the server once and keep it
+flownexus_db_password: ""
+flownexus_db_shm_size: "256m"
+flownexus_db_pool_min_size: 1
+flownexus_db_pool_max_size: 6
+flownexus_db_pool_timeout: 30
+flownexus_postgres_args:
+  - "-c shared_buffers=256MB"
+  - "-c effective_cache_size=512MB"
+  - "-c work_mem=4MB"
+  - "-c maintenance_work_mem=64MB"
+  - "-c max_connections=30"
+  - "-c wal_buffers=8MB"
+  - "-c min_wal_size=64MB"
+  - "-c max_wal_size=512MB"
+  - "-c checkpoint_completion_target=0.9"
+  - "-c random_page_cost=1.1"
+  - "-c max_parallel_workers_per_gather=0"
+  - "-c max_parallel_workers=1"
+  - "-c timescaledb.max_background_workers=4"
+  - "-c timescaledb.telemetry_level=off"
 
 # Observability (VictoriaLogs + Vector + localhost read-only proxy)
 flownexus_victorialogs_image: "docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1"

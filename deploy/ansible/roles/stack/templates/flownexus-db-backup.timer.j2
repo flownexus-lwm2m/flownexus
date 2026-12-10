@@ -1,0 +1,16 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+{{ ansible_managed | comment }}
+[Unit]
+Description=flownexus TimescaleDB daily backup timer
+
+[Timer]
+OnCalendar={{ flownexus_backup_calendar }}
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

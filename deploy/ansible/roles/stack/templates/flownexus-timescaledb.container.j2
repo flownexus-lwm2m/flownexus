@@ -1,0 +1,36 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+{{ ansible_managed | comment }}
+[Unit]
+Description=flownexus TimescaleDB database
+After=network-online.target
+
+[Container]
+ContainerName=flownexus-timescaledb
+Image={{ stack_images.timescaledb }}
+Exec=postgres {{ flownexus_postgres_args | join(' ') }}
+LogDriver=journald
+Network=podman-flownexus-network
+ShmSize={{ flownexus_db_shm_size }}
+StopTimeout=30
+Volume={{ flownexus_pgdata_dir }}:/var/lib/postgresql/data:z
+Environment=PGDATA=/var/lib/postgresql/data/pgdata
+Environment=NO_TS_TUNE=1
+Environment=TIMESCALEDB_TELEMETRY=off
+EnvironmentFile={{ flownexus_config_dir }}/db.env
+HealthCmd=pg_isready -h 127.0.0.1 -U {{ flownexus_db_user }} -d {{ flownexus_db_name }}
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=5
+HealthStartPeriod=60s
+HealthOnFailure=stop
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

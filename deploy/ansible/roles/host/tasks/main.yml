@@ -12,7 +12,6 @@
       - podman
       - python3-certbot-nginx
       - rsync
-      - sqlite3
       - ufw
     state: present
     update_cache: true
@@ -59,6 +58,15 @@
     - "{{ flownexus_backup_dir }}"
     - "{{ flownexus_logs_ops_dir }}"
     - "{{ flownexus_logs_audit_dir }}"
+
+- name: Create PostgreSQL data parent directory
+  become: true
+  ansible.builtin.file:
+    path: "{{ flownexus_pgdata_dir }}"
+    state: directory
+    owner: "{{ flownexus_user }}"
+    group: "{{ flownexus_user }}"
+    mode: "0755"
 
 - name: Create journald drop-in directory
   become: true

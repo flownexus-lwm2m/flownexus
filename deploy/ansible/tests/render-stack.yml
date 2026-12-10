@@ -1,0 +1,49 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Renders the stack env, Quadlet, and backup templates with deployment defaults;
+# used by tests/stack-test.
+
+- name: Render the stack templates
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/flownexus/defaults/main.yml
+  vars:
+    flownexus_dashboard_host: dashboard.example.test
+    flownexus_fw_host: fw.example.test
+    flownexus_image_prefix: ghcr.io/example/flownexus
+    flownexus_image_tag: v0.0.0-test
+    stack_images:
+      django: ghcr.io/example/flownexus-django@sha256:0000000000000000000000000000000000000000000000000000000000000001
+      redis: ghcr.io/example/flownexus-redis@sha256:0000000000000000000000000000000000000000000000000000000000000002
+      leshan: ghcr.io/example/flownexus-leshan@sha256:0000000000000000000000000000000000000000000000000000000000000003
+      timescaledb: "{{ flownexus_timescaledb_image }}"
+  tasks:
+    - name: Render django.env
+      ansible.builtin.template:
+        src: ../roles/stack/templates/django.env.j2
+        dest: "{{ output_dir }}/django.env"
+        mode: "0644"
+
+    - name: Render stack quadlets
+      ansible.builtin.template:
+        src: "../roles/stack/templates/flownexus-{{ item }}.container.j2"
+        dest: "{{ output_dir }}/flownexus-{{ item }}.container"
+        mode: "0644"
+      loop: "{{ flownexus_units }}"
+
+    - name: Render database backup script
+      ansible.builtin.template:
+        src: ../roles/stack/templates/flownexus-db-backup.sh.j2
+        dest: "{{ output_dir }}/flownexus-db-backup"
+        mode: "0755"
+
+    - name: Render database backup systemd units
+      ansible.builtin.template:
+        src: "../roles/stack/templates/flownexus-db-backup.{{ item }}.j2"
+        dest: "{{ output_dir }}/flownexus-db-backup.{{ item }}"
+        mode: "0644"
+      loop: [service, timer]
