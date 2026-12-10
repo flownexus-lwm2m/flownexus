@@ -65,8 +65,10 @@ Verify these credentials and secret files on a production host (see
 :ref:`ref-host-paths` for all host paths):
 
 - **Default admin password:** On first boot with an empty database, migrations
-  create an ``admin`` superuser with a default password. Change it immediately
-  after the first deployment on the profile page or in Django admin.
+  create an ``admin`` superuser with the default password ``password``. Change
+  it immediately after the first deployment on the host with
+  ``podman exec -it flownexus-django python manage.py changepassword admin``,
+  or through the profile page or Django admin.
 - **Leshan ingest token:** On the first deployment, Ansible generates a
   host-local 64-character ``FLOWNEXUS_LESHAN_TOKEN`` in
   ``~flownexus/.config/flownexus/leshan.env`` (mode ``0600``) and keeps it
@@ -109,12 +111,29 @@ block.
 Hardening Options
 .................
 
+Ansible does not manage SSH authentication policy so a playbook run cannot lock
+operators out of the host. After verifying key-based login as ``flownexus``,
+disable password authentication and root login in a low-numbered drop-in (for
+example ``/etc/ssh/sshd_config.d/10-hardening.conf``, ordered before provider
+files such as ``50-cloud-init.conf`` because OpenSSH applies the first matching
+directive):
+
+.. code-block:: text
+
+   PasswordAuthentication no
+   KbdInteractiveAuthentication no
+   PermitRootLogin no
+   PubkeyAuthentication yes
+
+Validate the configuration with ``sudo sshd -t`` before reloading ``ssh``.
+
 Set ``flownexus_manage_ssh_observability: false`` in your Ansible inventory to
-stop the playbook from managing the drop-in, then remove
+stop the playbook from managing the observability drop-in, then remove
 ``/etc/ssh/sshd_config.d/99-flownexus-observability.conf`` and reload ``ssh``
 if the file already exists on the host.
 
-Operators who want stricter separation can use one of these alternatives:
+Operators who want stricter separation for log access can use one of these
+alternatives:
 
 - **Dedicated read-only SSH user:** Create a separate unprivileged user (for
   example ``flownexus-obs``) with ``/usr/sbin/nologin`` as its shell, no

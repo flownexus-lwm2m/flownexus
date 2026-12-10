@@ -63,8 +63,10 @@ The playbook installs host packages, ``ufw`` firewall rules, directories,
 nginx, Vector, and the Let's Encrypt certificate. A new server requires four
 manual steps:
 
-1. Install Debian 13 and create DNS A/AAAA records for each enabled host.
-   Certificate issuance fails if a host does not resolve to the server.
+1. Install Debian 13 and create DNS A records (and AAAA records, if the host
+   uses IPv6) for every enabled host. Certificate issuance fails if any host or
+   existing AAAA record still points elsewhere, because Let's Encrypt prefers
+   IPv6 when an AAAA record exists.
 2. Create the deploy user and grant passwordless ``sudo`` for Ansible host
    tasks:
 
@@ -75,9 +77,9 @@ manual steps:
       vserver:~$ sudo chmod 440 /etc/sudoers.d/flownexus && sudo visudo -cf /etc/sudoers.d/flownexus
 
 3. Generate a passphrase-less SSH key pair for GitHub Actions, install the
-   public key in ``~flownexus/.ssh/authorized_keys`` (mode ``0600``, directory
-   ``0700``), and store the private key in the ``SSH_PRIVATE_KEY`` GitHub
-   secret:
+   public key in ``~flownexus/.ssh/authorized_keys`` (owned by
+   ``flownexus:flownexus``, mode ``0600``, directory ``0700``), and store the
+   private key in the ``SSH_PRIVATE_KEY`` GitHub secret:
 
    .. code-block:: console
 
@@ -89,6 +91,8 @@ manual steps:
 
       local:~$ ssh-keyscan -t ed25519 <DEPLOY_HOST>
 
+   After verifying key-based login as ``flownexus``, disable SSH password
+   authentication and root login manually (see :ref:`sec-ssh-hardening`).
 4. Configure the GitHub variables and secrets (:ref:`ref-config-github`), then
    cut a release (:ref:`dev-release-flow`) or run the ``Release`` workflow
    manually with a published ``tag``.
