@@ -5,6 +5,7 @@
 - name: Deploy the container stack
   environment:
     XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
+    DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/{{ ansible_facts.user_uid }}/bus
   block:
     - name: Pull the images
       ansible.builtin.import_tasks: images.yml

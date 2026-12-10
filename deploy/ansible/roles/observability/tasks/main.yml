@@ -5,6 +5,7 @@
 - name: Deploy VictoriaLogs user quadlets
   environment:
     XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
+    DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/{{ ansible_facts.user_uid }}/bus
   block:
     - name: Create quadlet directory
       ansible.builtin.file:

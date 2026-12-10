@@ -7,6 +7,7 @@
   ansible.builtin.apt:
     name:
       - curl
+      - dbus-user-session
       - nginx
       - podman
       - python3-certbot-nginx
@@ -22,6 +23,15 @@
   ansible.builtin.command: loginctl enable-linger {{ flownexus_user }}
   args:
     creates: /var/lib/systemd/linger/{{ flownexus_user }}
+
+- name: Start the user D-Bus socket for rootless Podman
+  ansible.builtin.systemd_service:
+    name: dbus.socket
+    scope: user
+    state: started
+    daemon_reload: true
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
 
 - name: Create web directories
   become: true
