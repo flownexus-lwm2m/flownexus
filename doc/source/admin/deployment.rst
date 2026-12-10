@@ -54,6 +54,24 @@ firmware binaries are not compressible.
 See :ref:`lwm2m-fota-uri` for ``FIRMWARE_BASE_URL`` and
 ``FLOWNEXUS_FIRMWARE_RELATIVE_URI``.
 
+.. _admin-requirements:
+
+Minimum Host Requirements
+-------------------------
+
+A single-host deployment targets fewer than 10,000 devices on one Virtual
+Private Server (VPS):
+
+- **Minimum host:** 1 CPU, 2 GB RAM, Debian 13.
+- **Database memory limits:** ``flownexus-timescaledb`` applies conservative
+  PostgreSQL limits (``shared_buffers=256MB``, ``effective_cache_size=512MB``,
+  ``work_mem=4MB``, ``maintenance_work_mem=64MB``, ``max_connections=30``,
+  ``ShmSize=256m``, ``NO_TS_TUNE=1``; full list in :ref:`ref-config-ansible`)
+  plus a 1024 MiB swapfile (``flownexus_swap_size_mb``) so the full stack fits
+  within 2 GB RAM.
+- **Larger fleets:** Plan for about 4 GB RAM once device observability logs and
+  metrics are enabled at larger fleet sizes.
+
 .. _admin-server-setup:
 
 Initial Server Setup
@@ -127,8 +145,9 @@ The playbook updates nginx atomically: it renders ``flownexus.conf``, runs
 ``nginx -t``, and reloads nginx only when the test passes. On failure, it
 restores the previous configuration and stops deployment.
 
-Validate the playbook and rendered nginx and Vector configurations locally in
-containers with ``make deploy-test`` (see :ref:`dev-testing`).
+Validate the playbook and rendered nginx, Vector, and TimescaleDB stack
+configurations locally in containers with ``make deploy-test`` (see
+:ref:`dev-testing`).
 
 .. _admin-rollback:
 
@@ -147,15 +166,108 @@ migration fails mid-deploy, the playbook stops with Django and Celery stopped
 while quadlets already reference the new images; roll back to the previous tag
 and restore the backup if the migration altered the database.
 
-Before each migration, Ansible writes
-``~flownexus/backups/db_<time>_<tag>.sqlite3`` using ``sqlite3 .backup`` and
-retains the newest 30 backups (``flownexus_backup_keep``). To restore one:
+Backups and Restore
+...................
+
+Ansible installs ``~flownexus/.local/bin/flownexus-db-backup``, which runs
+``pg_dump -Fc`` inside ``flownexus-timescaledb`` and writes mode ``0600``
+custom-format dumps to ``~flownexus/backups/db_<time>_<label>.dump``. The
+script retains the newest 30 dumps (``flownexus_backup_keep``) and runs in two
+ways:
+
+- **Pre-migration:** Before each deployment runs Django migrations (when
+  ``public`` tables already exist), with the release tag as ``<label>``.
+- **Daily timer:** ``flownexus-db-backup.timer`` runs
+  ``flownexus-db-backup.service`` daily (``flownexus_backup_calendar``, default
+  ``*-*-* 03:00:00`` with a 15-minute randomized delay) with ``daily`` as
+  ``<label>``.
+
+To restore a custom-format dump on the server:
 
 .. code-block:: console
 
    vserver:~$ systemctl --user stop flownexus-celery flownexus-django
-   vserver:~$ cp ~/backups/db_<time>_<tag>.sqlite3 ~/data/db.sqlite3
+   vserver:~$ podman exec flownexus-timescaledb sh -c \
+       'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 \
+       -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\";" \
+       -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\";"'
+   vserver:~$ podman exec flownexus-timescaledb sh -c \
+       'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+       -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" \
+       -c "SELECT timescaledb_pre_restore();"'
+   vserver:~$ podman exec -i flownexus-timescaledb sh -c \
+       'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -Fc -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+       < ~/backups/db_<time>_<tag>.dump
+   vserver:~$ podman exec flownexus-timescaledb sh -c \
+       'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+       -c "SELECT timescaledb_post_restore();"'
    vserver:~$ systemctl --user start flownexus-django flownexus-celery
+
+.. _admin-sqlite-migration:
+
+Migrating from SQLite
+.....................
+
+``devtools/migrate_sqlite_to_postgres.py`` imports a pre-TimescaleDB flownexus
+SQLite database into a migrated TimescaleDB database. Run Django migrations on
+the target first. Stop Django and Celery before the import. Then run:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ uv run python devtools/migrate_sqlite_to_postgres.py \
+       <sqlite_path> --dry-run
+   host:~/workspace/flownexus$ uv run python devtools/migrate_sqlite_to_postgres.py \
+       <sqlite_path> --truncate
+
+The script applies these rules:
+
+- Rows that collide on the ``Resource`` primary key keep the first row. The
+  script reports the dropped rows per endpoint and path.
+- Rows with ``timestamp_created`` NULL stop the script before it writes data.
+- ``Resource`` rows that an ``EndpointOperation`` referenced become the target
+  and value of the operation and are not imported as telemetry.
+- ``EventResource`` rows become ``Resource.event_id``.
+- Object ``10240`` rows take ``timestamp_created`` from ``int_value`` and set
+  ``Endpoint.last_registration_event_at``.
+- Endpoint names map to the new integer primary keys in all tables.
+
+.. list-table:: Migration Script Options
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Option
+     - Purpose
+   * - ``--postgres-dsn``
+     - Connection string. Overrides the options below and ``POSTGRES_*``.
+   * - ``--postgres-host`` / ``-port`` / ``-db`` / ``-user`` / ``-password``
+     - Connection settings. Default: ``POSTGRES_HOST``, ``POSTGRES_PORT``,
+       ``POSTGRES_DB``, ``POSTGRES_USER``, ``POSTGRES_PASSWORD``.
+   * - ``--truncate``
+     - Truncates the application tables in the import transaction. Without it,
+       the script stops if the target tables contain rows.
+   * - ``--dry-run``
+     - Validates the SQLite file and prints the duplicate report without
+       writing to PostgreSQL.
+   * - ``--skip-refresh``
+     - Skips the continuous aggregate refresh after the commit.
+   * - ``--refresh-aggregate``
+     - Refreshes the named continuous aggregate. Repeat to set the order.
+   * - ``--json-report``
+     - Writes a JSON migration report to the given path.
+
+TimescaleDB Extension Upgrades
+..............................
+
+When ``flownexus_timescaledb_image`` is bumped to a newer TimescaleDB release
+on the same PostgreSQL major version, deploy the release first so Ansible
+restarts ``flownexus-timescaledb`` with the new image. Then upgrade the
+extension inside the database and verify the active version:
+
+.. code-block:: console
+
+   vserver:~$ podman exec flownexus-timescaledb sh -c \
+       'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+       -v ON_ERROR_STOP=1 -c "ALTER EXTENSION timescaledb UPDATE;" -c "\dx timescaledb"'
 
 Each deployment writes the active tag and image digests to
 ``~flownexus/.local/state/flownexus/release.json`` and appends them to
@@ -170,7 +282,9 @@ Use these commands on the server for quick health checks, and see
 .. code-block:: console
 
    vserver:~$ systemctl --user list-units 'flownexus-*'
+   vserver:~$ systemctl --user list-timers 'flownexus-*'
    vserver:~$ journalctl --user -u flownexus-django -f
+   vserver:~$ journalctl --user -u flownexus-timescaledb -f
    vserver:~$ sudo nginx -t
    vserver:~$ sudo journalctl -u nginx
    vserver:~$ sudo certbot certificates

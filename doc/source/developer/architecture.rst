@@ -39,8 +39,13 @@ The Django container (``python:3.14-slim``) runs both the web server
 ``django_start.sh web``) and the Celery worker (``django_start.sh worker``).
 Django owns:
 
-- **SQLite database:** Configured in Write-Ahead Logging (WAL) mode with
-  ``IMMEDIATE`` transactions.
+- **TimescaleDB database:** PostgreSQL 17 with TimescaleDB
+  (``timescale/timescaledb:2.32.3-pg17``). Django connects through ``psycopg`` 3
+  using Django's built-in connection pool (``OPTIONS["pool"]``) bounded per
+  process (default ``min_size=1``, ``max_size=6``, ``timeout=30`` s via
+  ``DJANGO_DB_POOL_*``) so all worker processes stay within PostgreSQL's
+  ``max_connections=30`` limit (see :ref:`ref-config-env`). SQLite is not
+  supported.
 - **Internal REST API:** Ingest endpoints under ``/flownexus/ingest/``
   authenticated by ``X-Flownexus-Token`` and host-local endpoint views
   restricted to Global Admins.
@@ -61,6 +66,10 @@ Because constrained LwM2M endpoints can take several seconds to answer CoAP
 requests, Django never sends downlink commands synchronously inside web
 requests. Celery runs with ``-P gevent -c 100`` backed by Redis so many
 in-flight HTTP calls to Leshan wait concurrently with low memory overhead.
+Because tasks wait up to 10 s for Leshan HTTP responses, tasks release open
+database connections back to the pool (``core.db.release_db_connections``,
+outside ``transaction.atomic()``) before each Leshan call, and close pools on
+``worker_shutdown``.
 
 .. _dev-downlink:
 
@@ -94,9 +103,12 @@ Database Model
 
 The ``sensordata`` schema models LwM2M generically so new objects and resources
 can be ingested by adding :term:`ResourceType` rows without database migrations
-(see :ref:`ref-lwm2m-custom`). Correlated multi-path or multi-timestamp Sends
-link individual :term:`Resource` rows into an :term:`Event` via
-:term:`EventResource`.
+(see :ref:`ref-lwm2m-custom`). All TimescaleDB-specific DDL (extension
+creation, hypertable conversion, compression, and continuous aggregates) lives
+in Django ``RunSQL`` migrations. TimescaleDB-specific queries (``time_bucket``
+bucketing, continuous aggregate reads, and ``LATERAL`` latest-value lookups)
+live in ``sensordata/queries.py``; the rest of the application uses standard
+Django ORM queries.
 
 .. mgram:: ../diagrams/database_model.mgram
    :caption: Database model of the sensordata Django app
@@ -105,3 +117,77 @@ See :doc:`/reference/glossary` for definitions of every model in the diagram.
 ``server/django/sensordata/tests/test_models.py`` verifies that
 ``doc/source/diagrams/database_model.mgram`` stays synchronized with the Django
 models.
+
+Hypertable and Composite Primary Key
+....................................
+
+``Endpoint`` uses an integer ``BigAutoField`` primary key (``id``) with a
+unique ``endpoint`` name so foreign keys from telemetry rows store 8 bytes
+instead of up to 255 bytes.
+
+``Resource`` is a TimescaleDB hypertable partitioned on ``timestamp_created``
+with no surrogate ``id``. Its natural ``CompositePrimaryKey`` is
+``(endpoint, resource_type, instance_id, resource_instance_id,
+timestamp_created)``:
+
+- **Full LwM2M path:** ``instance_id`` (``0–65534``) identifies the object
+  instance, and ``resource_instance_id`` (``-1`` for single resources,
+  ``0–65534`` for multi-instance resources) completes the path without storing
+  ``NULL`` in a primary key column.
+- **Typed value columns:** Values live in ``int_value`` (``BigIntegerField``),
+  ``float_value``, ``str_value`` (``TextField``), or ``binary_value`` with a
+  ``CheckConstraint`` (``num_nonnulls(...) <= 1``) enforcing at most one
+  non-null value per row.
+- **Direct event link:** Correlated multi-path or multi-timestamp Sends set
+  the nullable ``Resource.event`` foreign key directly to :term:`Event`;
+  single-value Sends leave ``event`` null.
+- **Idempotent ingest:** Ingest writes rows with
+  ``bulk_create(..., ignore_conflicts=True)`` (``ON CONFLICT DO NOTHING``), so
+  retried device-timestamped Sends keep the first stored value and drop the
+  duplicate.
+- **No incoming foreign keys:** Django does not allow foreign keys to a
+  ``CompositePrimaryKey`` model or admin registration for one, so no table
+  references ``Resource`` and ``Resource`` is excluded from Django admin.
+  :term:`EndpointOperation` stores its own target (``endpoint``,
+  ``resource_type``, ``instance_id``) and typed value directly because
+  downlink commands are control data, not reported device telemetry.
+
+Compression and Continuous Aggregates
+.....................................
+
+The ``0003_timescaledb_optimization`` migration configures ``Resource`` as
+follows. flownexus sets no retention policy, so ``Resource`` keeps its full
+history:
+
+- **Chunk interval:** 7 days.
+- **Compression:** ``segmentby`` is ``endpoint_id, resource_type_id,
+  instance_id, resource_instance_id``, ``orderby`` is ``timestamp_created
+  DESC``, and a policy compresses chunks older than 7 days. Cached Sends that
+  reach compressed chunks insert with ``ON CONFLICT DO NOTHING``.
+- **Continuous aggregates:** ``sensordata_resource_hourly`` (value count and
+  last seen per endpoint and hour, refreshed every 15 minutes) and
+  ``sensordata_resource_daily`` (built on the hourly aggregate, refreshed
+  hourly). Both aggregate in real time and use ``start_offset => NULL`` so late
+  cached Sends refresh regardless of age. The dashboard reads the last 4 hours
+  in 5-minute buckets directly from ``Resource``.
+- **Latest values:** Latest-value lookups use the primary key and
+  ``segmentby`` indexes, so flownexus has no separate latest-value cache
+  table. The default ``timestamp_created`` index remains for fleet-wide time
+  queries.
+
+LwM2M-First Registration Lifecycle Modeling
+...........................................
+
+Registration lifecycle events (``registered``, ``unregistered``, ``updated``)
+are stored in ``Resource`` under internal LwM2M Object ``10240`` (see
+:ref:`ref-lwm2m-types`) rather than in a separate table. Keeping lifecycle
+events in the same schema as device telemetry follows flownexus's LwM2M-first
+modeling philosophy and simplifies dashboard queries, data exports, hypertable
+compression, and future public APIs.
+
+To stay O(1) and idempotent on TimescaleDB, ``Endpoint`` caches
+``last_registration_event_at``. ``RegistrationEventSerializer`` locks the
+``Endpoint`` row with ``select_for_update()`` for the stale-event check instead
+of scanning ``Resource``, and sets ``Resource.timestamp_created`` to the event
+time so primary-key deduplication drops Leshan retries without re-triggering
+side effects.

@@ -40,8 +40,9 @@ fail-closed production defaults:
   - Marks session and Cross-Site Request Forgery (CSRF) cookies ``Secure`` and
     trusts ``X-Forwarded-Proto`` from nginx.
   - Refuses to start if ``DJANGO_SECRET_KEY`` uses the development default, if
-    ``FLOWNEXUS_LESHAN_TOKEN`` is empty, or if ``DJANGO_ALLOWED_HOSTS`` is
-    empty or contains ``*``.
+    ``FLOWNEXUS_LESHAN_TOKEN`` is empty, if ``POSTGRES_PASSWORD`` is empty or
+    left at the development default ``flownexus``, or if
+    ``DJANGO_ALLOWED_HOSTS`` is empty or contains ``*``.
 
 Known Limitations
 .................
@@ -52,7 +53,9 @@ Known Limitations
   your deployment requires device-level transport protection.
 - **Trusted container network:** Leshan's command API (``:8080``) and Redis
   (``:6379``) have no authentication; isolation relies on the private Podman
-  network and ``ufw``.
+  network and ``ufw``. TimescaleDB (``:5432``) requires the password from
+  ``db.env`` and is reachable only on the private Podman network (not published
+  on the host in production).
 - **Public firmware downloads:** The firmware host serves concrete files under
   ``/binaries/`` without authentication.
 
@@ -75,6 +78,18 @@ Verify these credentials and secret files on a production host (see
   across upgrades. To rotate the token, remove ``leshan.env`` on the host and
   redeploy so Ansible generates a new value and restarts Django, Celery, and
   Leshan.
+- **Database credentials:** On the first deployment, Ansible generates a
+  host-local 64-character ``POSTGRES_PASSWORD`` (unless
+  ``flownexus_db_password`` is set) and writes ``POSTGRES_DB``,
+  ``POSTGRES_USER``, and ``POSTGRES_PASSWORD`` to
+  ``~flownexus/.config/flownexus/db.env`` (mode ``0600``). Only
+  ``flownexus-timescaledb``, ``flownexus-django``, ``flownexus-celery``, and
+  the one-off migration container receive this file. Changing
+  ``flownexus_db_password`` updates ``db.env``, restarts
+  ``flownexus-timescaledb``, and updates the PostgreSQL role password via
+  ``ALTER ROLE``; if you edit ``db.env`` manually on the host, run
+  ``ALTER ROLE`` before restarting services. Database backups created by
+  ``flownexus-db-backup`` use ``umask 077`` (mode ``0600``).
 - **Django secret key:** Ansible stores ``DJANGO_SECRET_KEY`` in
   ``~flownexus/.config/flownexus/env`` (mode ``0600``) and does not pass this
   file to Leshan. Override or rotate it through the ``DJANGO_SECRET_KEY``

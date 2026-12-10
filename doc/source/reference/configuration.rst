@@ -47,9 +47,34 @@ Django and Celery
      - Empty (``dev-leshan-token`` in Compose)
      - Shared secret sent in ``X-Flownexus-Token`` on ingest requests. Required
        when ``DJANGO_DEBUG=False`` and always required by Leshan.
-   * - ``DJANGO_DB_PATH``
-     - ``<BASE_DIR>/dev.sqlite3``
-     - Path to the SQLite database file (``/data/db.sqlite3`` in containers).
+   * - ``POSTGRES_HOST``
+     - ``127.0.0.1``
+     - PostgreSQL/TimescaleDB host name (``timescaledb`` in Compose,
+       ``flownexus-timescaledb`` in Ansible).
+   * - ``POSTGRES_PORT``
+     - ``5432``
+     - PostgreSQL/TimescaleDB TCP port.
+   * - ``POSTGRES_DB``
+     - ``flownexus``
+     - Database name.
+   * - ``POSTGRES_USER``
+     - ``flownexus``
+     - Database role name.
+   * - ``POSTGRES_PASSWORD``
+     - ``flownexus``
+     - Database password. Must not be empty or ``flownexus`` when
+       ``DJANGO_DEBUG=False``.
+   * - ``DJANGO_DB_POOL_MIN_SIZE``
+     - ``1``
+     - Minimum connections kept in Django's ``psycopg`` 3 connection pool
+       (``OPTIONS["pool"]["min_size"]``) per worker process.
+   * - ``DJANGO_DB_POOL_MAX_SIZE``
+     - ``6``
+     - Maximum pooled connections per worker process
+       (``OPTIONS["pool"]["max_size"]``). Set ``0`` to disable pooling.
+   * - ``DJANGO_DB_POOL_TIMEOUT``
+     - ``30``
+     - Seconds to wait for a connection from the pool before raising a timeout.
    * - ``DJANGO_WORKERS``
      - ``2``
      - Number of ``uvicorn`` worker processes started by ``django_start.sh``.
@@ -101,6 +126,25 @@ Leshan and Development Tooling
    * - ``CONTAINER_RUNTIME``
      - ``podman``
      - Container runtime used by ``Makefile`` targets (for example ``docker``).
+   * - ``TIMESCALEDB_DATA_HOST_PATH``
+     - ``./data/timescaledb``
+     - Host path mounted into ``timescaledb`` at ``/var/lib/postgresql/data``
+       by ``server/compose.yml`` (``make server-run`` uses
+       ``server/data/timescaledb``).
+   * - ``FIRMWARE_STORAGE_HOST_PATH``
+     - ``./firmware``
+     - Host path mounted at ``/var/www/flownexus/binaries`` by
+       ``server/compose.yml``.
+   * - ``TEST_DB_PORT``
+     - ``5439``
+     - Localhost TCP port published by ``devtools/test-db`` for the ephemeral
+       ``tmpfs``-backed TimescaleDB test container.
+   * - ``TEST_DB_CONTAINER``
+     - ``flownexus-test-timescaledb``
+     - Container name managed by ``devtools/test-db``.
+   * - ``TIMESCALEDB_IMAGE``
+     - Pinned image in ``server/compose.yml``
+     - TimescaleDB image used by ``devtools/test-db``.
    * - ``FLOWNEXUS_LESHAN_IMAGE``
      - ``localhost/flownexus-leshan:latest``
      - Leshan container image used by contract and End-to-End (E2E) suites.
@@ -209,7 +253,29 @@ overrides for manual inventories.
      - Swapfile size in MiB (``0`` disables swapfile management).
    * - ``flownexus_backup_keep``
      - ``30``
-     - Number of pre-migration SQLite backups retained in ``~/backups/``.
+     - Number of ``pg_dump`` backups retained in ``~/backups/``.
+   * - ``flownexus_backup_calendar``
+     - ``*-*-* 03:00:00``
+     - Systemd ``OnCalendar`` schedule for ``flownexus-db-backup.timer``.
+   * - ``flownexus_timescaledb_image``
+     - Pinned ``2.32.3-pg17`` digest
+     - TimescaleDB container image (tag and SHA-256 digest).
+   * - ``flownexus_db_name`` / ``_user``
+     - ``flownexus``
+     - Database and role name written to ``db.env``.
+   * - ``flownexus_db_password``
+     - Empty (generated)
+     - Database password; when empty, the first deployment generates a
+       64-character password in ``db.env`` and keeps it across upgrades.
+   * - ``flownexus_db_shm_size``
+     - ``256m``
+     - ``ShmSize`` passed to ``flownexus-timescaledb.container``.
+   * - ``flownexus_db_pool_min_size`` / ``_max_size`` / ``_timeout``
+     - ``1`` / ``6`` / ``30``
+     - Per-process ``DJANGO_DB_POOL_*`` values written to ``django.env``.
+   * - ``flownexus_postgres_args``
+     - 2 GB host flags (below)
+     - PostgreSQL command-line flags passed to ``flownexus-timescaledb``.
    * - ``flownexus_django_workers``
      - ``2``
      - ``DJANGO_WORKERS`` written to ``django.env``.
@@ -220,13 +286,43 @@ overrides for manual inventories.
      - Shared Let's Encrypt files
      - Override to serve the firmware host with a private CA certificate.
 
-Production Systemd Quadlets
-...........................
+Default PostgreSQL Tuning (2 GB Host)
+.....................................
 
-The playbook installs six rootless Podman Quadlets in
-``~flownexus/.config/containers/systemd/`` plus the host ``vector`` systemd
-service:
+Both ``deploy/ansible/roles/flownexus/defaults/main.yml``
+(``flownexus_postgres_args``) and ``server/compose.yml`` pass these flags to
+TimescaleDB with ``NO_TS_TUNE=1``, ``TIMESCALEDB_TELEMETRY=off``, and
+``shm_size=256m`` so the stack fits inside 2 GB RAM (see
+:ref:`admin-requirements`):
 
+.. code-block:: text
+
+   shared_buffers=256MB
+   effective_cache_size=512MB
+   work_mem=4MB
+   maintenance_work_mem=64MB
+   max_connections=30
+   wal_buffers=8MB
+   min_wal_size=64MB
+   max_wal_size=512MB
+   checkpoint_completion_target=0.9
+   random_page_cost=1.1
+   max_parallel_workers_per_gather=0
+   max_parallel_workers=1
+   timescaledb.max_background_workers=4
+   timescaledb.telemetry_level=off
+
+Production Systemd Quadlets and Timers
+......................................
+
+The playbook installs seven rootless Podman Quadlets in
+``~flownexus/.config/containers/systemd/``, the ``flownexus-db-backup``
+systemd user service and timer in ``~flownexus/.config/systemd/user/``, and the
+host ``vector`` systemd service:
+
+- ``flownexus-timescaledb``: TimescaleDB (PostgreSQL 17) database on
+  ``podman-flownexus-network`` (not published on the host), reading
+  ``~flownexus/.config/flownexus/db.env``.
 - ``flownexus-redis``: Celery broker.
 - ``flownexus-leshan``: Lightweight M2M (LwM2M) server, publishes
   ``5683/udp``.
@@ -236,6 +332,8 @@ service:
   (90-day retention, 2 GiB cap).
 - ``flownexus-victorialogs-audit``: Security audit log store on
   ``127.0.0.1:9429`` (100-year retention, 4 GiB safety cap).
+- ``flownexus-db-backup.timer`` / ``.service``: Daily ``pg_dump -Fc`` backup
+  running ``~flownexus/.local/bin/flownexus-db-backup daily``.
 
 .. _ref-host-paths:
 
@@ -248,10 +346,14 @@ Production Host File Locations
 
    * - Content
      - Location
-   * - SQLite database
-     - ``~flownexus/data/db.sqlite3``
+   * - TimescaleDB data directory
+     - ``~flownexus/data/postgres/pgdata``
    * - Database backups
-     - ``~flownexus/backups/``
+     - ``~flownexus/backups/`` (``db_<time>_<label>.dump``, mode ``0600``)
+   * - Database backup script
+     - ``~flownexus/.local/bin/flownexus-db-backup`` (mode ``0700``)
+   * - Database backup systemd units
+     - ``~flownexus/.config/systemd/user/flownexus-db-backup.{service,timer}``
    * - Operational and audit log stores
      - ``~flownexus/logs/ops/``, ``~flownexus/logs/audit/``
    * - Vector configuration
@@ -262,6 +364,8 @@ Production Host File Locations
      - ``/var/www/flownexus/binaries/``
    * - Optional static sites
      - ``/var/www/flownexus/landing/``, ``/var/www/flownexus/docs/``
+   * - Database credentials
+     - ``~flownexus/.config/flownexus/db.env`` (mode ``0600``)
    * - Django settings and secret key
      - ``~flownexus/.config/flownexus/django.env``, ``env`` (mode ``0600``)
    * - Shared Leshan ingest token

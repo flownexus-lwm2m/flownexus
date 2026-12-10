@@ -12,25 +12,22 @@ terms referenced across the documentation with the ``:term:`` role.
 .. glossary::
 
    Backend
-     Django server responsible for the internal REST API, SQLite database,
+     Django server responsible for the internal REST API, TimescaleDB database,
      Celery task dispatch, and web frontend.
 
    Endpoint
-     IoT device registered over LwM2M, identified by a unique primary key such
-     as ``urn:imei:123456789012345``.
+     IoT device registered over LwM2M, identified by an integer primary key and
+     a unique LwM2M endpoint name such as ``urn:imei:123456789012345``.
 
    EndpointOperation
      Queued or executed downlink command targeted at an :term:`Endpoint`,
-     tracking ``operation_type``, ``instance_id``, ``status``,
-     ``transmit_counter``, and timestamps.
+     storing ``endpoint``, ``resource_type``, ``instance_id``, its typed value,
+     ``operation_type``, ``status``, ``transmit_counter``, and timestamps
+     directly without referencing :term:`Resource`.
 
    Event
      Collection of associated :term:`Resource` values reported together by an
      :term:`Endpoint` (for example, a multi-path or multi-timestamp LwM2M Send).
-
-   EventResource
-     Junction table implementing the many-to-many link between :term:`Event`
-     and :term:`Resource` rows.
 
    Firmware
      Uploaded firmware binary record storing ``version``, ``binary`` file,
@@ -61,8 +58,10 @@ terms referenced across the documentation with the ``:term:`` role.
 
    Resource
      Individual typed data value or action within an LwM2M :term:`Object`. In
-     Django, a ``Resource`` row links one value and timestamp to an
-     :term:`Endpoint` and a :term:`ResourceType`.
+     Django, a ``Resource`` row lives in a TimescaleDB hypertable keyed by the
+     natural composite primary key ``(endpoint, resource_type, instance_id,
+     resource_instance_id, timestamp_created)`` with an optional foreign key to
+     :term:`Event`.
 
    ResourceType
      Catalog entry mapping an ``(object_id, resource_id)`` pair to a

@@ -181,7 +181,8 @@ IPSO Sensors and Internal Registration Object
 .............................................
 
 The table below lists the built-in IPSO sensor types and internal Django
-registration types.
+registration types (see :ref:`dev-database` for why registration lifecycle
+events use internal Object ``10240`` in ``Resource``).
 
 .. list-table:: IPSO Sensor and Internal Resource Types
    :header-rows: 1

@@ -72,11 +72,13 @@ Golden file: ``contract/leshan/ingest/registration_lifecycle.json``.
 
 Django creates an unknown :term:`Endpoint` on the first event. It stores each
 event as a resource of the internal object ``10240`` (see
-:ref:`ref-lwm2m-types`) with the event time in epoch milliseconds as value, so
-the database model and frontend need no separate registration event table.
-Object ``10240`` exists only in Django and is not part of the wire format. An
-event older than the newest stored event of the endpoint, such as a late retry,
-is stored without changing the registration state.
+:ref:`ref-lwm2m-types`) with the event time in epoch milliseconds as value and
+as ``timestamp_created`` (see :ref:`dev-database` for the LwM2M-first modeling
+rationale). Object ``10240`` exists only in Django and is not part of the wire
+format. Primary-key deduplication ignores duplicate retries from Leshan without
+re-triggering side effects. An event older than the endpoint's newest stored
+registration event, such as a late retry, is stored without changing the
+registration state.
 
 After a ``registered`` event, the Celery task ``read_device_object`` reads
 ``/3`` through the command API and stores the content with the composite
@@ -114,8 +116,13 @@ time of reception. Each node uses the Leshan JSON form of an LwM2M node
      - Co-reported Firmware Update state (``5/0/3``) and result (``5/0/5``)
 
 Django creates an :term:`Event` when a Send contains more than one path or more
-than one timestamp. Django skips any resource that has no :term:`ResourceType`
-row.
+than one timestamp and links each stored :term:`Resource` directly through
+``event_id``. Django skips any resource that has no :term:`ResourceType` row.
+For device-timestamped Sends, ingest is idempotent on the natural primary key
+``(endpoint, resource_type, instance_id, resource_instance_id,
+timestamp_created)``: duplicate deliveries keep the first stored value and drop
+the copy. Values without a device timestamp receive server reception time and
+cannot be deduplicated.
 
 Leshan rejects a Send that contains two values of one path with the same
 timestamp and returns Constrained Application Protocol (CoAP) ``4.00`` to the

@@ -15,9 +15,10 @@ Zephyr ``native_sim`` device.
 Option 1: Mock Stack (Fastest)
 ------------------------------
 
-The mock environment runs Redis, VictoriaLogs (``ops`` and ``audit``), Vector,
-Django, Celery, and a Python device simulator against a temporary SQLite
-database without requiring Leshan or hardware.
+The mock environment runs Redis, an ephemeral ``tmpfs``-backed TimescaleDB
+container, VictoriaLogs (``ops`` and ``audit``), Vector, Django, Celery, and a
+Python device simulator without requiring Leshan or hardware. A working
+container runtime (Podman or Docker) is required.
 
 Start the default scenario (5 devices, 1 site):
 
@@ -57,19 +58,21 @@ To run only the standalone simulator against an already running Django backend:
 Option 2: Container Stack and Zephyr ``native_sim``
 ---------------------------------------------------
 
-The full server stack runs as four containers defined in ``server/compose.yml``
-without source mounts, matching production: Leshan, Django web server, Celery
-worker, and Redis (see :ref:`dev-architecture` for component runtimes). Both
-Django containers mount host volumes for SQLite and firmware binaries.
+The full server stack runs as five containers defined in ``server/compose.yml``
+without source mounts, matching production: TimescaleDB, Leshan, Django web
+server, Celery worker, and Redis (see :ref:`dev-architecture` for component
+runtimes). TimescaleDB mounts a host volume for its PostgreSQL data directory,
+and both Django containers mount the host volume for firmware binaries.
 
 .. mgram:: ../diagrams/container_environment.mgram
    :caption: Container environment defined by server/compose.yml
 
 ``server/leshan/Containerfile`` builds the Leshan image,
 ``server/django/Dockerfile.django`` builds the Django and Celery image, and
-``server/redis/Dockerfile.redis`` builds the Redis image.
+``server/redis/Dockerfile.redis`` builds the Redis image. TimescaleDB uses the
+pinned ``timescale/timescaledb`` image specified in ``server/compose.yml``.
 
-Build and start the four containers:
+Build and start the five containers:
 
 .. code-block:: console
 
@@ -77,7 +80,8 @@ Build and start the four containers:
    host:~/workspace/flownexus$ podman-compose -f server/compose.yml up
 
 Or run ``make server-run`` to build and start the stack in the foreground with
-persistent local data under ``server/data`` and ``server/firmware``.
+persistent local data under ``server/data/timescaledb`` and
+``server/firmware``.
 
 Connect a ``native_sim`` Zephyr Client
 ......................................

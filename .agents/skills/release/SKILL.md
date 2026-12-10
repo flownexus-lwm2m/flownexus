@@ -70,5 +70,5 @@ tag without rebuilding images:
 1. Trigger `.github/workflows/release.yml` manually (`workflow_dispatch`) with
    `tag` set to the target published release (for example `v0.2.0`).
 2. If the newer release applied incompatible database migrations, restore the
-   pre-migration SQLite backup on the server as documented in
+   pre-migration `pg_dump -Fc` backup on the server as documented in
    `doc/source/admin/deployment.rst` (*Rollback, Backups, and Troubleshooting*).

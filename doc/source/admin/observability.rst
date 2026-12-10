@@ -17,21 +17,24 @@ Log Collection Pipeline
 -----------------------
 
 Production runs two rootless VictoriaLogs instances, a host Vector service, and
-a localhost-only read-only nginx proxy. All flownexus containers (``django``,
-``celery``, ``leshan``, and ``redis``) write to ``journald`` with
-``LogDriver=journald``. Host nginx writes JSON access logs to
+a localhost-only read-only nginx proxy. All flownexus containers
+(``timescaledb``, ``django``, ``celery``, ``leshan``, and ``redis``) and the
+``flownexus-db-backup`` service write to ``journald`` (containers use
+``LogDriver=journald``). Host nginx writes JSON access logs to
 ``/var/log/nginx/access.json.log`` and plain-text errors to
 ``/var/log/nginx/error.log``.
 
 .. mgram:: ../diagrams/observability.mgram
    :caption: flownexus log collection, routing, and read-only operator access
 
-Vector reads the four ``flownexus-*`` user units from ``journald`` and tails
-the nginx log files. It parses JSON lines into native fields, wraps plain-text
-lines from ``redis`` and nginx ``error.log`` with ``service`` attached, sends
-all events (including ``category == "audit"``) to ``victorialogs-ops`` so
-operational traces show a complete timeline, and mirrors ``category == "audit"``
-events to ``victorialogs-audit`` using disk-buffered HTTP retries.
+Vector reads the six ``flownexus-*`` user units from ``journald`` (plus systemd
+lifecycle events for those units and both VictoriaLogs instances) and tails the
+nginx log files. It parses JSON lines into native fields, wraps plain-text
+lines from ``timescaledb``, ``redis``, ``db-backup``, and nginx ``error.log``
+with ``service`` attached, sends all events (including ``category == "audit"``)
+to ``victorialogs-ops`` so operational traces show a complete timeline, and
+mirrors ``category == "audit"`` events to ``victorialogs-audit`` using
+disk-buffered HTTP retries.
 
 Retention and Storage Caps
 ..........................

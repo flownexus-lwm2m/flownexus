@@ -6,9 +6,9 @@ flownexus Documentation
 
 flownexus is a self-hosted, open-source Lightweight M2M (LwM2M) device
 management framework for IoT deployments. It pairs an Eclipse Leshan LwM2M
-server with a Django backend, Celery task queue, SQLite database, Tabler web
-interface, and VictoriaLogs observability stack, with no external cloud broker
-or SaaS dependencies.
+server with a Django backend, Celery task queue, TimescaleDB database, Tabler
+web interface, and VictoriaLogs observability stack, with no external cloud
+broker or SaaS dependencies.
 
 .. mgram:: diagrams/overview.mgram
    :caption: flownexus system architecture (select marked components for detail diagrams)

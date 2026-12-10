@@ -44,13 +44,21 @@ individual components directly during development:
 Django without Containers
 .........................
 
+flownexus requires TimescaleDB and does not support SQLite. Start a local
+TimescaleDB container first (for example ``make test-db-up`` for an ephemeral
+``tmpfs`` database on port ``5439``, or
+``podman-compose -f server/compose.yml up -d timescaledb`` for persistent data
+on port ``5432``):
+
 .. code-block:: console
 
+   host:~/workspace/flownexus$ make test-db-up
    host:~/workspace/flownexus$ uv sync --no-dev
    host:~/workspace/flownexus$ cd server/django
-   host:~/workspace/flownexus/server/django$ uv run --no-dev ./django_start.sh migrate web
+   host:~/workspace/flownexus/server/django$ POSTGRES_PORT=5439 uv run --no-dev ./django_start.sh migrate web
 
-The admin interface is available at ``http://localhost:8000/admin``.
+The admin interface is available at ``http://localhost:8000/admin``. Run
+``make test-db-down`` when done to remove the ephemeral container.
 
 Leshan Standalone Image
 .......................
@@ -107,8 +115,14 @@ The ``Makefile`` targets mirror the read-only CI workflow
    * - ``make checkpatch``
      - Runs Zephyr ``checkpatch.pl`` on ``devtools/zephyr/client/src/*``
        (requires ``../zephyr``).
+   * - ``make test-db-up`` / ``make test-db-down``
+     - Starts or removes the ephemeral ``tmpfs``-backed TimescaleDB container
+       (``devtools/test-db``, default port ``5439``) used by local Django tests.
    * - ``make test-django``
-     - Runs Django pytest suites under ``server/django``.
+     - Runs Django pytest suites under ``server/django`` (``-n auto
+       --reuse-db``). Starts ``devtools/test-db`` automatically when
+       ``POSTGRES_HOST`` is unset; CI points ``POSTGRES_HOST`` at its
+       ``timescaledb`` service container.
    * - ``make test-leshan``
      - Runs Leshan Maven unit tests inside the ``Containerfile`` Maven image
        (needs Podman or Docker; no local Java required).
@@ -118,8 +132,10 @@ The ``Makefile`` targets mirror the read-only CI workflow
    * - ``make deploy-test``
      - Runs ``ansible-lint``, tests rendered nginx configurations (both
        customer and full setups, including the ``127.0.0.1:9430`` read-only
-       proxy) in an nginx container, and validates production and development
-       Vector configurations in a Vector container.
+       proxy) in an nginx container, validates production and development
+       Vector configurations in a Vector container, and verifies rendered
+       TimescaleDB Quadlets, tuning flags, and ``pg_dump -Fc`` backups in
+       ``stack-test``.
    * - ``make test-sim``
      - Runs ``native_sim`` Twister shell tests and overlay builds without the
        server stack.
@@ -127,12 +143,13 @@ The ``Makefile`` targets mirror the read-only CI workflow
      - Checks the Leshan image against the golden files in
        ``contract/leshan/``.
    * - ``make image-smoke-test``
-     - Starts the Django, Redis, and Leshan images on a private network and
-       verifies ``/healthz``, static files, Celery through Redis, and Leshan
-       health from Django.
+     - Starts ``tmpfs``-backed TimescaleDB, Django, Redis, and Leshan images on
+       a private network and verifies ``/healthz``, static files, Celery
+       through Redis, and Leshan health from Django.
    * - ``make test-e2e``
      - Runs full-stack E2E scenarios with ``native_sim`` against isolated
-       Django, Redis, Celery, and Leshan instances.
+       ``tmpfs``-backed TimescaleDB, Django, Redis, Celery, and Leshan
+       instances.
    * - ``make build-renode`` / ``make test-fota-renode``
      - Builds signed ``nucleo_h753zi`` MCUboot images and runs Tier-2 Renode
        Firmware Over-the-Air (FOTA) E2E tests (requires
@@ -188,8 +205,10 @@ Pushing a ``v*`` tag runs ``.github/workflows/release.yml`` in five stages:
    ``deploy/ansible/site.yml`` over SSH.
 4. **Host rollout:** The playbook configures the host, nginx, and TLS, syncs
    optional static sites, pulls images by digest, stops Django and Celery,
-   backs up SQLite, runs migrations once, restarts all services, and fails if
-   Django or Celery do not answer.
+   ensures TimescaleDB is running, backs up the database with
+   ``flownexus-db-backup`` (when tables exist), restarts TimescaleDB if its
+   configuration changed, runs migrations once, restarts the application
+   services, and fails if Django or Celery do not answer.
 5. **Verify and publish release:** Checks each enabled site over HTTPS from the
    runner, then creates the GitHub Release for ``vX.Y.Z`` with generated
    release notes and image digests.
