@@ -156,6 +156,123 @@ class TestFrontendViews:
         dev = client.get(reverse("frontend:devices"))
         assert dev.context["selected_endpoint"].firmware_version == "v2.0.0"
 
+    def test_dashboard_query_count_and_bucket_accuracy(self, client, django_assert_max_num_queries):
+        user = UserFactory()
+        site = SiteFactory()
+        other_site = SiteFactory()
+        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        client.force_login(user)
+
+        ep_a = EndpointFactory(site=site, registered=True)
+        ep_b = EndpointFactory(site=site, registered=False)
+        other_ep = EndpointFactory(site=other_site, registered=True)
+        fw_rt = ResourceTypeFactory(
+            object_id=3, resource_id=3, name="firmware_version", data_type=ResourceType.STRING
+        )
+        temp_rt = ResourceTypeFactory(
+            object_id=3303, resource_id=5700, name="temperature", data_type=ResourceType.FLOAT
+        )
+
+        now = timezone.now()
+        cur_hour = now.replace(minute=0, second=0, microsecond=0)
+        cur_five_min = now.replace(minute=(now.minute // 5) * 5, second=0, microsecond=0)
+
+        # Insert live readings + an out-of-order cached reading 2 hours ago + another site's row
+        ResourceFactory(
+            endpoint=ep_a, resource_type=fw_rt, str_value="2.0.0", timestamp_created=cur_five_min
+        )
+        ResourceFactory(
+            endpoint=ep_b,
+            resource_type=fw_rt,
+            str_value="1.0.0",
+            timestamp_created=cur_hour - timedelta(hours=2),
+        )
+        # Cached reading inserted out of order into an earlier bucket
+        ResourceFactory(
+            endpoint=ep_a,
+            resource_type=temp_rt,
+            float_value=21.5,
+            timestamp_created=cur_hour - timedelta(hours=2) + timedelta(minutes=10),
+        )
+        ResourceFactory(
+            endpoint=other_ep,
+            resource_type=temp_rt,
+            float_value=99.0,
+            timestamp_created=cur_five_min,
+        )
+
+        # Prime session site context
+        client.get(reverse("frontend:dashboard"))
+
+        # Each view mode must use a small bounded number of queries (down from 55+ in SQLite loop)
+        for mode in ("hourly", "daily", "five_min"):
+            with django_assert_max_num_queries(10):
+                resp = client.get(reverse("frontend:dashboard"), {"view": mode, "format": "json"})
+            assert resp.status_code == 200
+            payload = resp.json()
+            assert payload["fw_labels"] == ["1.0.0", "2.0.0"]
+            assert payload["fw_data"] == [1, 1]
+            if mode == "hourly":
+                assert len(payload["data"]) == 48
+                assert sum(payload["data"]) == 3
+                assert payload["data"][-1] == 1
+                assert payload["data"][-3] == 2
+            elif mode == "daily":
+                assert len(payload["data"]) == 10
+                assert sum(payload["data"]) == 3
+            else:
+                assert len(payload["data"]) == 48
+                assert sum(payload["data"]) == 3
+
+    def test_devices_view_query_count_and_summary_accuracy(
+        self, client, django_assert_max_num_queries
+    ):
+        user = UserFactory()
+        site = SiteFactory()
+        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        client.force_login(user)
+
+        endpoints = EndpointFactory.create_batch(5, site=site, registered=True)
+        fw_rt = ResourceTypeFactory(
+            object_id=3, resource_id=3, name="firmware_version", data_type=ResourceType.STRING
+        )
+        batt_rt = ResourceTypeFactory(
+            object_id=3, resource_id=9, name="battery_level", data_type=ResourceType.INTEGER
+        )
+        now = timezone.now()
+        for idx, ep in enumerate(endpoints):
+            ResourceFactory(
+                endpoint=ep,
+                resource_type=fw_rt,
+                str_value=f"v{idx}.1",
+                timestamp_created=now - timedelta(minutes=5),
+            )
+            ResourceFactory(
+                endpoint=ep,
+                resource_type=fw_rt,
+                str_value=f"v{idx}.0",
+                timestamp_created=now - timedelta(hours=3),
+            )
+            ResourceFactory(
+                endpoint=ep,
+                resource_type=batt_rt,
+                int_value=80 + idx,
+                timestamp_created=now - timedelta(minutes=1),
+            )
+
+        client.get(reverse("frontend:devices"))
+        with django_assert_max_num_queries(10):
+            resp = client.get(reverse("frontend:devices"))
+
+        assert resp.status_code == 200
+        by_pk = {ep.pk: ep for ep in resp.context["endpoints"]}
+        for idx, ep in enumerate(endpoints):
+            enriched = by_pk[ep.pk]
+            assert enriched.firmware_version == f"v{idx}.1"
+            assert enriched.battery_level == 80 + idx
+            assert enriched.telemetry_count == 3
+            assert enriched.last_seen == now - timedelta(minutes=1)
+
     def test_dashboard_htmx_request_renders_stats_partial(self, client):
         user = UserFactory()
         site = SiteFactory()

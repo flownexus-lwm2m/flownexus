@@ -5,15 +5,17 @@
 #
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from functools import reduce
 from io import BytesIO
+from operator import or_
 from typing import Any
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Count, Max, OuterRef, Prefetch, Subquery, Value
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery, Value
 from django.db.models.functions import Coalesce, Length
 from django.http import FileResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -38,6 +40,14 @@ from sensordata.models import (
     ResourceType,
     Site,
     SiteMembership,
+)
+from sensordata.queries import (
+    bucketed_resource_counts,
+    endpoint_telemetry_summary,
+    latest_device_resources,
+)
+from sensordata.queries import (
+    firmware_distribution as query_firmware_distribution,
 )
 
 from .forms import (
@@ -66,53 +76,24 @@ DEVICE_DETAIL_RESOURCES: dict[tuple[int, int], str] = {
 }
 
 
-def _resource_display_value(resource: Resource) -> Any:
-    value_field = resource.resource_type.get_value_field()
-    if not value_field:
-        return None
-
-    value = getattr(resource, value_field)
-    if value in (None, ""):
-        return None
-
-    return value
-
-
 def _enrich_endpoints_with_details(endpoints: list[Any]) -> list[Any]:
     endpoint_ids = [endpoint.pk for endpoint in endpoints]
     if not endpoint_ids:
         return endpoints
 
-    resources = (
-        Resource.objects.filter(
-            endpoint_id__in=endpoint_ids,
-            resource_type__object_id__in={object_id for object_id, _ in DEVICE_DETAIL_RESOURCES},
-            resource_type__resource_id__in={
-                resource_id for _, resource_id in DEVICE_DETAIL_RESOURCES
-            },
-        )
-        .select_related("resource_type")
-        .order_by(
-            "endpoint_id",
-            "resource_type__object_id",
-            "resource_type__resource_id",
-            "-timestamp_created",
-        )
+    pair_filter = reduce(
+        or_,
+        (Q(object_id=obj_id, resource_id=res_id) for obj_id, res_id in DEVICE_DETAIL_RESOURCES),
     )
-
-    latest_values: dict[tuple[int, int, int], Any] = {}
-    for resource in resources:
-        key = (
-            resource.endpoint_id,
-            resource.resource_type.object_id,
-            resource.resource_type.resource_id,
-        )
-        if key not in latest_values:
-            latest_values[key] = _resource_display_value(resource)
+    resource_types = list(ResourceType.objects.filter(pair_filter))
+    latest_values = latest_device_resources(endpoint_ids, resource_types)
+    rt_id_by_key = {(rt.object_id, rt.resource_id): rt.id for rt in resource_types}
 
     for endpoint in endpoints:
         for resource_key, attribute_name in DEVICE_DETAIL_RESOURCES.items():
-            setattr(endpoint, attribute_name, latest_values.get((endpoint.pk, *resource_key)))
+            rt_id = rt_id_by_key.get(resource_key)
+            value = latest_values.get((endpoint.pk, rt_id)) if rt_id is not None else None
+            setattr(endpoint, attribute_name, value)
 
     return endpoints
 
@@ -215,8 +196,12 @@ def dashboard(request):
 
     # Device Statistics - filtered by site
     endpoints_qs = get_site_filtered_endpoints(request, "can_view_overview")
-    total_devices = endpoints_qs.count()
-    registered_devices = endpoints_qs.filter(registered=True).count()
+    device_stats = endpoints_qs.aggregate(
+        total=Count("id"),
+        registered=Count("id", filter=Q(registered=True)),
+    )
+    total_devices = device_stats["total"]
+    registered_devices = device_stats["registered"]
     offline_devices = total_devices - registered_devices
 
     # Graph Data: Added values over time
@@ -245,45 +230,38 @@ def dashboard(request):
         date_format = "%Y-%m-%d %H:00"
         delta = timedelta(hours=1)
 
+    counts_by_bucket = (
+        bucketed_resource_counts(
+            endpoints_qs,
+            start_date=start_date,
+            end_date=end_date + delta,
+            mode=view_mode,
+        )
+        if total_devices
+        else {}
+    )
+
     labels = []
     data = []
-
-    # Fill all steps from start_date to end_date
     current_step = start_date
     for _ in range(num_steps):
-        next_step = current_step + delta
-        # Optimized: Iterative range count is significantly faster than Trunc/GroupBy on SQLite
-        val = Resource.objects.filter(
-            timestamp_created__gte=current_step,
-            timestamp_created__lt=next_step,
-            endpoint__in=endpoints_qs,
-        ).count()
-
         labels.append(current_step.strftime(date_format))
-        data.append(val)
+        data.append(counts_by_bucket.get(current_step.astimezone(UTC), 0))
         current_step += delta
 
     # Firmware Distribution (latest version for devices in current site)
-    latest_fw_sq = Subquery(
-        Resource.objects.filter(
-            endpoint_id=OuterRef("pk"),
-            resource_type__object_id=3,
-            resource_type__resource_id=3,
-        )
-        .order_by("-timestamp_created")
-        .values("str_value")[:1]
+    fw_rt_id = (
+        ResourceType.objects.filter(object_id=3, resource_id=3).values_list("id", flat=True).first()
+        if total_devices
+        else None
     )
-
-    firmware_distribution = (
-        endpoints_qs.annotate(latest_fw=latest_fw_sq)
-        .filter(latest_fw__isnull=False)
-        .values("latest_fw")
-        .annotate(count=Count("latest_fw"))
-        .order_by("-count")
-    )
-
-    fw_labels = [item["latest_fw"] for item in firmware_distribution]
-    fw_data = [item["count"] for item in firmware_distribution]
+    if fw_rt_id is not None:
+        fw_dist = query_firmware_distribution(endpoints_qs, fw_rt_id)
+        fw_labels = [fw for fw, _ in fw_dist]
+        fw_data = [count for _, count in fw_dist]
+    else:
+        fw_labels = []
+        fw_data = []
 
     if request.GET.get("format") == "json":
         return JsonResponse(
@@ -316,9 +294,14 @@ def devices(request):
     endpoints = list(
         get_site_filtered_endpoints(request, "can_view_overview")
         .select_related("site")
-        .annotate(last_seen=Max("resource__timestamp_created"), telemetry_count=Count("resource"))
         .order_by("endpoint")
     )
+
+    summary_by_ep = endpoint_telemetry_summary([endpoint.pk for endpoint in endpoints])
+    for endpoint in endpoints:
+        last_seen, telemetry_count = summary_by_ep.get(endpoint.pk, (None, 0))
+        endpoint.last_seen = last_seen
+        endpoint.telemetry_count = telemetry_count
 
     endpoints = _enrich_endpoints_with_details(endpoints)
     selected_endpoint = next(

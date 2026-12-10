@@ -52,7 +52,7 @@ test-db-down:
 test-django:
 	@if [ -z "$${POSTGRES_HOST:-}" ]; then \
 		CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" TEST_DB_PORT="$(TEST_DB_PORT)" \
-			TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up; \
+			TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up && \
 		cd server/django && POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$(TEST_DB_PORT)" \
 			POSTGRES_DB=flownexus POSTGRES_USER=flownexus POSTGRES_PASSWORD=flownexus \
 			uv run --extra test pytest sensordata/tests/ frontend/tests.py; \
