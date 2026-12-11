@@ -121,6 +121,11 @@ LOGGING = {
             "level": LOG_LEVEL,
             "propagate": False,
         },
+        "api": {
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
         "frontend": {
             "handlers": ["console"],
             "level": LOG_LEVEL,
@@ -193,6 +198,7 @@ INSTALLED_APPS = [
     "sensordata",
     "frontend",
     "fleet",
+    "api",
 ]
 
 MIDDLEWARE = [
@@ -226,6 +232,7 @@ SPECTACULAR_SETTINGS = {
         "routes require a Global Admin account."
     ),
     "VERSION": "1.0.0",
+    "PREPROCESSING_HOOKS": ["core.openapi.exclude_public_api"],
 }
 
 ROOT_URLCONF = "core.urls"

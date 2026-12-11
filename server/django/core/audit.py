@@ -105,6 +105,49 @@ def command_queued(operation: Any, *, fota_id: int | None = None, actor: str | N
     )
 
 
+def _api_token_fields(token: Any) -> dict[str, Any]:
+    return {
+        "token_prefix": token.prefix,
+        "token_name": token.name,
+        "token_scope": token.scope,
+        "site_id": token.site_id,
+    }
+
+
+def api_token_created(token: Any, *, actor: str | None = None) -> None:
+    log_audit(
+        "access.api_token_created",
+        f"Created API token {token.prefix} ({token.scope}) for site {token.site.name}",
+        outcome="success",
+        actor=actor,
+        expires_at=token.expires_at.isoformat() if token.expires_at else None,
+        **_api_token_fields(token),
+    )
+
+
+def api_token_revoked(token: Any, *, actor: str | None = None) -> None:
+    log_audit(
+        "access.api_token_revoked",
+        f"Revoked API token {token.prefix} of site {token.site.name}",
+        outcome="success",
+        actor=actor,
+        **_api_token_fields(token),
+    )
+
+
+def api_token_rejected(reason: str, *, token: Any = None, remote_addr: str | None = None) -> None:
+    fields = _api_token_fields(token) if token is not None else {}
+    log_audit(
+        "auth.api_token_rejected",
+        f"Rejected API request: {reason}",
+        outcome="failure",
+        actor=token.actor if token is not None else "token:unknown",
+        reason=reason,
+        remote_addr=remote_addr,
+        **fields,
+    )
+
+
 def membership_event(action: str, membership: Any, *, actor: str | None = None) -> None:
     """Audit a membership change; works on deleted instances (FK values stay set)."""
     log_audit(

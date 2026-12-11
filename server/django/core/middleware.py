@@ -46,7 +46,11 @@ class RequestLoggingMiddleware:
 
             status_code = response.status_code
             user = getattr(request, "user", None)
-            actor = actor_from_user(user) if getattr(user, "is_authenticated", False) else None
+            token_actor = getattr(getattr(request, "auth", None), "actor", None)
+            if getattr(user, "is_authenticated", False):
+                actor = actor_from_user(user)
+            else:
+                actor = token_actor
             req_log = log.bind(method=request.method, path=request.path, status_code=status_code)
 
             if status_code == 403:
@@ -54,7 +58,7 @@ class RequestLoggingMiddleware:
                     "auth.permission_denied",
                     f"Permission denied for {request.method} {request.path}",
                     outcome="denied",
-                    actor=actor_from_user(user),
+                    actor=token_actor or actor_from_user(user),
                     remote_addr=client_ip(request),
                 )
 

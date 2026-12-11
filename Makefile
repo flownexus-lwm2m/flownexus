@@ -49,7 +49,7 @@ test-db-up:
 test-db-down:
 	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/test-db down
 
-DJANGO_TESTS := sensordata/tests/ frontend/tests.py fleet/tests.py
+DJANGO_TESTS := sensordata/tests/ frontend/tests.py fleet/tests.py api/tests.py
 
 # Run Django tests using uv (uses POSTGRES_HOST if set, e.g. CI services, else local tmpfs DB)
 test-django:
@@ -109,6 +109,8 @@ docs-html: docs-generate
 docs-generate:
 	mkdir -p doc/build/generated
 	uv run --group docs python server/django/manage.py generate_openapi -o doc/build/generated/openapi-schema.yaml
+	uv run --group docs python server/django/manage.py generate_openapi --api public \
+		-o doc/build/generated/openapi-public-schema.yaml
 
 # Lint the deployment and test the rendered nginx, Vector, and stack configs in containers
 deploy-test:
