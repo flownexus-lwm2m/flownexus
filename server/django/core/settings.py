@@ -192,6 +192,7 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "sensordata",
     "frontend",
+    "fleet",
 ]
 
 MIDDLEWARE = [

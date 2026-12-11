@@ -98,7 +98,7 @@ select = [
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["flownexus", "core", "sensordata", "frontend"]
+known-first-party = ["flownexus", "core", "sensordata", "frontend", "fleet"]
 
 [tool.ruff.format]
 quote-style = "double"

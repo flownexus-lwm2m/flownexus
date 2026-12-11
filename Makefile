@@ -49,6 +49,8 @@ test-db-up:
 test-db-down:
 	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/test-db down
 
+DJANGO_TESTS := sensordata/tests/ frontend/tests.py fleet/tests.py
+
 # Run Django tests using uv (uses POSTGRES_HOST if set, e.g. CI services, else local tmpfs DB)
 test-django:
 	@if [ -z "$${POSTGRES_HOST:-}" ]; then \
@@ -56,9 +58,9 @@ test-django:
 			TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up && \
 		cd server/django && POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$(TEST_DB_PORT)" \
 			POSTGRES_DB=flownexus POSTGRES_USER=flownexus POSTGRES_PASSWORD=flownexus \
-			uv run --extra test pytest sensordata/tests/ frontend/tests.py; \
+			uv run --extra test pytest $(DJANGO_TESTS); \
 	else \
-		cd server/django && uv run --extra test pytest sensordata/tests/ frontend/tests.py; \
+		cd server/django && uv run --extra test pytest $(DJANGO_TESTS); \
 	fi
 
 # Run the Playwright browser tests against a live server with the system Chrome.

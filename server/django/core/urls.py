@@ -54,6 +54,7 @@ urlpatterns = [
     ),
     path("admin/", admin.site.urls),
     path("flownexus/ingest/", include("sensordata.urls")),
+    path("fleet/", include("fleet.urls")),
     path("", include("frontend.urls")),
     path("accounts/", include("django.contrib.auth.urls")),
 ]

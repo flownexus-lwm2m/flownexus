@@ -1,0 +1,33 @@
+{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}" data-bs-theme="auto">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}{% translate "Fleet" %}{% endblock %} - flownexus</title>
+    <link rel="icon" href="{% static 'img/flownexus_favicon.svg' %}" type="image/svg+xml">
+    <link rel="stylesheet" href="{% static 'vendor/tabler/tabler.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/ui.css' %}">
+    <script src="{% static 'vendor/tabler/tabler-theme.min.js' %}"></script>
+    <script src="{% static 'vendor/htmx/htmx.min.js' %}" defer></script>
+    <script src="{% static 'vendor/tabler/tabler.min.js' %}" defer></script>
+    <script src="{% static 'js/ui.js' %}" defer></script>
+    {% block head %}{% endblock %}
+  </head>
+  <body>
+    <div class="page">
+      <div class="page-wrapper">
+        <div class="page-header">
+          <div class="container-xl">
+            <h1 class="page-title">{% block page_title %}{% translate "Fleet" %}{% endblock %}</h1>
+          </div>
+        </div>
+        <div class="page-body">
+          <div class="container-xl">
+            {% block content %}{% endblock %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
