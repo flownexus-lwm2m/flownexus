@@ -101,8 +101,8 @@ The ``Makefile`` targets mirror the read-only CI workflow
    * - Target
      - Scope
    * - ``make checks``
-     - Mirrors the CI ``checks`` job: ``test-unit``, ``compliance``,
-       ``docs-html``, and ``deploy-test``.
+     - Mirrors the CI ``checks`` job: ``test-unit``, ``test-browser``,
+       ``compliance``, ``docs-html``, and ``deploy-test``.
    * - ``make system-test``
      - Mirrors CI ``zephyr-build`` and ``system-test``: ``checkpatch``,
        ``build-sim``, ``test-sim``, container image builds, ``test-contract``,
@@ -128,7 +128,7 @@ The ``Makefile`` targets mirror the read-only CI workflow
        ``server/django/frontend/browser_tests`` against a live Django server
        with the system Chrome (``BROWSER_ARGS`` defaults to
        ``--browser-channel chrome``). Uses the same database as
-       ``test-django`` and is not part of ``test-unit`` or ``checks``.
+       ``test-django``. Part of ``checks``, but not of ``test-unit``.
        Without Chrome, run
        ``uv run --group browser playwright install chromium`` and then
        ``make test-browser BROWSER_ARGS=``.

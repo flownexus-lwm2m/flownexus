@@ -29,7 +29,7 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 test-all: checks system-test
 
 # ci.yml (checks job): everything that needs only the source checkout
-checks: test-unit compliance docs-html deploy-test
+checks: test-unit test-browser compliance docs-html deploy-test
 
 # ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
 system-test: checkpatch build-sim test-sim leshan-image django-image valkey-image \

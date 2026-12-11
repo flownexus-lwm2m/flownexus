@@ -86,6 +86,15 @@ jobs:
           POSTGRES_PASSWORD: flownexus
         run: make test-unit
 
+      - name: Run browser tests
+        env:
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: "5432"
+          POSTGRES_DB: flownexus
+          POSTGRES_USER: flownexus
+          POSTGRES_PASSWORD: flownexus
+        run: make test-browser
+
       - name: Run ruff checks
         run: |
           uv run --group dev ruff check .
