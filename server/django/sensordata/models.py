@@ -132,9 +132,26 @@ class Endpoint(models.Model):
     endpoint = models.CharField(max_length=255, unique=True)
     registered = models.BooleanField(default=False)
     last_registration_event_at = models.DateTimeField(null=True, blank=True)
+    lifetime = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Registration lifetime in seconds"
+    )
+    binding_mode = models.CharField(
+        max_length=8,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="LwM2M binding letters; Q = queue mode",
+    )
+    last_seen_at = models.DateTimeField(
+        null=True, blank=True, help_text="Last registration or data received from the endpoint"
+    )
     site = models.ForeignKey(
         Site, on_delete=models.PROTECT, related_name="endpoints", null=True, blank=True
     )
+
+    @property
+    def uses_queue_mode(self) -> bool:
+        return "Q" in self.binding_mode
 
     def __str__(self):
         return Path(self.endpoint).name

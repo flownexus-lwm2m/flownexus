@@ -23,6 +23,14 @@ class RegistrationEventSerializer(serializers.Serializer):
     ep = serializers.CharField(max_length=255, help_text="Unique LwM2M Endpoint")
     event = serializers.ChoiceField(choices=list(EVENT_RESOURCE_IDS))
     time = serializers.DateTimeField(help_text="Time Leshan saw the event")
+    lifetime = serializers.IntegerField(
+        required=False, min_value=1, max_value=2**31 - 1, help_text="Registration lifetime (s)"
+    )
+    binding_mode = serializers.RegexField(
+        r"^[UTSNQ]{1,8}$",
+        required=False,
+        help_text="LwM2M binding letters; Q marks queue mode, also for LwM2M 1.1 clients",
+    )
 
     def create(self, validated_data):
         ep_name = validated_data["ep"]
@@ -74,7 +82,15 @@ class RegistrationEventSerializer(serializers.Serializer):
 
             endpoint.registered = event != "unregistered"
             endpoint.last_registration_event_at = event_time
-            endpoint.save(update_fields=["registered", "last_registration_event_at"])
+            update_fields = ["registered", "last_registration_event_at"]
+            if endpoint.registered:
+                endpoint.last_seen_at = max(filter(None, (endpoint.last_seen_at, event_time)))
+                update_fields.append("last_seen_at")
+                for field in ("lifetime", "binding_mode"):
+                    if field in validated_data:
+                        setattr(endpoint, field, validated_data[field])
+                        update_fields.append(field)
+            endpoint.save(update_fields=update_fields)
             publish_endpoint_change("endpoints", endpoint)
             endpoint_id = endpoint.endpoint
             if event in ("registered", "unregistered"):

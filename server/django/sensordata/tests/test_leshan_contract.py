@@ -179,6 +179,7 @@ class TestSend:
 
         assert values(3303, 5700) == [21.5]
         assert not Event.objects.filter(endpoint__endpoint=ENDPOINT).exists()
+        assert Endpoint.objects.get(endpoint=ENDPOINT).last_seen_at is not None
 
     def test_multiple_resources_form_one_event(self, leshan_client):
         replay(leshan_client, "send_multiple_resources")

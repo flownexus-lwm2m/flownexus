@@ -4,9 +4,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+from datetime import timedelta
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -14,9 +16,12 @@ from core.logging import get_logger
 
 from ..fota import on_device_firmware_version, on_object5_report
 from ..live_events import publish_endpoint_change
-from ..models import Event, Resource, ResourceType
+from ..models import Endpoint, Event, Resource, ResourceType
 
 log = get_logger(__name__)
+
+# Skip the last_seen_at write while the stored value is this fresh
+LAST_SEEN_RESOLUTION = timedelta(seconds=5)
 
 
 class ResourceDataSerializer(serializers.Serializer):
@@ -182,6 +187,11 @@ class HandleResourceMixin:
                     ev.pk = None
                     if self.event is ev:
                         self.event = None
+        if endpoints:
+            now = timezone.now()
+            Endpoint.objects.filter(pk__in=endpoints).filter(
+                Q(last_seen_at__isnull=True) | Q(last_seen_at__lt=now - LAST_SEEN_RESOLUTION)
+            ).update(last_seen_at=now)
         for endpoint in endpoints.values():
             publish_endpoint_change("data", endpoint)
 
