@@ -68,6 +68,24 @@ check_login_rate_limit() {
     expect "https://$host:$https_port/admin/login/" "$host" "$https_port" 429
 }
 
+check_api_rate_limit() {
+    host="$1"
+    expect "https://$host:$https_port/api/v1/endpoints/" "$host" "$https_port" 502
+    # burst=20 at 10r/s: a fast sequence of requests must reach 429
+    i=0
+    while [ "$i" -lt 60 ]; do
+        code=$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
+            --resolve "$host:$https_port:127.0.0.1" "https://$host:$https_port/api/v1/endpoints/")
+        if [ "$code" = 429 ]; then
+            printf 'ok   api rate limit -> 429 after %s requests\n' "$((i + 1))"
+            return
+        fi
+        i=$((i + 1))
+    done
+    printf 'FAIL api rate limit: no 429 after %s requests\n' "$i" >&2
+    exit 1
+}
+
 check_events_route() {
     host="$1"
     conf="$2"
@@ -181,6 +199,7 @@ expect "https://dashboard.customer.test:$https_port/admin/login/" dashboard.cust
 check_ingest_blocked dashboard.customer.test
 check_events_route dashboard.customer.test "$work/customer.conf"
 check_login_rate_limit dashboard.customer.test
+check_api_rate_limit dashboard.customer.test
 expect "https://updates.customer.test:$https_port/binaries/test.bin" updates.customer.test "$https_port" 200
 expect "https://updates.customer.test:$https_port/" updates.customer.test "$https_port" 404
 expect "http://updates.customer.test:$http_port/binaries/test.bin" updates.customer.test "$http_port" 301
@@ -196,6 +215,7 @@ expect "https://docs.example.test:$https_port/guide" docs.example.test "$https_p
 expect "https://dashboard.example.test:$https_port/admin/login/" dashboard.example.test "$https_port" 502
 check_ingest_blocked dashboard.example.test
 check_login_rate_limit dashboard.example.test
+check_api_rate_limit dashboard.example.test
 expect "https://fw.example.test:$https_port/binaries/test.bin" fw.example.test "$https_port" 200
 expect "http://docs.example.test:$http_port/" docs.example.test "$http_port" 301
 check_observability_proxy
