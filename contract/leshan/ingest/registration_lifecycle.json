@@ -14,7 +14,9 @@
           "body": {
             "ep": "<endpoint>",
             "event": "registered",
-            "time": "<timestamp>"
+            "time": "<timestamp>",
+            "lifetime": 30,
+            "binding_mode": "U"
           }
         }
       ]
@@ -30,7 +32,9 @@
           "body": {
             "ep": "<endpoint>",
             "event": "updated",
-            "time": "<timestamp>"
+            "time": "<timestamp>",
+            "lifetime": 30,
+            "binding_mode": "U"
           }
         }
       ]
