@@ -8,9 +8,11 @@ import logging
 import logging.config
 import os
 import time
+import warnings
 from contextvars import Token
 
 from celery import Celery
+from celery.exceptions import SecurityWarning
 from celery.signals import (
     before_task_publish,
     setup_logging,
@@ -32,6 +34,9 @@ from core.logging import (
 
 # Set the default Django settings module for the 'celery' program.
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "core.settings")
+
+# Rootless Podman maps container uid 0 to the unprivileged host user.
+warnings.filterwarnings("ignore", category=SecurityWarning)
 
 app = Celery("core")
 
