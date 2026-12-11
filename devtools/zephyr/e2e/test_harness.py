@@ -31,7 +31,7 @@ from .harness import (
 
 
 def test_matching_resource_requires_exact_value() -> None:
-    rows = [{"resource_type": "3303/5700 - temperature", "value": 21.5}]
+    rows = [{"path": "/3303/0/5700", "name": "temperature", "value": 21.5}]
 
     assert matching_resource(rows, "temperature", 21.5)
     assert not matching_resource(rows, "temperature", 21.4)
@@ -191,16 +191,8 @@ def test_run_config_allocates_postgres_port_and_metadata(tmp_path: Path) -> None
     assert metadata["ports"]["postgres"] == config.postgres_port
 
 
-def test_django_api_events_requires_db_dsn() -> None:
-    api = DjangoApi("http://127.0.0.1:8000/flownexus/ingest", "urn:imei:test")
-    with pytest.raises(HarnessError, match="DSN"):
-        api.events()
-
-
-def test_django_api_create_operation_posts_path_and_value_directly(monkeypatch) -> None:
-    api = DjangoApi("http://127.0.0.1:8000/flownexus/ingest", "urn:imei:test")
-    assert not hasattr(api, "seed_resource")
-
+def test_django_api_write_posts_path_and_value_with_token(monkeypatch) -> None:
+    api = DjangoApi("http://127.0.0.1:8000", "urn:imei:test", "fnx_secret")
     captured: dict[str, object] = {}
 
     class FakeResp:
@@ -208,7 +200,7 @@ def test_django_api_create_operation_posts_path_and_value_directly(monkeypatch) 
             return None
 
         def json(self) -> dict:
-            return {"id": 7, "status": "QUEUED"}
+            return {"id": 7, "status": "queued"}
 
     def fake_post(url: str, *, json: dict, timeout: int):
         captured["url"] = url
@@ -216,17 +208,36 @@ def test_django_api_create_operation_posts_path_and_value_directly(monkeypatch) 
         return FakeResp()
 
     monkeypatch.setattr(api._session, "post", fake_post)
-    result = api.create_operation(3, 14, "+02:00")
+    result = api.write("/3/0/14", "+02:00")
 
-    assert result == {"id": 7, "status": "QUEUED"}
-    assert (
-        captured["url"]
-        == "http://127.0.0.1:8000/flownexus/ingest/endpoints/urn:imei:test/operations/"
-    )
-    assert captured["json"] == {
-        "object_id": 3,
-        "resource_id": 14,
-        "instance_id": 0,
-        "operation_type": "write",
-        "value": "+02:00",
+    assert result == {"id": 7, "status": "queued"}
+    assert captured["url"] == "http://127.0.0.1:8000/api/v1/endpoints/urn:imei:test/write"
+    assert captured["json"] == {"path": "/3/0/14", "value": "+02:00"}
+    assert api._session.headers["Authorization"] == "Bearer fnx_secret"
+    assert "Authorization" not in api._internal.headers
+
+
+def test_django_api_follows_pages_and_sorts_ascending(monkeypatch) -> None:
+    api = DjangoApi("http://127.0.0.1:8000", "urn:imei:test", "fnx_secret")
+    pages = {
+        "first": {"results": [{"id": 3}, {"id": 2}], "next": "second"},
+        "second": {"results": [{"id": 1}], "next": None},
     }
+
+    class FakeResp:
+        status_code = 200
+
+        def __init__(self, body: dict) -> None:
+            self.body = body
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self.body
+
+    def fake_get(url: str, *, params: dict | None, timeout: int):
+        return FakeResp(pages["second" if url == "second" else "first"])
+
+    monkeypatch.setattr(api._session, "get", fake_get)
+    assert [row["id"] for row in api.events()] == [1, 2, 3]

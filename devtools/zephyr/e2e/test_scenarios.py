@@ -31,7 +31,6 @@ from .harness import (
     ShellContract,
     ZephyrDevice,
     matching_resource,
-    named_operation,
     poll_until,
     start_zephyr,
     write_run_metadata,
@@ -118,18 +117,12 @@ class E2EContext:
         )
 
     def wait_operation(self, operation_id: int, statuses: set[str], description: str) -> dict:
-        rows = poll_until(
-            self.api.operations,
-            lambda rows: (
-                (row := named_operation(rows, operation_id)) is not None
-                and row.get("status") in statuses
-            ),
+        return poll_until(
+            lambda: self.api.operation(operation_id),
+            lambda row: row.get("status") in statuses,
             timeout=self.config.timeout,
             description=description,
         )
-        row = named_operation(rows, operation_id)
-        assert row is not None
-        return row
 
     def wait_firmware_update(self, update_id: int, description: str, **expected: object) -> dict:
         def update_row(rows: list[dict]) -> dict | None:
@@ -149,25 +142,9 @@ class E2EContext:
         assert row is not None
         return row
 
-    def send_operation(
-        self,
-        object_id: int,
-        resource_id: int,
-        value: object = None,
-        *,
-        instance_id: int = 0,
-        operation_type: str = "write",
-    ) -> dict:
-        """Queue an operation in Django and trigger a registration update."""
-        operation = self.api.create_operation(
-            object_id,
-            resource_id,
-            value,
-            instance_id=instance_id,
-            operation_type=operation_type,
-        )
-        self.device.shell.command(ShellContract.update())
-        return operation
+    def send_operation(self, path: str, value: object) -> dict:
+        """Write through /api/v1/; Django sends it at once to the registered device."""
+        return self.api.write(path, value)
 
     def restart_client(self) -> None:
         """Start the client again; ``start`` fails until the engine is idle after a stop."""
@@ -212,6 +189,7 @@ def e2e_context(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixtur
     device = None
     try:
         stack.start()
+        api_token = stack.provision_api(config.endpoint)
         binary = _binary(root)
         device = start_zephyr(
             supervisor,
@@ -221,12 +199,7 @@ def e2e_context(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixtur
         )
         server = f"coap://127.0.0.1:{config.leshan_coap_port}"
         device.shell.command(ShellContract.start(config.endpoint, server))
-        api = DjangoApi(
-            stack.ingest_url,
-            config.endpoint,
-            stack.db_dsn,
-            leshan_token=stack.leshan_token,
-        )
+        api = DjangoApi(stack.django_url, config.endpoint, api_token)
         yield E2EContext(config, stack, supervisor, device, api, proxy)
     finally:
         if device is not None:
@@ -242,12 +215,16 @@ def test_registration_is_for_the_current_endpoint(e2e_context: E2EContext) -> No
     endpoint = poll_until(
         e2e_context.api.endpoint_data,
         lambda value: (
-            value.get("endpoint") == e2e_context.config.endpoint and value.get("registered") is True
+            value.get("name") == e2e_context.config.endpoint and value.get("registered") is True
         ),
         timeout=e2e_context.config.timeout,
         description=f"registration of {e2e_context.config.endpoint}",
     )
-    assert endpoint == {"endpoint": e2e_context.config.endpoint, "registered": True}
+    assert endpoint["name"] == e2e_context.config.endpoint
+    assert endpoint["site"] == "e2e"
+    assert endpoint["reachability"] == "online"
+    assert endpoint["lifetime"] > 0
+    assert endpoint["binding_mode"] == "U"
 
 
 def test_exact_telemetry_and_event_delivery(e2e_context: E2EContext) -> None:
@@ -257,7 +234,7 @@ def test_exact_telemetry_and_event_delivery(e2e_context: E2EContext) -> None:
     e2e_context.device.shell.command(ShellContract.send("/3303/0/5700", "/3304/0/5700"))
 
     resources = poll_until(
-        e2e_context.api.resources,
+        lambda: e2e_context.api.resources("/3303/0/5700"),
         lambda rows: matching_resource(rows, "temperature", value),
         timeout=e2e_context.config.timeout,
         description="exact temperature telemetry",
@@ -269,21 +246,21 @@ def test_exact_telemetry_and_event_delivery(e2e_context: E2EContext) -> None:
         timeout=e2e_context.config.timeout,
         description="telemetry event",
     )
-    assert any(event["event_type"] in {"3303", "3304"} for event in events[len(initial_events) :])
+    assert any(event["type"] in {"3303", "3304"} for event in events[len(initial_events) :])
 
 
 def test_server_operation_is_received_by_device_and_confirmed(e2e_context: E2EContext) -> None:
     """Queue a write of Device/UTC offset and deliver it on registration update."""
 
     value = "+02:00"
-    operation = e2e_context.send_operation(3, 14, value)
+    operation = e2e_context.send_operation("/3/0/14", value)
     e2e_context.device.logs.wait_for(
         re.escape(f"write 3/0/14={value}"), timeout=e2e_context.config.timeout
     )
     confirmed = e2e_context.wait_operation(
-        operation["id"], {"CONFIRMED"}, f"operation {operation['id']} confirmed"
+        operation["id"], {"confirmed"}, f"operation {operation['id']} confirmed"
     )
-    assert confirmed["status"] == "CONFIRMED"
+    assert confirmed["status"] == "confirmed"
 
 
 def test_fota_through_firmware_object(e2e_context: E2EContext) -> None:
@@ -322,7 +299,7 @@ def test_fota_through_firmware_object(e2e_context: E2EContext) -> None:
     finished = e2e_context.wait_firmware_update(update["id"], "FOTA success", status="SUCCEEDED")
     assert finished["firmware"]["version"] == version
     new_operations = e2e_context.api.operations()[ops_before:]
-    assert [row["status"] for row in new_operations] == ["CONFIRMED", "CONFIRMED"]
+    assert [row["status"] for row in new_operations] == ["confirmed", "confirmed"]
 
 
 def test_fota_auto_real_http_download_and_apply(e2e_context: E2EContext) -> None:
@@ -343,8 +320,8 @@ def test_fota_auto_real_http_download_and_apply(e2e_context: E2EContext) -> None
         )
         assert finished["state"] == 0
         assert [row["status"] for row in e2e_context.api.operations()[-2:]] == [
-            "CONFIRMED",
-            "CONFIRMED",
+            "confirmed",
+            "confirmed",
         ]
 
 
@@ -408,7 +385,7 @@ def test_fota_504_timeout_reconciles_on_reconnect(e2e_context: E2EContext) -> No
         )
         send_op_id = update["send_uri_operation"]
         e2e_context.wait_operation(
-            send_op_id, {"AMBIGUOUS"}, f"operation {send_op_id} marked AMBIGUOUS after 504"
+            send_op_id, {"ambiguous"}, f"operation {send_op_id} marked AMBIGUOUS after 504"
         )
 
         # Resume device and trigger registration update so Django reconciles via GET /5.
@@ -434,8 +411,8 @@ def test_deregistration_marks_endpoint_unregistered(e2e_context: E2EContext) -> 
 def test_write_rejected_by_device_fails_operation(e2e_context: E2EContext) -> None:
     """Write the read-only Device/Manufacturer; the device answers 4.05."""
 
-    operation = e2e_context.send_operation(3, 0, "Rejected")
+    operation = e2e_context.send_operation("/3/0/0", "Rejected")
     finished = e2e_context.wait_operation(
-        operation["id"], {"CONFIRMED", "FAILED"}, f"operation {operation['id']} finished"
+        operation["id"], {"confirmed", "failed"}, f"operation {operation['id']} finished"
     )
-    assert finished["status"] == "FAILED"
+    assert finished["status"] == "failed"

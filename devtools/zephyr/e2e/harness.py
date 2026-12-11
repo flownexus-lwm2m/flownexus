@@ -25,8 +25,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, Queue
+from urllib.parse import quote
 
-import psycopg
 import requests
 
 
@@ -420,89 +420,85 @@ class ShellContract:
 
 @dataclass
 class DjangoApi:
-    """HTTP client for the internal Django ingest and inspection API."""
+    """Client of the public device API (/api/v1/) for one endpoint.
+
+    Firmware updates are not part of /api/v1/ yet, so they use the internal
+    ingest routes with the admin account.
+    """
 
     base_url: str
     endpoint: str
-    db_dsn: str | None = None
-    leshan_token: str = ""
+    api_token: str = ""
     auth: tuple[str, str] = ("admin", "password")
     _session: requests.Session = field(init=False, repr=False)
+    _internal: requests.Session = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._session = requests.Session()
-        self._session.auth = self.auth
-        if self.leshan_token:
-            self._session.headers["X-Flownexus-Token"] = self.leshan_token
+        self._session.headers["Authorization"] = f"Bearer {self.api_token}"
+        self._internal = requests.Session()
+        self._internal.auth = self.auth
+
+    def _url(self, suffix: str = "") -> str:
+        return f"{self.base_url}/api/v1/endpoints/{quote(self.endpoint, safe=':')}/{suffix}"
+
+    def _get(self, url: str, params: dict | None = None):
+        response = self._session.get(url, params=params, timeout=2)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()
+
+    def _all_pages(self, suffix: str) -> list[dict]:
+        rows: list[dict] = []
+        url: str | None = self._url(suffix)
+        params: dict | None = {"limit": 1000}
+        while url:
+            page = self._get(url, params)
+            if page is None:
+                return []
+            rows.extend(page["results"])
+            url, params = page["next"], None
+        return rows
+
+    def _post(self, action: str, payload: dict) -> dict:
+        response = self._session.post(self._url(action), json=payload, timeout=2)
+        response.raise_for_status()
+        return response.json()
 
     def endpoint_data(self) -> dict:
-        response = self._session.get(f"{self.base_url}/endpoints/{self.endpoint}/", timeout=2)
-        if response.status_code == 404:
-            return {}
-        response.raise_for_status()
-        return response.json()
+        return self._get(self._url()) or {}
 
-    def resources(self) -> list[dict]:
-        response = self._session.get(
-            f"{self.base_url}/endpoints/{self.endpoint}/resources/", timeout=2
-        )
-        if response.status_code == 404:
-            return []
-        response.raise_for_status()
-        return response.json()
+    def values(self) -> list[dict]:
+        return self._get(self._url("values/")) or []
 
-    def operations(self) -> list[dict]:
-        response = self._session.get(
-            f"{self.base_url}/endpoints/{self.endpoint}/operations/", timeout=2
-        )
-        if response.status_code == 404:
-            return []
-        response.raise_for_status()
-        return response.json()
+    def resources(self, path: str | None = None) -> list[dict]:
+        """Return the newest 1000 stored values, newest first."""
+        page = self._get(self._url("history/"), {"limit": 1000, "path": path})
+        return page["results"] if page else []
 
     def events(self) -> list[dict]:
-        """Read event rows from the isolated DB because no event API exists."""
+        return sorted(self._all_pages("events/"), key=lambda row: row["id"])
 
-        if self.db_dsn is None:
-            raise HarnessError("DjangoApi.events requires the isolated database DSN")
-        with psycopg.connect(self.db_dsn, autocommit=True) as connection:
-            rows = connection.execute(
-                "SELECT e.id, e.event_type, e.time "
-                "FROM sensordata_event e "
-                "JOIN sensordata_endpoint ep ON ep.id = e.endpoint_id "
-                "WHERE ep.endpoint = %s ORDER BY e.id",
-                (self.endpoint,),
-            ).fetchall()
-        return [{"id": row[0], "event_type": row[1], "time": row[2]} for row in rows]
+    def operations(self) -> list[dict]:
+        return sorted(self._all_pages("operations/"), key=lambda row: row["id"])
 
-    def create_operation(
-        self,
-        object_id: int,
-        resource_id: int,
-        value: object = None,
-        *,
-        instance_id: int = 0,
-        operation_type: str = "write",
-    ) -> dict:
-        payload: dict[str, object] = {
-            "object_id": object_id,
-            "resource_id": resource_id,
-            "instance_id": instance_id,
-            "operation_type": operation_type,
-        }
-        if value is not None:
-            payload["value"] = value
-        response = self._session.post(
-            f"{self.base_url}/endpoints/{self.endpoint}/operations/",
-            json=payload,
-            timeout=2,
-        )
-        response.raise_for_status()
-        return response.json()
+    def operation(self, operation_id: int) -> dict:
+        return self._get(self._url(f"operations/{operation_id}/")) or {}
+
+    def write(self, path: str, value: object) -> dict:
+        return self._post("write", {"path": path, "value": value})
+
+    def execute(self, path: str) -> dict:
+        return self._post("execute", {"path": path})
+
+    def _firmware_url(self) -> str:
+        endpoint = quote(self.endpoint, safe=":")
+        return f"{self.base_url}/flownexus/ingest/endpoints/{endpoint}/firmware/"
 
     def create_firmware_update(self, version: str, binary: bytes) -> dict:
-        response = self._session.post(
-            f"{self.base_url}/endpoints/{self.endpoint}/firmware/",
+        response = self._internal.post(
+            self._firmware_url(),
             data={"version": version},
             files={"binary": (f"{version}.bin", binary)},
             timeout=5,
@@ -511,9 +507,7 @@ class DjangoApi:
         return response.json()
 
     def firmware_updates(self) -> list[dict]:
-        response = self._session.get(
-            f"{self.base_url}/endpoints/{self.endpoint}/firmware/", timeout=2
-        )
+        response = self._internal.get(self._firmware_url(), timeout=2)
         if response.status_code == 404:
             return []
         response.raise_for_status()
@@ -521,20 +515,13 @@ class DjangoApi:
 
 
 def resource_value(resource: dict) -> object:
-    """Return the value field from Django's resource inspection response."""
+    """Return the value field of a /api/v1/ resource value."""
 
     return resource.get("value")
 
 
 def named_resource(resources: Iterable[dict], resource_name: str) -> dict | None:
-    return next(
-        (
-            resource
-            for resource in resources
-            if resource.get("resource_type", "").endswith(f" - {resource_name}")
-        ),
-        None,
-    )
+    return next((row for row in resources if row.get("name") == resource_name), None)
 
 
 def named_operation(operations: Iterable[dict], operation_id: int) -> dict | None:
@@ -543,8 +530,7 @@ def named_operation(operations: Iterable[dict], operation_id: int) -> dict | Non
 
 def matching_resource(resources: Iterable[dict], resource_name: str, value: object) -> bool:
     return any(
-        resource.get("resource_type", "").endswith(f" - {resource_name}")
-        and resource_value(resource) == value
+        resource.get("name") == resource_name and resource_value(resource) == value
         for resource in resources
     )
 

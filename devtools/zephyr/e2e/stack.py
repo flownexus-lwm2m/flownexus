@@ -107,19 +107,42 @@ class LocalStack:
         )
         return env
 
-    def _run_management(self, *arguments: str) -> None:
+    def _run_management(self, *arguments: str, env: dict[str, str] | None = None) -> str:
+        """Run a Django management command and return its stdout."""
         command = ["uv", "run", "--no-sync", "--no-dev", "python", "manage.py", *arguments]
-        log_path = self.config.artifact_dir / f"management-{'-'.join(arguments)}.log"
+        log_path = self.config.artifact_dir / f"management-{arguments[0]}.log"
         result = subprocess.run(
             command,
             cwd=self.config.root / "server/django",
-            env=self._env(),
-            stdout=log_path.open("w"),
-            stderr=subprocess.STDOUT,
+            env={**self._env(), **(env or {})},
+            capture_output=True,
+            text=True,
             check=False,
         )
+        with log_path.open("a") as log_file:
+            log_file.write(f"$ {' '.join(command)}\n{result.stdout}{result.stderr}")
         if result.returncode:
-            raise HarnessError(f"Django command failed ({' '.join(arguments)}); see {log_path}")
+            raise HarnessError(f"Django command failed ({arguments[0]}); see {log_path}")
+        return result.stdout
+
+    def provision_api(self, *endpoints: str) -> str:
+        """Assign the endpoints to the site e2e and return a read+write API token.
+
+        /api/v1/ shows only endpoints of the token's site, and Django creates
+        endpoints without a site on registration, so they are created first.
+        """
+        assign = (
+            "import os\n"
+            "from sensordata.models import Endpoint, Site\n"
+            "site, _ = Site.objects.get_or_create(name='e2e')\n"
+            "for name in os.environ['E2E_ENDPOINTS'].split():\n"
+            "    Endpoint.objects.update_or_create(endpoint=name, defaults={'site': site})\n"
+        )
+        self._run_management("shell", "-c", assign, env={"E2E_ENDPOINTS": " ".join(endpoints)})
+        token = self._run_management(
+            "create_api_token", "--site", "e2e", "--name", "e2e", "--scope", "read+write"
+        )
+        return token.strip().splitlines()[-1]
 
     def _require_command(self, command: str) -> None:
         if shutil.which(command) is None:
