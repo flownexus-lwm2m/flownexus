@@ -160,8 +160,9 @@ check_setting checkpoint_completion_target 0.9
 check_setting random_page_cost 1.1
 check_setting max_parallel_workers_per_gather 0
 check_setting max_parallel_workers 1
-check_setting timescaledb.max_background_workers 4
+check_setting timescaledb.max_background_workers 6
 check_setting timescaledb.telemetry_level off
+check_setting log_min_duration_statement 1s
 
 ext=$(psql_query "SELECT extname FROM pg_extension WHERE extname = 'timescaledb';")
 if [ "$ext" != "timescaledb" ]; then

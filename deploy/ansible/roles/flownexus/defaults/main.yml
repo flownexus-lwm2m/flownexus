@@ -82,8 +82,9 @@ flownexus_postgres_args:
   - "-c random_page_cost=1.1"
   - "-c max_parallel_workers_per_gather=0"
   - "-c max_parallel_workers=1"
-  - "-c timescaledb.max_background_workers=4"
+  - "-c timescaledb.max_background_workers=6"
   - "-c timescaledb.telemetry_level=off"
+  - "-c log_min_duration_statement=1000"
 
 # Observability (VictoriaLogs + Vector + localhost read-only proxy)
 flownexus_victorialogs_image: "docker.io/victoriametrics/victoria-logs:v1.55.0@sha256:7bec543b83cbff641e4b568c6f28d8e9cd779e4eab3add9f8806c32af23ea1e1"

@@ -309,8 +309,9 @@ TimescaleDB with ``NO_TS_TUNE=1``, ``TIMESCALEDB_TELEMETRY=off``, and
    random_page_cost=1.1
    max_parallel_workers_per_gather=0
    max_parallel_workers=1
-   timescaledb.max_background_workers=4
+   timescaledb.max_background_workers=6
    timescaledb.telemetry_level=off
+   log_min_duration_statement=1000
 
 Production Systemd Quadlets and Timers
 ......................................

@@ -102,8 +102,9 @@ assert resp.status_code == want, f"{method} {url}: got {resp.status_code}, expec
     -c random_page_cost=1.1 \
     -c max_parallel_workers_per_gather=0 \
     -c max_parallel_workers=1 \
-    -c timescaledb.max_background_workers=4 \
-    -c timescaledb.telemetry_level=off > /dev/null
+    -c timescaledb.max_background_workers=6 \
+    -c timescaledb.telemetry_level=off \
+    -c log_min_duration_statement=1000 > /dev/null
 
 printf '%s\n' "Waiting for TimescaleDB..."
 elapsed=0
