@@ -18,7 +18,7 @@
     flownexus_image_tag: v0.0.0-test
     stack_images:
       django: ghcr.io/example/flownexus-django@sha256:0000000000000000000000000000000000000000000000000000000000000001
-      redis: ghcr.io/example/flownexus-redis@sha256:0000000000000000000000000000000000000000000000000000000000000002
+      valkey: ghcr.io/example/flownexus-valkey@sha256:0000000000000000000000000000000000000000000000000000000000000002
       leshan: ghcr.io/example/flownexus-leshan@sha256:0000000000000000000000000000000000000000000000000000000000000003
       timescaledb: "{{ flownexus_timescaledb_image }}"
   tasks:

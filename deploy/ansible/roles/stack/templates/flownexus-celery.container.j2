@@ -6,8 +6,8 @@
 {{ ansible_managed | comment }}
 [Unit]
 Description=flownexus Celery worker
-After=flownexus-timescaledb.service flownexus-redis.service flownexus-leshan.service network-online.target
-Requires=flownexus-timescaledb.service flownexus-redis.service
+After=flownexus-timescaledb.service flownexus-valkey.service flownexus-leshan.service network-online.target
+Requires=flownexus-timescaledb.service flownexus-valkey.service
 
 [Container]
 ContainerName=flownexus-celery

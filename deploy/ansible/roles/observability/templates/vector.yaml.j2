@@ -17,7 +17,7 @@ sources:
         - flownexus-django.service
         - flownexus-celery.service
         - flownexus-leshan.service
-        - flownexus-redis.service
+        - flownexus-valkey.service
         - flownexus-db-backup.service
         - flownexus-host-metrics.service
 
@@ -30,7 +30,7 @@ sources:
         - flownexus-django.service
         - flownexus-celery.service
         - flownexus-leshan.service
-        - flownexus-redis.service
+        - flownexus-valkey.service
         - flownexus-db-backup.service
         - flownexus-host-metrics.service
         - flownexus-victorialogs-ops.service
@@ -67,8 +67,8 @@ transforms:
         "celery"
       } else if unit == "flownexus-leshan.service" {
         "leshan"
-      } else if unit == "flownexus-redis.service" {
-        "redis"
+      } else if unit == "flownexus-valkey.service" {
+        "valkey"
       } else if unit == "flownexus-db-backup.service" {
         "db-backup"
       } else if unit == "flownexus-host-metrics.service" {
@@ -146,8 +146,8 @@ transforms:
         "celery"
       } else if unit == "flownexus-leshan.service" {
         "leshan"
-      } else if unit == "flownexus-redis.service" {
-        "redis"
+      } else if unit == "flownexus-valkey.service" {
+        "valkey"
       } else if unit == "flownexus-db-backup.service" {
         "db-backup"
       } else if unit == "flownexus-host-metrics.service" {

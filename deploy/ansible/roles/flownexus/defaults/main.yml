@@ -21,8 +21,8 @@ flownexus_hosts: >-
      | select | list }}
 
 # Images pulled per release, and the quadlet units in start order
-flownexus_services: [django, redis, leshan]
-flownexus_units: [timescaledb, redis, leshan, django, celery]
+flownexus_services: [django, valkey, leshan]
+flownexus_units: [timescaledb, valkey, leshan, django, celery]
 
 # Release metadata for the deployment record
 flownexus_revision: ""

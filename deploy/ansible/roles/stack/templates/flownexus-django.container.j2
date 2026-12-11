@@ -6,8 +6,8 @@
 {{ ansible_managed | comment }}
 [Unit]
 Description=flownexus Django web application
-After=flownexus-timescaledb.service flownexus-redis.service flownexus-leshan.service network-online.target
-Requires=flownexus-timescaledb.service flownexus-redis.service flownexus-leshan.service
+After=flownexus-timescaledb.service flownexus-valkey.service flownexus-leshan.service network-online.target
+Requires=flownexus-timescaledb.service flownexus-valkey.service flownexus-leshan.service
 
 [Container]
 ContainerName=flownexus-django

@@ -5,15 +5,15 @@
 #
 {{ ansible_managed | comment }}
 [Unit]
-Description=flownexus Redis (Celery broker)
+Description=flownexus Valkey (Celery broker)
 After=network-online.target
 
 [Container]
-ContainerName=flownexus-redis
-Image={{ stack_images.redis }}
+ContainerName=flownexus-valkey
+Image={{ stack_images.valkey }}
 LogDriver=journald
 Network=podman-flownexus-network
-HealthCmd=redis-cli ping
+HealthCmd=valkey-cli ping
 HealthInterval=10s
 HealthTimeout=3s
 HealthRetries=5
