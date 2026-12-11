@@ -108,7 +108,7 @@ indent-style = "space"
 DJANGO_SETTINGS_MODULE = "core.settings_test"
 python_files = ["test_*.py", "*_test.py", "tests.py"]
 markers = [
-    "e2e: local Django, Redis, Celery, Leshan, and native_sim workflow tests",
+    "e2e: local Django, Valkey, Celery, Leshan, and native_sim workflow tests",
     "browser: Playwright tests against a live Django server (make test-browser)",
 ]
 # Enable parallel execution and database reuse for speed

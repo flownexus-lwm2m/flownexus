@@ -1,0 +1,12 @@
+FROM docker.io/valkey/valkey:9.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="flownexus-valkey" \
+      org.opencontainers.image.description="flownexus Celery broker" \
+      org.opencontainers.image.source="https://github.com/flownexus-lwm2m/flownexus" \
+      org.opencontainers.image.revision="${REVISION}"
+
+COPY valkey.conf /usr/local/etc/valkey/valkey.conf
+
+# The base entrypoint drops to the valkey user for valkey-server
+CMD ["valkey-server", "/usr/local/etc/valkey/valkey.conf"]

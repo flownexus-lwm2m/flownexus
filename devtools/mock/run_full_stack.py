@@ -32,7 +32,7 @@ DEFAULT_TIMESCALEDB_IMAGE = (
 
 processes = []
 log_handles = []
-redis_started = False
+valkey_started = False
 observability_started = False
 observability_log_dir: Path | None = None
 timescaledb_container: str | None = None
@@ -255,9 +255,9 @@ def shutdown(signum=None, frame=None):
             stderr=subprocess.DEVNULL,
         )
 
-    if redis_started:
+    if valkey_started:
         subprocess.run(
-            ["podman-compose", "-f", str(COMPOSE_FILE), "stop", "redis"],
+            ["podman-compose", "-f", str(COMPOSE_FILE), "stop", "valkey"],
             cwd=ROOT_DIR,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -372,7 +372,7 @@ def wait_for_victorialogs():
 
 
 def main():
-    global redis_started, observability_started, observability_log_dir
+    global valkey_started, observability_started, observability_log_dir
 
     parser = argparse.ArgumentParser(description="Run the flownexus mock environment")
     parser.add_argument("--scenario", default="default", help="Scenario config name")
@@ -417,14 +417,14 @@ def main():
     start_timescaledb(runtime, args.scenario, pg_port, args.fresh, quiet)
     setup_database(env, args.scenario, quiet)
 
-    print("\n--- Starting Redis ---")
+    print("\n--- Starting Valkey ---")
     run_command(
-        ["podman-compose", "-f", str(COMPOSE_FILE), "up", "-d", "redis"],
+        ["podman-compose", "-f", str(COMPOSE_FILE), "up", "-d", "valkey"],
         os.environ.copy(),
-        "Redis startup",
+        "Valkey startup",
         quiet=quiet,
     )
-    redis_started = True
+    valkey_started = True
     time.sleep(2)
 
     if args.observability and observability_log_dir is not None:

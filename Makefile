@@ -19,7 +19,7 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 
 .PHONY: test-all checks system-test \
 	test-django test-browser test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
-	checkpatch build-sim test-sim build-renode leshan-image django-image redis-image \
+	checkpatch build-sim test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site server-build server-run deploy release
 
@@ -32,7 +32,7 @@ test-all: checks system-test
 checks: test-unit compliance docs-html deploy-test
 
 # ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
-system-test: checkpatch build-sim test-sim leshan-image django-image redis-image \
+system-test: checkpatch build-sim test-sim leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e
 
 # --- Checks ---
@@ -150,17 +150,17 @@ django-image:
 		-t localhost/flownexus-django:latest \
 		-f server/django/Dockerfile.django .
 
-# Build the Redis image
-redis-image:
+# Build the Valkey image
+valkey-image:
 	$(CONTAINER_RUNTIME) build --build-arg REVISION=$$(git rev-parse HEAD) \
-		-t localhost/flownexus-redis:latest \
-		-f server/redis/Dockerfile.redis server/redis
+		-t localhost/flownexus-valkey:latest \
+		-f server/valkey/Dockerfile.valkey server/valkey
 
 # Check the Leshan server against the golden files in contract/leshan
 test-contract: $(SIM_BINARY)
 	$(SYSTEM_TEST) devtools.zephyr.e2e.test_contract
 
-# Run the Redis, Leshan and Django images together and check basic function
+# Run the Valkey, Leshan and Django images together and check basic function
 image-smoke-test:
 	devtools/image-smoke-test
 

@@ -11,13 +11,13 @@ usage() {
     cat <<'EOF'
 Usage: image-smoke-test
 
-Start the TimescaleDB, Redis, Leshan and Django images on a private network
+Start the TimescaleDB, Valkey, Leshan and Django images on a private network
 and check that they work together as in production.
 
 Environment:
   CONTAINER_RUNTIME  podman or docker (default: podman if it works, else docker)
   DJANGO_IMAGE       (default: localhost/flownexus-django:latest)
-  REDIS_IMAGE        (default: localhost/flownexus-redis:latest)
+  VALKEY_IMAGE       (default: localhost/flownexus-valkey:latest)
   LESHAN_IMAGE       (default: localhost/flownexus-leshan:latest)
   TIMESCALEDB_IMAGE  (default: pinned timescale/timescaledb:2.32.3-pg17)
   SMOKE_TIMEOUT      Seconds to wait for Django (default: 120)
@@ -40,7 +40,7 @@ if [ -z "$runtime" ]; then
 fi
 
 django_image="${DJANGO_IMAGE:-localhost/flownexus-django:latest}"
-redis_image="${REDIS_IMAGE:-localhost/flownexus-redis:latest}"
+valkey_image="${VALKEY_IMAGE:-localhost/flownexus-valkey:latest}"
 leshan_image="${LESHAN_IMAGE:-localhost/flownexus-leshan:latest}"
 timescaledb_image="${TIMESCALEDB_IMAGE:-docker.io/timescale/timescaledb:2.32.3-pg17@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764}"
 timeout="${SMOKE_TIMEOUT:-120}"
@@ -48,7 +48,7 @@ timeout="${SMOKE_TIMEOUT:-120}"
 id="smoke-$$"
 network="flownexus-$id"
 timescaledb="flownexus-timescaledb-$id"
-redis="flownexus-redis-$id"
+valkey="flownexus-valkey-$id"
 leshan="flownexus-leshan-$id"
 django="flownexus-django-$id"
 celery="flownexus-celery-$id"
@@ -58,12 +58,12 @@ pg_password="smoke-pg-pass-$id"
 cleanup() {
     status=$?
     if [ "$status" -ne 0 ]; then
-        for container in "$timescaledb" "$redis" "$leshan" "$django" "$celery"; do
+        for container in "$timescaledb" "$valkey" "$leshan" "$django" "$celery"; do
             printf '%s\n' "----- $container logs -----" >&2
             "$runtime" logs "$container" >&2 2>&1 || true
         done
     fi
-    "$runtime" rm -f "$celery" "$django" "$leshan" "$redis" "$timescaledb" > /dev/null 2>&1 || true
+    "$runtime" rm -f "$celery" "$django" "$leshan" "$valkey" "$timescaledb" > /dev/null 2>&1 || true
     "$runtime" network rm "$network" > /dev/null 2>&1 || true
     exit "$status"
 }
@@ -121,7 +121,7 @@ until "$runtime" exec "$timescaledb" pg_isready -h 127.0.0.1 -U flownexus -d flo
     sleep 1
 done
 
-"$runtime" run -d --name "$redis" --network "$network" "$redis_image" > /dev/null
+"$runtime" run -d --name "$valkey" --network "$network" "$valkey_image" > /dev/null
 "$runtime" run -d --name "$leshan" --network "$network" \
     -e DATA_SENDER_URI="http://$django:8000" \
     -e FLOWNEXUS_LESHAN_TOKEN="$leshan_token" \
@@ -132,8 +132,8 @@ django_run() {
     "$runtime" run -d --name "$name" --network "$network" \
         --tmpfs /var/www/flownexus/binaries \
         -e LESHAN_URI="http://$leshan:8080" \
-        -e CELERY_BROKER_URL="redis://$redis:6379/0" \
-        -e CELERY_RESULT_BACKEND="redis://$redis:6379/0" \
+        -e CELERY_BROKER_URL="redis://$valkey:6379/0" \
+        -e CELERY_RESULT_BACKEND="redis://$valkey:6379/0" \
         -e C_FORCE_ROOT=true \
         -e DJANGO_SETTINGS_MODULE=core.settings \
         -e POSTGRES_HOST="$timescaledb" \
@@ -169,7 +169,7 @@ done
 printf '%s\n' "Checking static files..."
 expect_status GET http://127.0.0.1:8000/static/img/flownexus_logo_dark.svg 200
 
-printf '%s\n' "Checking Celery through Redis..."
+printf '%s\n' "Checking Celery through Valkey..."
 django_run "$celery" worker
 elapsed=0
 until "$runtime" exec "$django" celery -A core inspect ping --timeout=2 2> /dev/null | grep -q pong; do
@@ -188,7 +188,7 @@ printf '%s\n' "Checking container healthcheck commands..."
 "$runtime" exec "$timescaledb" pg_isready -h 127.0.0.1 -U flownexus -d flownexus > /dev/null
 "$runtime" exec -e PGPASSWORD="$pg_password" "$timescaledb" psql -h 127.0.0.1 -U flownexus -d flownexus -tAc \
     "SELECT extname FROM pg_extension WHERE extname='timescaledb'" | grep -qx timescaledb
-"$runtime" exec "$redis" redis-cli ping | grep -q PONG
+"$runtime" exec "$valkey" valkey-cli ping | grep -q PONG
 "$runtime" exec "$leshan" curl -fsS http://127.0.0.1:8080/health > /dev/null
 "$runtime" exec "$django" /django/django_start.sh healthcheck
 "$runtime" exec "$celery" /django/django_start.sh worker-healthcheck > /dev/null

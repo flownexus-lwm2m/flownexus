@@ -94,8 +94,8 @@ services:
       - flownexus-network
     environment:
       - LESHAN_URI=http://leshan:8080
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://valkey:6379/0
+      - CELERY_RESULT_BACKEND=redis://valkey:6379/0
       - C_FORCE_ROOT=true
       - DJANGO_SETTINGS_MODULE=core.settings
       - POSTGRES_HOST=timescaledb
@@ -120,7 +120,7 @@ services:
     depends_on:
       timescaledb:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_started
       leshan:
         condition: service_started
@@ -136,8 +136,8 @@ services:
       - flownexus-network
     environment:
       - LESHAN_URI=http://leshan:8080
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://valkey:6379/0
+      - CELERY_RESULT_BACKEND=redis://valkey:6379/0
       - C_FORCE_ROOT=true
       - DJANGO_SETTINGS_MODULE=core.settings
       - POSTGRES_HOST=timescaledb
@@ -165,13 +165,13 @@ services:
       django:
         condition: service_started
 
-  redis:
-    container_name: flownexus-redis
-    image: localhost/flownexus-redis:latest
+  valkey:
+    container_name: flownexus-valkey
+    image: localhost/flownexus-valkey:latest
     stop_grace_period: 3s
     build:
-      context: ./redis
-      dockerfile: Dockerfile.redis
+      context: ./valkey
+      dockerfile: Dockerfile.valkey
     # Only bind to localhost - not exposed externally
     ports:
       - "127.0.0.1:6379:6379"
@@ -179,7 +179,7 @@ services:
       - flownexus-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5

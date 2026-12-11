@@ -19,10 +19,14 @@ DEFAULT_TIMESCALEDB_IMAGE = (
     "docker.io/timescale/timescaledb:2.32.3-pg17"
     "@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764"
 )
+VALKEY_IMAGE = (
+    "docker.io/valkey/valkey:9.2-alpine"
+    "@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
+)
 
 
 class LocalStack:
-    """Run TimescaleDB, Django, Celery, Redis, and the Leshan image in isolation."""
+    """Run TimescaleDB, Django, Celery, Valkey, and the Leshan image in isolation."""
 
     def __init__(
         self,
@@ -35,11 +39,11 @@ class LocalStack:
         self.supervisor = ProcessSupervisor(config.artifact_dir)
         run_suffix = config.endpoint.rsplit("-", 1)[-1]
         self._timescaledb_container = f"flownexus-e2e-timescaledb-{run_suffix}"
-        self._redis_container = f"flownexus-e2e-redis-{run_suffix}"
+        self._valkey_container = f"flownexus-e2e-valkey-{run_suffix}"
         self._leshan_container = f"flownexus-e2e-leshan-{run_suffix}"
         self._containers = (
             self._timescaledb_container,
-            self._redis_container,
+            self._valkey_container,
             self._leshan_container,
         )
         self._processes: dict[str, ManagedProcess] = {}
@@ -76,8 +80,8 @@ class LocalStack:
         return f"http://127.0.0.1:{self.config.leshan_http_port}"
 
     @property
-    def redis_url(self) -> str:
-        return f"redis://127.0.0.1:{self.config.redis_port}/0"
+    def valkey_url(self) -> str:
+        return f"redis://127.0.0.1:{self.config.valkey_port}/0"
 
     def _env(self) -> dict[str, str]:
         env = os.environ.copy()
@@ -94,8 +98,8 @@ class LocalStack:
                 "DJANGO_ALLOWED_HOSTS": (
                     "127.0.0.1,localhost,192.0.2.2,host.docker.internal,host.containers.internal"
                 ),
-                "CELERY_BROKER_URL": self.redis_url,
-                "CELERY_RESULT_BACKEND": self.redis_url,
+                "CELERY_BROKER_URL": self.valkey_url,
+                "CELERY_RESULT_BACKEND": self.valkey_url,
                 "LESHAN_URI": self.leshan_url,
                 "FLOWNEXUS_LESHAN_TOKEN": self.leshan_token,
                 "PYTHONUNBUFFERED": "1",
@@ -240,18 +244,18 @@ class LocalStack:
         self._processes["timescaledb"] = timescaledb
         self._wait_timescaledb(timescaledb)
 
-        redis = self.supervisor.start(
-            "redis",
+        valkey = self.supervisor.start(
+            "valkey",
             [
                 self._runtime,
                 "run",
                 "--rm",
                 "--name",
-                self._redis_container,
+                self._valkey_container,
                 "-p",
-                f"127.0.0.1:{self.config.redis_port}:6379",
-                "docker.io/library/redis:8.4-alpine",
-                "redis-server",
+                f"127.0.0.1:{self.config.valkey_port}:6379",
+                VALKEY_IMAGE,
+                "valkey-server",
                 "--save",
                 "",
                 "--appendonly",
@@ -260,8 +264,8 @@ class LocalStack:
             cwd=self.config.root,
             env=self._env(),
         )
-        self._processes["redis"] = redis
-        self._wait_tcp("127.0.0.1", self.config.redis_port, redis, "Redis")
+        self._processes["valkey"] = valkey
+        self._wait_tcp("127.0.0.1", self.config.valkey_port, valkey, "Valkey")
 
         self._run_management("migrate", "--noinput")
         self._run_management("loaddata", "db_initial_data.json")

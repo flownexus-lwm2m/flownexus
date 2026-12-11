@@ -21,7 +21,7 @@ updates:
     directories:
       - /server/leshan
       - /server/django
-      - /server/redis
+      - /server/valkey
     patterns: ["*"]
     multi-ecosystem-group: monthly
     # Stay on the JDK LTS line (25); 26-28 are non-LTS.

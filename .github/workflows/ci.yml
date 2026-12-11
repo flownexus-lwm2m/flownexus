@@ -286,16 +286,16 @@ jobs:
           cache-from: type=gha,scope=django
           cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=django' || '' }}
 
-      - name: Build Redis image
+      - name: Build Valkey image
         uses: docker/build-push-action@v7
         with:
-          context: server/redis
-          file: server/redis/Dockerfile.redis
+          context: server/valkey
+          file: server/valkey/Dockerfile.valkey
           build-args: REVISION=${{ github.sha }}
-          tags: localhost/flownexus-redis:latest
+          tags: localhost/flownexus-valkey:latest
           load: true
-          cache-from: type=gha,scope=redis
-          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=redis' || '' }}
+          cache-from: type=gha,scope=valkey
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=valkey' || '' }}
 
       - name: Download native_sim binary
         uses: actions/download-artifact@v8

@@ -6,7 +6,7 @@
 
 The harness deliberately owns every process it starts.  It does not use
 ``pkill`` or a shared compose project, and each run gets a fresh database,
-Redis namespace, endpoint identity, and artifact directory.
+Valkey namespace, endpoint identity, and artifact directory.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ class RunConfig:
     django_port: int
     leshan_http_port: int
     leshan_coap_port: int
-    redis_port: int
+    valkey_port: int
     postgres_port: int
     timeout: float = 90.0
     poll_interval: float = 0.25
@@ -81,7 +81,7 @@ class RunConfig:
             django_port=free_tcp_port(),
             leshan_http_port=free_tcp_port(),
             leshan_coap_port=free_udp_port(),
-            redis_port=free_tcp_port(),
+            valkey_port=free_tcp_port(),
             postgres_port=free_tcp_port(),
         )
 
@@ -559,7 +559,7 @@ def write_run_metadata(config: RunConfig) -> None:
                     "django": config.django_port,
                     "leshan_http": config.leshan_http_port,
                     "leshan_coap": config.leshan_coap_port,
-                    "redis": config.redis_port,
+                    "valkey": config.valkey_port,
                     "postgres": config.postgres_port,
                 },
             },

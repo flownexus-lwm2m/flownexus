@@ -2,7 +2,7 @@ Local Zephyr E2E tests
 ======================
 
 The End-to-End (E2E) test harness runs a ``native_sim`` or Renode Zephyr client
-against an isolated local TimescaleDB, Django, Redis, Celery, and Leshan stack. Each pytest
+against an isolated local TimescaleDB, Django, Valkey, Celery, and Leshan stack. Each pytest
 session creates a ``tmpfs``-backed TimescaleDB container, a unique endpoint name,
 dynamically allocated host ports, and an artifact directory, and stops only the
 processes and containers it started.
@@ -74,6 +74,6 @@ Fixture Evaluation
 
 Zephyr's ``pytest-twister-harness`` launches a ``native_sim`` binary and
 provides ``dut`` and ``shell`` fixtures, but does not allocate service ports or
-supervise Django, Redis, Celery, or Leshan. This harness retains its own
+supervise Django, Valkey, Celery, or Leshan. This harness retains its own
 process transport so it can supervise and correlate the full local stack while
 matching upstream prompt and command-echo handling.

@@ -43,7 +43,7 @@ jobs:
       prefix: ${{ steps.image.outputs.prefix }}
       tag: ${{ steps.image.outputs.tag }}
       django_digest: ${{ steps.django.outputs.digest }}
-      redis_digest: ${{ steps.redis.outputs.digest }}
+      valkey_digest: ${{ steps.valkey.outputs.digest }}
       leshan_digest: ${{ steps.leshan.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
@@ -100,18 +100,18 @@ jobs:
           push: true
           cache-from: type=gha,scope=django
 
-      - name: Publish Redis image
-        id: redis
+      - name: Publish Valkey image
+        id: valkey
         uses: docker/build-push-action@v7
         with:
-          context: server/redis
-          file: server/redis/Dockerfile.redis
+          context: server/valkey
+          file: server/valkey/Dockerfile.valkey
           build-args: REVISION=${{ github.sha }}
           tags: |
-            ${{ steps.image.outputs.prefix }}-redis:${{ steps.image.outputs.tag }}
-            ${{ steps.image.outputs.prefix }}-redis:${{ steps.image.outputs.sha }}
+            ${{ steps.image.outputs.prefix }}-valkey:${{ steps.image.outputs.tag }}
+            ${{ steps.image.outputs.prefix }}-valkey:${{ steps.image.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=redis
+          cache-from: type=gha,scope=valkey
 
   deploy:
     name: Deploy to production
@@ -179,7 +179,7 @@ jobs:
           {
             echo "### Images for ${IMAGE_TAG}"
             echo
-            for service in django redis leshan; do
+            for service in django valkey leshan; do
               digest=$(docker buildx imagetools inspect \
                 "${IMAGE_PREFIX}-${service}:${IMAGE_TAG}" --format '{{json .Manifest.Digest}}')
               echo "- \`${IMAGE_PREFIX}-${service}@${digest//\"/}\`"
@@ -299,7 +299,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           IMAGE_PREFIX: ${{ needs.publish.outputs.prefix }}
           DJANGO_DIGEST: ${{ needs.publish.outputs.django_digest }}
-          REDIS_DIGEST: ${{ needs.publish.outputs.redis_digest }}
+          VALKEY_DIGEST: ${{ needs.publish.outputs.valkey_digest }}
           LESHAN_DIGEST: ${{ needs.publish.outputs.leshan_digest }}
         run: |
           notes_file="${RUNNER_TEMP}/release-notes.md"
@@ -311,7 +311,7 @@ jobs:
             echo "## Published Container Images"
             echo
             echo "- \`${IMAGE_PREFIX}-django:${TAG}\` (\`${DJANGO_DIGEST}\`)"
-            echo "- \`${IMAGE_PREFIX}-redis:${TAG}\` (\`${REDIS_DIGEST}\`)"
+            echo "- \`${IMAGE_PREFIX}-valkey:${TAG}\` (\`${VALKEY_DIGEST}\`)"
             echo "- \`${IMAGE_PREFIX}-leshan:${TAG}\` (\`${LESHAN_DIGEST}\`)"
           } >> "${notes_file}"
           extra_args=()
