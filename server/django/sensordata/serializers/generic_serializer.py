@@ -7,6 +7,7 @@
 from rest_framework import serializers
 
 from ..models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, ResourceType
+from ..services import InvalidRequest, parse_operation_value
 
 
 class EndpointSerializer(serializers.ModelSerializer):
@@ -68,61 +69,10 @@ class EndpointOperationSerializer(serializers.Serializer):
                 {"resource_id": f"Unknown resource type {object_id}/{resource_id}."}
             )
 
-        raw_value = attrs.pop("value", None)
-        value_kwargs = {}
-        value_field = resource_type.get_value_field()
-        if value_field is None:
-            if raw_value is not None:
-                raise serializers.ValidationError(
-                    {"value": "Execute resource types do not accept a value."}
-                )
-        elif raw_value is None:
-            raise serializers.ValidationError(
-                {"value": "This field is required for write resource types."}
-            )
-        elif resource_type.data_type == ResourceType.BOOLEAN:
-            if isinstance(raw_value, bool):
-                value_kwargs[value_field] = int(raw_value)
-            elif isinstance(raw_value, int) and raw_value in (0, 1):
-                value_kwargs[value_field] = raw_value
-            elif isinstance(raw_value, str) and raw_value.strip().lower() in (
-                "true",
-                "false",
-                "1",
-                "0",
-            ):
-                value_kwargs[value_field] = int(raw_value.strip().lower() in ("true", "1"))
-            else:
-                raise serializers.ValidationError({"value": "Invalid boolean value."})
-        elif resource_type.data_type == ResourceType.OPAQUE:
-            if not isinstance(raw_value, str):
-                raise serializers.ValidationError({"value": "OPAQUE value must be a hex string."})
-            try:
-                value_kwargs[value_field] = bytes.fromhex(raw_value)
-            except ValueError as exc:
-                raise serializers.ValidationError(
-                    {"value": "OPAQUE value must be valid hex."}
-                ) from exc
-        elif value_field == "int_value":
-            if isinstance(raw_value, bool):
-                raise serializers.ValidationError(
-                    {"value": f"Invalid integer value for {resource_type.data_type}."}
-                )
-            try:
-                value_kwargs[value_field] = int(raw_value)
-            except (TypeError, ValueError) as exc:
-                raise serializers.ValidationError(
-                    {"value": f"Invalid integer value for {resource_type.data_type}."}
-                ) from exc
-        elif value_field == "float_value":
-            if isinstance(raw_value, bool):
-                raise serializers.ValidationError({"value": "Invalid float value."})
-            try:
-                value_kwargs[value_field] = float(raw_value)
-            except (TypeError, ValueError) as exc:
-                raise serializers.ValidationError({"value": "Invalid float value."}) from exc
-        elif value_field == "str_value":
-            value_kwargs[value_field] = str(raw_value)
+        try:
+            value_kwargs = parse_operation_value(resource_type, attrs.pop("value", None))
+        except InvalidRequest as exc:
+            raise serializers.ValidationError(exc.errors) from exc
 
         attrs["resource_type"] = resource_type
         attrs["value_kwargs"] = value_kwargs

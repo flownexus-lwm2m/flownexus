@@ -1,0 +1,387 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+"""Service layer shared by the public API and the frontend views.
+
+Every function takes a Principal and checks its capabilities, so permission
+logic exists once. Callers address endpoints by name and resources by LwM2M
+path, never by row ID.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Any
+
+from django.db import transaction
+from django.db.models import Prefetch, Q, QuerySet
+from django.utils import timezone
+
+from core import audit
+from core.logging import actor_from_user
+
+from .models import Endpoint, EndpointOperation, Event, Resource, ResourceType, SiteMembership
+
+# Queue-mode clients stay awake this long after they last talked to the server
+# (CoAP MAX_TRANSMIT_WAIT, the Leshan and Zephyr default).
+QUEUE_MODE_AWAKE = timedelta(seconds=93)
+# Leshan removes an expired registration shortly after its lifetime.
+REGISTRATION_GRACE = timedelta(seconds=60)
+
+
+class Capability(StrEnum):
+    READ = "read"
+    OPERATE = "operate"
+    ADMIN = "admin"
+
+
+class Reachability(StrEnum):
+    ONLINE = "online"
+    SLEEPING = "sleeping"
+    OFFLINE = "offline"
+
+
+class ServiceError(Exception):
+    """Base class of the errors callers map to HTTP or form errors."""
+
+
+class NotFound(ServiceError):
+    pass
+
+
+class PermissionDenied(ServiceError):
+    pass
+
+
+class InvalidRequest(ServiceError):
+    def __init__(self, errors: dict[str, str]) -> None:
+        super().__init__("; ".join(f"{key}: {msg}" for key, msg in errors.items()))
+        self.errors = errors
+
+
+_MEMBERSHIP_CAPABILITY = {
+    Capability.READ: Q(can_view_overview=True) | Q(can_view_data_analysis=True),
+    Capability.OPERATE: Q(can_perform_operations=True),
+    Capability.ADMIN: Q(role=SiteMembership.Role.ADMIN),
+}
+
+
+@dataclass(frozen=True)
+class Principal:
+    """A user or a site API token, with the capabilities it holds per site."""
+
+    actor: str
+    user: Any = None
+    site_id: int | None = None
+    capabilities: frozenset[Capability] = frozenset()
+
+    @classmethod
+    def for_user(cls, user) -> Principal:
+        return cls(actor=actor_from_user(user), user=user)
+
+    @classmethod
+    def for_site_token(
+        cls, *, site_id: int, capabilities: frozenset[Capability], actor: str
+    ) -> Principal:
+        return cls(actor=actor, site_id=site_id, capabilities=capabilities)
+
+    def endpoints(self, capability: Capability) -> QuerySet[Endpoint]:
+        """Return the endpoints on which the principal holds the capability."""
+        if self.user is not None:
+            if self.user.is_superuser:
+                return Endpoint.objects.all()
+            memberships = SiteMembership.objects.filter(
+                _MEMBERSHIP_CAPABILITY[capability], user=self.user, site__is_active=True
+            )
+            return Endpoint.objects.filter(site_id__in=memberships.values("site_id"))
+        if capability not in self.capabilities:
+            return Endpoint.objects.none()
+        return Endpoint.objects.filter(site_id=self.site_id, site__is_active=True)
+
+
+@dataclass(frozen=True)
+class LwM2MPath:
+    object_id: int
+    instance_id: int | None = None
+    resource_id: int | None = None
+    resource_instance_id: int | None = None
+
+    _LIMITS = (65535, 65534, 65535, 65534)
+
+    @classmethod
+    def parse(cls, raw: str, *, levels: tuple[int, ...] = (1, 2, 3, 4)) -> LwM2MPath:
+        parts = str(raw).strip().strip("/").split("/")
+        if len(parts) not in levels:
+            expected = " or ".join(str(n) for n in levels)
+            raise InvalidRequest({"path": f"Expected an LwM2M path with {expected} levels."})
+        ids = []
+        for part, limit in zip(parts, cls._LIMITS, strict=False):
+            if not (part.isascii() and part.isdigit()) or int(part) > limit:
+                raise InvalidRequest({"path": f"Invalid LwM2M path {raw!r}."})
+            ids.append(int(part))
+        return cls(*ids)
+
+    def __str__(self) -> str:
+        ids = (self.object_id, self.instance_id, self.resource_id, self.resource_instance_id)
+        return "/" + "/".join(str(i) for i in ids if i is not None)
+
+    def resource_filter(self, prefix: str = "") -> Q:
+        query = Q(**{f"{prefix}resource_type__object_id": self.object_id})
+        if self.instance_id is not None:
+            query &= Q(**{f"{prefix}instance_id": self.instance_id})
+        if self.resource_id is not None:
+            query &= Q(**{f"{prefix}resource_type__resource_id": self.resource_id})
+        if self.resource_instance_id is not None:
+            query &= Q(**{f"{prefix}resource_instance_id": self.resource_instance_id})
+        return query
+
+
+def resource_path(resource: Resource) -> str:
+    rt = resource.resource_type
+    ri = resource.resource_instance_id if resource.resource_instance_id >= 0 else None
+    return str(LwM2MPath(rt.object_id, resource.instance_id, rt.resource_id, ri))
+
+
+def operation_path(operation: EndpointOperation) -> str:
+    rt = operation.resource_type
+    return str(LwM2MPath(rt.object_id, operation.instance_id, rt.resource_id))
+
+
+def external_value(data_type: str, value: Any) -> Any:
+    """Return a stored value as a JSON value: OPAQUE as hex, BOOLEAN as bool."""
+    if value is None:
+        return None
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).hex()
+    if data_type == ResourceType.BOOLEAN:
+        return bool(value)
+    return value
+
+
+# --- Endpoints ---
+
+
+def list_endpoints(principal: Principal) -> QuerySet[Endpoint]:
+    return principal.endpoints(Capability.READ).select_related("site").order_by("endpoint")
+
+
+def get_endpoint(
+    principal: Principal, name: str, capability: Capability = Capability.READ
+) -> Endpoint:
+    """Return a readable endpoint; NotFound hides endpoints the principal cannot read."""
+    endpoint = list_endpoints(principal).filter(endpoint=name).first()
+    if endpoint is None:
+        raise NotFound(f"Endpoint {name} not found.")
+    if capability != Capability.READ and not (
+        principal.endpoints(capability).filter(pk=endpoint.pk).exists()
+    ):
+        raise PermissionDenied(f"Missing capability {capability} for endpoint {name}.")
+    return endpoint
+
+
+def reachability(endpoint: Endpoint, *, now: datetime | None = None) -> Reachability:
+    """Derive online/sleeping/offline from registration, lifetime, and queue mode.
+
+    Without lifetime and binding mode (older Leshan) only online/offline is known.
+    """
+    if not endpoint.registered:
+        return Reachability.OFFLINE
+    now = now or timezone.now()
+    registered_at = endpoint.last_registration_event_at
+    if endpoint.lifetime and registered_at is not None:
+        if now > registered_at + timedelta(seconds=endpoint.lifetime) + REGISTRATION_GRACE:
+            return Reachability.OFFLINE
+    if endpoint.uses_queue_mode:
+        seen = [t for t in (endpoint.last_seen_at, registered_at) if t is not None]
+        if seen and now - max(seen) <= QUEUE_MODE_AWAKE:
+            return Reachability.ONLINE
+        return Reachability.SLEEPING
+    return Reachability.ONLINE
+
+
+# --- Resource values and events ---
+
+
+def _time_window(queryset: QuerySet, field: str, start: datetime | None, end: datetime | None):
+    if start is not None and end is not None and start >= end:
+        raise InvalidRequest({"from": "Must be before 'to'."})
+    if start is not None:
+        queryset = queryset.filter(**{f"{field}__gte": start})
+    if end is not None:
+        queryset = queryset.filter(**{f"{field}__lt": end})
+    return queryset
+
+
+def latest_values(principal: Principal, name: str) -> list[Resource]:
+    """Return the newest value of each resource (instance) of an endpoint."""
+    endpoint = get_endpoint(principal, name)
+    keys = ("resource_type_id", "instance_id", "resource_instance_id")
+    rows = (
+        Resource.objects.filter(endpoint=endpoint)
+        .order_by(*keys, "-timestamp_created")
+        .distinct(*keys)
+        .select_related("resource_type")
+    )
+    return sorted(
+        rows,
+        key=lambda r: (
+            r.resource_type.object_id,
+            r.instance_id,
+            r.resource_type.resource_id,
+            r.resource_instance_id,
+        ),
+    )
+
+
+def resource_history(
+    principal: Principal,
+    name: str,
+    *,
+    path: str | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> QuerySet[Resource]:
+    """Return stored values of an endpoint, optionally below an LwM2M path, newest first."""
+    endpoint = get_endpoint(principal, name)
+    rows = Resource.objects.filter(endpoint=endpoint)
+    if path:
+        rows = rows.filter(LwM2MPath.parse(path).resource_filter())
+    rows = _time_window(rows, "timestamp_created", start, end)
+    return rows.select_related("resource_type").order_by("-timestamp_created")
+
+
+def list_events(
+    principal: Principal,
+    name: str,
+    *,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> QuerySet[Event]:
+    """Return events of an endpoint with their resource values, newest first."""
+    endpoint = get_endpoint(principal, name)
+    events = _time_window(Event.objects.filter(endpoint=endpoint), "time", start, end)
+    resources = (
+        Resource.objects.filter(endpoint=endpoint)
+        .select_related("resource_type")
+        .order_by("resource_type__object_id", "instance_id", "resource_type__resource_id")
+    )
+    return events.prefetch_related(Prefetch("resources", queryset=resources)).order_by(
+        "-time", "-id"
+    )
+
+
+# --- Operations ---
+
+
+def parse_operation_value(resource_type: ResourceType, raw_value: Any) -> dict[str, Any]:
+    """Validate a write value against the resource type; return the model value field."""
+    value_field = resource_type.get_value_field()
+    if value_field is None:
+        if raw_value is not None:
+            raise InvalidRequest({"value": "Execute resource types do not accept a value."})
+        return {}
+    if raw_value is None:
+        raise InvalidRequest({"value": "This field is required for write resource types."})
+    if resource_type.data_type == ResourceType.BOOLEAN:
+        if isinstance(raw_value, bool):
+            return {value_field: int(raw_value)}
+        if isinstance(raw_value, int) and raw_value in (0, 1):
+            return {value_field: raw_value}
+        if isinstance(raw_value, str) and raw_value.strip().lower() in ("true", "false", "1", "0"):
+            return {value_field: int(raw_value.strip().lower() in ("true", "1"))}
+        raise InvalidRequest({"value": "Invalid boolean value."})
+    if resource_type.data_type == ResourceType.OPAQUE:
+        if not isinstance(raw_value, str):
+            raise InvalidRequest({"value": "OPAQUE value must be a hex string."})
+        try:
+            return {value_field: bytes.fromhex(raw_value)}
+        except ValueError as exc:
+            raise InvalidRequest({"value": "OPAQUE value must be valid hex."}) from exc
+    if value_field == "int_value":
+        if isinstance(raw_value, bool):
+            raise InvalidRequest({"value": f"Invalid integer value for {resource_type.data_type}."})
+        try:
+            return {value_field: int(raw_value)}
+        except (TypeError, ValueError) as exc:
+            raise InvalidRequest(
+                {"value": f"Invalid integer value for {resource_type.data_type}."}
+            ) from exc
+    if value_field == "float_value":
+        if isinstance(raw_value, bool):
+            raise InvalidRequest({"value": "Invalid float value."})
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError) as exc:
+            raise InvalidRequest({"value": "Invalid float value."}) from exc
+        if not math.isfinite(value):
+            raise InvalidRequest({"value": "Invalid float value."})
+        return {value_field: value}
+    return {value_field: str(raw_value)}
+
+
+def _queue_operation(
+    principal: Principal, name: str, operation_type: str, path: str, value: Any
+) -> EndpointOperation:
+    endpoint = get_endpoint(principal, name, Capability.OPERATE)
+    target = LwM2MPath.parse(path, levels=(3,))
+    resource_type = ResourceType.objects.filter(
+        object_id=target.object_id, resource_id=target.resource_id
+    ).first()
+    if resource_type is None:
+        raise InvalidRequest({"path": f"Unknown resource {target}."})
+    executable = resource_type.get_value_field() is None
+    if operation_type == "write" and executable:
+        raise InvalidRequest({"path": f"Resource {target} is executable, not writable."})
+    if operation_type == "execute" and not executable:
+        raise InvalidRequest({"path": f"Resource {target} is not executable."})
+    value_kwargs = parse_operation_value(resource_type, value)
+
+    from .tasks import process_pending_operations
+
+    with transaction.atomic():
+        operation = EndpointOperation.objects.create(
+            endpoint=endpoint,
+            resource_type=resource_type,
+            instance_id=target.instance_id,
+            operation_type=operation_type,
+            **value_kwargs,
+        )
+        if endpoint.registered:
+            endpoint_name = endpoint.endpoint
+            transaction.on_commit(lambda: process_pending_operations.delay(endpoint_name))
+    audit.command_queued(operation, actor=principal.actor)
+    return operation
+
+
+def queue_write(principal: Principal, name: str, path: str, value: Any) -> EndpointOperation:
+    """Queue a write; it is sent at once to a registered endpoint, else on registration."""
+    return _queue_operation(principal, name, "write", path, value)
+
+
+def queue_execute(principal: Principal, name: str, path: str) -> EndpointOperation:
+    return _queue_operation(principal, name, "execute", path, None)
+
+
+def list_operations(
+    principal: Principal, name: str, *, status: str | None = None
+) -> QuerySet[EndpointOperation]:
+    endpoint = get_endpoint(principal, name)
+    operations = EndpointOperation.objects.filter(endpoint=endpoint)
+    if status:
+        if status.upper() not in EndpointOperation.Status.values:
+            raise InvalidRequest({"status": f"Unknown status {status!r}."})
+        operations = operations.filter(status=status.upper())
+    return operations.select_related("endpoint", "resource_type").order_by("-id")
+
+
+def get_operation(principal: Principal, name: str, operation_id: int) -> EndpointOperation:
+    operation = list_operations(principal, name).filter(pk=operation_id).first()
+    if operation is None:
+        raise NotFound(f"Operation {operation_id} not found.")
+    return operation
