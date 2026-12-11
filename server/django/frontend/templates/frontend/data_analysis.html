@@ -233,6 +233,20 @@
   const show = id => { el(id).style.display = 'block'; };
   const hide = id => { el(id).style.display = 'none'; };
 
+  function cell(content, className) {
+    const td = document.createElement('td');
+    if (className) td.className = className;
+    td.append(content);
+    return td;
+  }
+
+  function badge(text, colorClass) {
+    const span = document.createElement('span');
+    span.className = `badge ${colorClass}`;
+    span.textContent = text;
+    return span;
+  }
+
   function toggleResourceFilter() {
     const mode = document.querySelector('select[name="mode"]').value;
     el('resource-type-filter').style.display = mode === 'values' ? 'block' : 'none';
@@ -373,12 +387,14 @@
             hide('chart-card');
             show('string-values-card');
             endpointCol.style.display = data.multi_endpoint ? '' : 'none';
-            const tbody = el('string-values-table-body');
-            tbody.innerHTML = data.data.map(item => {
-              const time = luxon.DateTime.fromISO(item.t).toFormat('dd.MM.yyyy HH:mm:ss');
-              const endpointCell = data.multi_endpoint ? `<td>${item.endpoint}</td>` : '';
-              return `<tr><td>${time}</td>${endpointCell}<td>${item.y}</td></tr>`;
-            }).join('');
+            const rows = data.data.map(item => {
+              const row = document.createElement('tr');
+              row.append(cell(luxon.DateTime.fromISO(item.t).toFormat('dd.MM.yyyy HH:mm:ss')));
+              if (data.multi_endpoint) row.append(cell(item.endpoint));
+              row.append(cell(item.y));
+              return row;
+            });
+            el('string-values-table-body').replaceChildren(...rows);
             renderPagination(data, 'values-pagination-controls', 'values-pagination-info', 'changePage');
           }
         } else {
@@ -406,26 +422,39 @@
     updateExportLink();
   }
 
+  function eventDataItem(key, value) {
+    const item = document.createElement('li');
+    item.className = 'event-data-item';
+    const keyEl = document.createElement('span');
+    keyEl.className = 'event-data-key';
+    keyEl.textContent = `${key}:`;
+    item.append(keyEl, ' ');
+    if (Array.isArray(value)) {
+      item.append(badge(`${value.length} elements`, 'bg-blue-lt'));
+    } else {
+      if (typeof value === 'string' && value.startsWith('<raw:')) {
+        item.append(badge('raw', 'bg-yellow-lt'), ' ');
+      }
+      item.append(String(value));
+    }
+    return item;
+  }
+
   function updateEventTable(data) {
-    el('event-table-body').innerHTML = data.events.map(e => {
-      const time = luxon.DateTime.fromISO(e.time).toFormat('dd.MM.yyyy HH:mm:ss');
-      const dataHtml = Object.entries(e.data).map(([k, v]) => {
-        if (Array.isArray(v)) {
-          return `<li class="event-data-item"><span class="event-data-key">${k}:</span> <span class="badge bg-blue-lt">${v.length} elements</span></li>`;
-        }
-        const isRaw = typeof v === 'string' && v.startsWith('<raw:');
-        return `<li class="event-data-item">
-          <span class="event-data-key">${k}:</span>
-          ${isRaw ? `<span class="badge bg-yellow-lt">raw</span> ${v}` : v}
-        </li>`;
-      }).join('');
-      return `<tr>
-        <td class="text-nowrap align-top">${time}</td>
-        <td class="text-nowrap align-top">${e.endpoint}</td>
-        <td class="align-top"><span class="badge bg-green-lt">${e.type}</span></td>
-        <td class="w-100 align-top"><ul class="event-data-list">${dataHtml}</ul></td>
-      </tr>`;
-    }).join('');
+    const rows = data.events.map(e => {
+      const list = document.createElement('ul');
+      list.className = 'event-data-list';
+      list.append(...Object.entries(e.data).map(([k, v]) => eventDataItem(k, v)));
+      const row = document.createElement('tr');
+      row.append(
+        cell(luxon.DateTime.fromISO(e.time).toFormat('dd.MM.yyyy HH:mm:ss'), 'text-nowrap align-top'),
+        cell(e.endpoint, 'text-nowrap align-top'),
+        cell(badge(e.type, 'bg-green-lt'), 'align-top'),
+        cell(list, 'w-100 align-top'),
+      );
+      return row;
+    });
+    el('event-table-body').replaceChildren(...rows);
   }
 
   function renderPagination(data, controlsId, infoId, onPage) {

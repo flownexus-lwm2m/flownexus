@@ -202,6 +202,13 @@
   const show = id => { el(id).style.display = 'block'; };
   const hide = id => { el(id).style.display = 'none'; };
 
+  function cell(content, className) {
+    const td = document.createElement('td');
+    if (className) td.className = className;
+    td.append(content);
+    return td;
+  }
+
   function updateSortIcons(sort, dir) {
     document.querySelectorAll('.sort-icon').forEach(icon => { icon.className = 'sort-icon'; });
     const active = el(`sort-${sort}`);
@@ -329,21 +336,21 @@
   }
 
   function renderEventTable(data) {
-    const tbody = el('event-table-body');
-    tbody.innerHTML = data.events.map(e => {
-      const time = luxon.DateTime.fromISO(e.time).toFormat('dd.MM.yyyy HH:mm:ss');
-      const selected = selectedEventId == e.id ? ' is-selected' : '';
-      return `<tr class="pm-row${selected}" data-event-id="${e.id}">
-        <td class="text-nowrap">${time}</td>
-        <td class="text-nowrap">${e.site}</td>
-        <td class="text-nowrap">${e.endpoint}</td>
-        <td>${e.sample_count}</td>
-      </tr>`;
-    }).join('');
-
-    tbody.querySelectorAll('.pm-row').forEach(row => {
+    const rows = data.events.map(e => {
+      const row = document.createElement('tr');
+      row.className = 'pm-row';
+      row.classList.toggle('is-selected', selectedEventId == e.id);
+      row.dataset.eventId = e.id;
+      row.append(
+        cell(luxon.DateTime.fromISO(e.time).toFormat('dd.MM.yyyy HH:mm:ss'), 'text-nowrap'),
+        cell(e.site, 'text-nowrap'),
+        cell(e.endpoint, 'text-nowrap'),
+        cell(e.sample_count),
+      );
       row.addEventListener('click', () => selectEvent(row.dataset.eventId));
+      return row;
     });
+    el('event-table-body').replaceChildren(...rows);
   }
 
   async function selectEvent(eventId) {
