@@ -32,12 +32,16 @@
         name: static
       tags: [static]
 
-    - name: Deploy container stack
-      ansible.builtin.import_role:
-        name: stack
-      tags: [stack]
-
     - name: Configure observability
       ansible.builtin.import_role:
         name: observability
       tags: [observability]
+
+    - name: Flush observability handlers before starting stack
+      ansible.builtin.meta: flush_handlers
+      tags: [observability]
+
+    - name: Deploy container stack
+      ansible.builtin.import_role:
+        name: stack
+      tags: [stack]
