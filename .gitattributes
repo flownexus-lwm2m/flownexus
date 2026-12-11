@@ -1,2 +1,4 @@
 # Collapse the lock file in pull request diffs
 uv.lock linguist-generated=true
+# Browser libraries written by devtools/vendor_frontend.py
+server/django/staticfiles/vendor/** linguist-vendored

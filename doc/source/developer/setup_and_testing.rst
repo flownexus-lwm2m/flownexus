@@ -132,6 +132,17 @@ The ``Makefile`` targets mirror the read-only CI workflow
        Without Chrome, run
        ``uv run --group browser playwright install chromium`` and then
        ``make test-browser BROWSER_ARGS=``.
+   * - ``make vendor-frontend``
+     - Runs ``devtools/vendor_frontend.py``: downloads the npm packages
+       pinned in ``devtools/vendor_frontend.json``, verifies each tarball
+       against the pinned and the registry ``dist.integrity`` (SHA-512), and
+       rewrites ``server/django/staticfiles/vendor/`` with the listed files, a
+       ``LICENSE``, and a ``VERSION`` file per package. It strips
+       ``sourceMappingURL`` comments because the source maps are not
+       vendored, so the vendored files differ from the npm files.
+       ``devtools/vendor_frontend.py --outdated`` compares the manifest with
+       the latest npm releases, and ``--check`` rebuilds the files in a
+       temporary directory and fails if they differ from the vendored tree.
    * - ``make test-leshan``
      - Runs Leshan Maven unit tests inside the ``Containerfile`` Maven image
        (needs Podman or Docker; no local Java required).

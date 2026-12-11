@@ -21,7 +21,8 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 	test-django test-browser test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
 	checkpatch build-sim test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
-	doc run-mock run-mock-multi-site server-build server-run deploy release
+	doc run-mock run-mock-multi-site vendor-frontend server-build server-run \
+	deploy release
 
 # --- CI workflows ---
 
@@ -204,6 +205,10 @@ run-mock:
 # Start mock environment with multi-site scenario for RBAC testing
 run-mock-multi-site:
 	uv run --group mock python devtools/mock/run_full_stack.py --scenario multi-site --fresh
+
+# Download the pinned browser libraries into server/django/staticfiles/vendor
+vendor-frontend:
+	python3 devtools/vendor_frontend.py
 
 # Build the server containers with the current git version
 server-build:

@@ -1,0 +1,75 @@
+[
+  {
+    "package": "@tabler/core",
+    "version": "1.8.2",
+    "integrity": "sha512-81QEqbxAVnUX/yr/uy8nmEPes1344uNDAg4c/vArQkSv3xBtmhasrn59KK+7DPxqdWLx1KwI3upSE9nZip0juA==",
+    "dir": "tabler",
+    "files": [
+      "dist/css/tabler.min.css",
+      "dist/js/tabler.min.js",
+      "dist/js/tabler-theme.min.js"
+    ],
+    "license_url": "https://raw.githubusercontent.com/tabler/tabler/%40tabler/core%401.8.2/LICENSE",
+    "license_sha256": "4f88a82d13be3c5c63a12c5631eae914aa4381b6dc17641bf1ab85f3f8f6c8a5"
+  },
+  {
+    "package": "htmx.org",
+    "version": "2.0.11",
+    "integrity": "sha512-Thx/WtpeOQqSrqBCw/A1cwGJGg4UrVa3+sW0GmrM3p4gJgO89ecH4qtbnyzDDWFvBTqjnIMCgELTNt636dtamA==",
+    "dir": "htmx",
+    "files": [
+      "dist/htmx.min.js"
+    ],
+    "license": "LICENSE"
+  },
+  {
+    "package": "htmx-ext-sse",
+    "version": "2.2.4",
+    "integrity": "sha512-LJmxVhykyflBWgh5PvbRidcyuqMHlgfajmmzumvKctv9puvsufeH6OaejSMZTNTnEI8O2wXXn4ZZtBdpEMqmEQ==",
+    "dir": "htmx-ext-sse",
+    "files": [
+      "dist/sse.min.js"
+    ],
+    "license": "LICENSE"
+  },
+  {
+    "package": "chart.js",
+    "version": "4.6.3",
+    "integrity": "sha512-KbF9XJ3USE/eqhh5yNJh5fNIu/yDtVabYaNk2SueG86wpmN4XPAp+EAiOsTMQWdvnhUEDfvqd3RJuM37cWEKXg==",
+    "dir": "chart.js",
+    "files": [
+      "dist/chart.umd.min.js"
+    ],
+    "license": "LICENSE.md"
+  },
+  {
+    "package": "luxon",
+    "version": "3.7.2",
+    "integrity": "sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew==",
+    "dir": "luxon",
+    "files": [
+      "build/global/luxon.min.js"
+    ],
+    "license": "LICENSE.md"
+  },
+  {
+    "package": "chartjs-adapter-luxon",
+    "version": "1.3.1",
+    "integrity": "sha512-yxHov3X8y+reIibl1o+j18xzrcdddCLqsXhriV2+aQ4hCR66IYFchlRXUvrJVoxglJ380pgytU7YWtoqdIgqhg==",
+    "dir": "chartjs-adapter-luxon",
+    "files": [
+      "dist/chartjs-adapter-luxon.umd.min.js"
+    ],
+    "license": "LICENSE.md"
+  },
+  {
+    "package": "vanilla-calendar-pro",
+    "version": "3.4.3",
+    "integrity": "sha512-OoaZ/gsNlX7Ldv8kDrHRgiMvepPlaC10O5IZys5UWjxYJSJ0l7ouHlxkCKwSvQFZa7iNtcWlMGRVb4hL6jveew==",
+    "dir": "vanilla-calendar-pro",
+    "files": [
+      "index.js"
+    ],
+    "license": "LICENSE"
+  }
+]
