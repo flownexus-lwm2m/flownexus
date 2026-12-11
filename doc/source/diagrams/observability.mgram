@@ -2,7 +2,7 @@ component horizontal
 size medium
 
 node sources col=0 row=0 : Log Sources {
-  component containers col=0 row=0 : Containers | timescaledb, | django, celery, | leshan, redis
+  component containers col=0 row=0 : Containers | timescaledb, | django, celery, | leshan, valkey
   component journald col=0 row=1 : journald | 256M cap
   component nginx_logs col=1 row=1 : nginx Logs | JSON & error
 }

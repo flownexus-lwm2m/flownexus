@@ -59,12 +59,12 @@ Django owns:
   ``POST`` handlers that require Global Admin access must check
   ``request.user.is_superuser`` themselves.
 
-Celery Worker and Redis
-.......................
+Celery Worker and Valkey
+........................
 
 Because constrained LwM2M endpoints can take several seconds to answer CoAP
 requests, Django never sends downlink commands synchronously inside web
-requests. Celery runs with ``-P gevent -c 100`` backed by Redis so many
+requests. Celery runs with ``-P gevent -c 100`` backed by Valkey so many
 in-flight HTTP calls to Leshan wait concurrently with low memory overhead.
 Because tasks wait up to 10 s for Leshan HTTP responses, tasks release open
 database connections back to the pool (``core.db.release_db_connections``,

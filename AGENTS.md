@@ -3,9 +3,9 @@
 ## Overview
 flownexus is an LwM2M device management framework. Zephyr devices (or the
 mock) talk LwM2M to a Leshan server, which forwards data to a Django backend
-(`sensordata` ingest, Celery, Redis) with a Tabler frontend.
+(`sensordata` ingest, Celery, Valkey) with a Tabler frontend.
 
-- `server/`: Leshan, Django, Redis, observability, compose files
+- `server/`: Leshan, Django, Valkey, observability, compose files
 - `devtools/`: mock devices, Zephyr simulation and E2E, release script
 - `contract/`: Leshan contract
 - `deploy/`: Ansible deployment

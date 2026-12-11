@@ -58,7 +58,7 @@ Every JSON log record must include these required fields:
   Celery, and Leshan; second precision with host timezone offset from nginx
   ``$time_iso8601``).
 - ``level``: ``DEBUG``, ``INFO``, ``WARNING``, or ``ERROR``.
-- ``service``: ``django``, ``celery``, ``leshan``, ``redis``, ``timescaledb``,
+- ``service``: ``django``, ``celery``, ``leshan``, ``valkey``, ``timescaledb``,
   ``db-backup``, or ``nginx``.
 - ``category``: ``ops`` or ``audit``.
 - ``event``: Stable dot-separated ``snake_case`` identifier (for example

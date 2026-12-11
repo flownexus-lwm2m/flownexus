@@ -15,7 +15,7 @@ Zephyr ``native_sim`` device.
 Option 1: Mock Stack (Fastest)
 ------------------------------
 
-The mock environment runs Redis, an ephemeral ``tmpfs``-backed TimescaleDB
+The mock environment runs Valkey, an ephemeral ``tmpfs``-backed TimescaleDB
 container, VictoriaLogs (``ops`` and ``audit``), Vector, Django, Celery, and a
 Python device simulator without requiring Leshan or hardware. A working
 container runtime (Podman or Docker) is required.
@@ -60,7 +60,7 @@ Option 2: Container Stack and Zephyr ``native_sim``
 
 The full server stack runs as five containers defined in ``server/compose.yml``
 without source mounts, matching production: TimescaleDB, Leshan, Django web
-server, Celery worker, and Redis (see :ref:`dev-architecture` for component
+server, Celery worker, and Valkey (see :ref:`dev-architecture` for component
 runtimes). TimescaleDB mounts a host volume for its PostgreSQL data directory,
 and both Django containers mount the host volume for firmware binaries.
 
@@ -69,8 +69,8 @@ and both Django containers mount the host volume for firmware binaries.
 
 ``server/leshan/Containerfile`` builds the Leshan image,
 ``server/django/Dockerfile.django`` builds the Django and Celery image, and
-``server/redis/Dockerfile.redis`` builds the Redis image. TimescaleDB uses the
-pinned ``timescale/timescaledb`` image specified in ``server/compose.yml``.
+``server/valkey/Dockerfile.valkey`` builds the Valkey image. TimescaleDB uses
+the pinned ``timescale/timescaledb`` image specified in ``server/compose.yml``.
 
 Build and start the five containers:
 

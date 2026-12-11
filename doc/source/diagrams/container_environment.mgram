@@ -6,15 +6,15 @@ node compose : Podman Compose (flownexus-network) {
   component django col=1 row=0 : Django | :8000
   component celery col=1 row=1 : Celery | worker
   component timescaledb col=2 row=0 : TimescaleDB | :5432
-  component redis col=2 row=1 : Redis | :6379
+  component valkey col=2 row=1 : Valkey | :6379
 }
 
 block storage : Volumes | DB & FW
 
 link leshan -> django : HTTP/JSON
 uses celery.w -> leshan.s : cmds
-uses django.s -> redis.n : broker
-uses celery.e -> redis.w : broker
+uses django.s -> valkey.n : broker
+uses celery.e -> valkey.w : broker
 uses django -> timescaledb : SQL
 uses celery.n -> timescaledb.w : SQL
 uses timescaledb -> storage

@@ -15,7 +15,7 @@ node loopback col=2 row=0 : Localhost (127.0.0.1) {
 
 node container col=2 row=1 : Podman {
   component leshan col=0 row=0 : Leshan | :8080 (no auth)
-  component queue col=0 row=1 : Celery & Redis | no auth
+  component queue col=0 row=1 : Celery & Valkey | no auth
   component db col=0 row=2 : TimescaleDB | :5432 (db.env)
 }
 

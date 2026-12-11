@@ -95,10 +95,13 @@ Django and Celery
      - Base URL of the Leshan command API.
    * - ``CELERY_BROKER_URL``
      - ``redis://localhost:6379/0``
-     - Redis broker URL for Celery.
+     - Valkey broker URL for Celery. The URL keeps the ``redis://`` scheme
+       because Celery and Kombu select the Redis Serialization Protocol (RESP)
+       driver by URL scheme and have no ``valkey://`` scheme.
    * - ``CELERY_RESULT_BACKEND``
      - ``redis://localhost:6379/0``
-     - Redis result backend URL for Celery.
+     - Valkey result backend URL for Celery (``redis://`` scheme, as for
+       ``CELERY_BROKER_URL``).
    * - ``LOG_LEVEL``
      - ``INFO``
      - Log level for flownexus loggers (``core``, ``sensordata``, ``frontend``,
@@ -324,7 +327,7 @@ host ``vector`` systemd service:
 - ``flownexus-timescaledb``: TimescaleDB (PostgreSQL 17) database on
   ``podman-flownexus-network`` (not published on the host), reading
   ``~flownexus/.config/flownexus/db.env``.
-- ``flownexus-redis``: Celery broker.
+- ``flownexus-valkey``: Valkey Celery broker.
 - ``flownexus-leshan``: Lightweight M2M (LwM2M) server, publishes
   ``5683/udp``.
 - ``flownexus-django``: Web application (``web`` command of the Django image).

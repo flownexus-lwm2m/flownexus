@@ -18,7 +18,7 @@ Log Collection Pipeline
 
 Production runs two rootless VictoriaLogs instances, a host Vector service, and
 a localhost-only read-only nginx proxy. All flownexus containers
-(``timescaledb``, ``django``, ``celery``, ``leshan``, and ``redis``), the
+(``timescaledb``, ``django``, ``celery``, ``leshan``, and ``valkey``), the
 ``flownexus-db-backup`` service, and the 5-minute ``flownexus-host-metrics``
 snapshot timer (reporting RAM, swap, disk, database size, active/idle
 connections, and chunk counts as structured JSON) write to ``journald``
@@ -32,7 +32,7 @@ connections, and chunk counts as structured JSON) write to ``journald``
 Vector reads the seven ``flownexus-*`` user units from ``journald`` (plus systemd
 lifecycle events for those units and both VictoriaLogs instances) and tails the
 nginx log files. It parses JSON lines into native fields, wraps plain-text
-lines from ``timescaledb``, ``redis``, ``db-backup``, and nginx ``error.log``
+lines from ``timescaledb``, ``valkey``, ``db-backup``, and nginx ``error.log``
 with ``service`` attached, sends all events (including ``category == "audit"``)
 to ``victorialogs-ops`` so operational traces show a complete timeline, and
 mirrors ``category == "audit"`` events to ``victorialogs-audit`` using

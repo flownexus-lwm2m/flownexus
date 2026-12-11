@@ -152,12 +152,12 @@ The ``Makefile`` targets mirror the read-only CI workflow
      - Checks the Leshan image against the golden files in
        ``contract/leshan/``.
    * - ``make image-smoke-test``
-     - Starts ``tmpfs``-backed TimescaleDB, Django, Redis, and Leshan images on
-       a private network and verifies ``/healthz``, static files, Celery
-       through Redis, and Leshan health from Django.
+     - Starts ``tmpfs``-backed TimescaleDB, Django, Valkey, and Leshan images
+       on a private network and verifies ``/healthz``, static files, Celery
+       through Valkey, and Leshan health from Django.
    * - ``make test-e2e``
      - Runs full-stack E2E scenarios with ``native_sim`` against isolated
-       ``tmpfs``-backed TimescaleDB, Django, Redis, Celery, and Leshan
+       ``tmpfs``-backed TimescaleDB, Django, Valkey, Celery, and Leshan
        instances.
    * - ``make build-renode`` / ``make test-fota-renode``
      - Builds signed ``nucleo_h753zi`` MCUboot images and runs Tier-2 Renode
@@ -203,7 +203,7 @@ Pushing a ``v*`` tag runs ``.github/workflows/release.yml`` in five stages:
 1. **Full CI gate:** Calls ``ci.yml`` with ``run_renode: true`` (unit tests,
    compliance, documentation, deployment lint, Zephyr builds, contract checks,
    image smoke tests, E2E scenarios, and Tier-2 Renode MCUboot FOTA tests).
-2. **Publish images:** Only after all ``ci`` jobs pass, pushes Django, Redis,
+2. **Publish images:** Only after all ``ci`` jobs pass, pushes Django, Valkey,
    and Leshan images to GHCR as
    ``ghcr.io/<owner>/flownexus-<service>:vX.Y.Z`` and ``sha-<short sha>``,
    where ``<owner>`` is the lowercase repository owner.

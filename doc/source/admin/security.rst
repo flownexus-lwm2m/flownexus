@@ -51,7 +51,7 @@ Known Limitations
   Application Protocol (CoAP) traffic reaches Leshan without Datagram Transport
   Layer Security (DTLS). Restrict access at the firewall or network layer if
   your deployment requires device-level transport protection.
-- **Trusted container network:** Leshan's command API (``:8080``) and Redis
+- **Trusted container network:** Leshan's command API (``:8080``) and Valkey
   (``:6379``) have no authentication; isolation relies on the private Podman
   network and ``ufw``. TimescaleDB (``:5432``) requires the password from
   ``db.env`` and is reachable only on the private Podman network (not published

@@ -7,7 +7,7 @@ block user col=0 row=1 : User | Web / API
 node server col=1 : flownexus Server {
   component leshan col=0 row=0 : Leshan | LwM2M Server
   component nginx col=0 row=1 detail=production_routing.mgram : nginx | Proxy & OTA
-  component queue col=1 row=0 detail=operation_state_machine.mgram : Queue | Celery & Redis
+  component queue col=1 row=0 detail=operation_state_machine.mgram : Queue | Celery & Valkey
   component django col=1 row=1 : Django | Web & API
   component logs col=2 row=0 detail=observability.mgram : Logs | VictoriaLogs
   component storage col=2 row=1 detail=database_model.mgram : Storage | TimescaleDB | & Firmware
