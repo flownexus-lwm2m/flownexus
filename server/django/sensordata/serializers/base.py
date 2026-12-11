@@ -13,6 +13,7 @@ from rest_framework import serializers
 from core.logging import get_logger
 
 from ..fota import on_device_firmware_version, on_object5_report
+from ..live_events import publish_endpoint_change
 from ..models import Event, Resource, ResourceType
 
 log = get_logger(__name__)
@@ -151,6 +152,8 @@ class HandleResourceMixin:
 
     def flush_resources(self):
         """Persist buffered resources idempotently without keeping empty events."""
+        endpoints = {res.endpoint.pk: res.endpoint for res in self._unattached_resources}
+        endpoints |= {ev.endpoint.pk: ev.endpoint for ev, res in self._pending_events if res}
         if self._unattached_resources:
             unattached = self._unattached_resources
             self._unattached_resources = []
@@ -179,6 +182,8 @@ class HandleResourceMixin:
                     ev.pk = None
                     if self.event is ev:
                         self.event = None
+        for endpoint in endpoints.values():
+            publish_endpoint_change("data", endpoint)
 
     def flush_fota(self, ep, *, from_registration_read: bool = False):
         """Process buffered Object 5 and 3/0/3 resources for this ingest batch."""

@@ -31,6 +31,7 @@ from core.logging import log_audit
 from core.middleware import UNASSIGNED_SITE_KEY
 from core.permissions import get_site_filtered_endpoints, has_site_permission
 from sensordata.fota import cancel_firmware_update, start_firmware_update
+from sensordata.live_events import publish_site_transfer
 from sensordata.models import (
     Endpoint,
     Event,
@@ -532,8 +533,10 @@ def permissions(request):
                 endpoint = device_assignment_form.cleaned_data["endpoint"]
                 previous_site = endpoint.site.name if endpoint.site else None
                 target_site = device_assignment_form.cleaned_data["site"]
+                previous_site_id = endpoint.site_id
                 endpoint.site = target_site
                 endpoint.save(update_fields=["site"])
+                publish_site_transfer([endpoint.pk], previous_site_id, target_site.pk)
                 log_audit(
                     "device.site_assigned",
                     f"Assigned device {endpoint.endpoint} to site {target_site.name}",
@@ -554,8 +557,10 @@ def permissions(request):
             if transfer_form.is_valid():
                 previous_site = endpoint.site.name if endpoint.site else None
                 target_site = transfer_form.cleaned_data["site"]
+                previous_site_id = endpoint.site_id
                 endpoint.site = target_site
                 endpoint.save(update_fields=["site"])
+                publish_site_transfer([endpoint.pk], previous_site_id, target_site.pk)
                 log_audit(
                     "device.site_transferred",
                     f"Transferred device {endpoint.endpoint} from {previous_site} "
@@ -582,6 +587,7 @@ def permissions(request):
                 )
                 assigned_pks = [pk for pk, _ in unassigned]
                 Endpoint.objects.filter(pk__in=assigned_pks, site__isnull=True).update(site=site)
+                publish_site_transfer(assigned_pks, None, site.pk)
                 for _, endpoint_name in unassigned:
                     log_audit(
                         "device.site_assigned",

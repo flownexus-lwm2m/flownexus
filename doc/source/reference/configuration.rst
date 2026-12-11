@@ -102,6 +102,19 @@ Django and Celery
      - ``redis://localhost:6379/0``
      - Valkey result backend URL for Celery (``redis://`` scheme, as for
        ``CELERY_BROKER_URL``).
+   * - ``FLOWNEXUS_EVENTS_URL``
+     - ``CELERY_BROKER_URL``
+     - Valkey URL for live update events over pub/sub (see
+       :ref:`dev-live-updates`). Set an empty value to keep events in one
+       process (tests only).
+   * - ``FLOWNEXUS_EVENTS_STREAM_MAX_SECONDS``
+     - ``600``
+     - Maximum lifetime of a live update stream in seconds. The browser then
+       reconnects, which repeats authentication and authorization.
+   * - ``FLOWNEXUS_EVENTS_MAX_STREAMS_PER_WORKER``
+     - ``500``
+     - Maximum number of open live update streams per uvicorn worker. Requests
+       above it get ``503``, and the browser falls back to polling.
    * - ``LOG_LEVEL``
      - ``INFO``
      - Log level for flownexus loggers (``core``, ``sensordata``, ``frontend``,

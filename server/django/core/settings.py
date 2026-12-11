@@ -304,6 +304,12 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = "UTC"
 
+# Live update events (core.events, core.sse) over Valkey pub/sub; an empty URL
+# keeps them in-process.
+EVENTS_URL = os.getenv("FLOWNEXUS_EVENTS_URL", CELERY_BROKER_URL).strip()
+EVENTS_STREAM_MAX_SECONDS = float(os.getenv("FLOWNEXUS_EVENTS_STREAM_MAX_SECONDS", "600"))
+EVENTS_MAX_STREAMS_PER_WORKER = int(os.getenv("FLOWNEXUS_EVENTS_MAX_STREAMS_PER_WORKER", "500"))
+
 # Password validation
 # https://docs.djangoproject.com/en/5.0/ref/settings/#auth-password-validators
 

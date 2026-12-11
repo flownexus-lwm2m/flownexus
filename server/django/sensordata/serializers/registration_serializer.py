@@ -9,6 +9,7 @@ from rest_framework import serializers
 
 from core.logging import get_logger
 
+from ..live_events import publish_endpoint_change
 from ..models import Endpoint, Resource, ResourceType
 from ..tasks import process_pending_operations, read_device_object
 
@@ -74,6 +75,7 @@ class RegistrationEventSerializer(serializers.Serializer):
             endpoint.registered = event != "unregistered"
             endpoint.last_registration_event_at = event_time
             endpoint.save(update_fields=["registered", "last_registration_event_at"])
+            publish_endpoint_change("endpoints", endpoint)
             endpoint_id = endpoint.endpoint
             if event in ("registered", "unregistered"):
                 ep_log.info(f"device.{event}", f"Device {endpoint_id} {event}")

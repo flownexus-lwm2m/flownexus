@@ -15,6 +15,7 @@ from django.views.generic.base import RedirectView
 from django.views.static import serve
 
 from core.logging import get_request_id
+from core.sse import event_stream
 
 
 @login_not_required
@@ -53,6 +54,7 @@ urlpatterns = [
         ),
     ),
     path("admin/", admin.site.urls),
+    path("events/", event_stream, name="events"),
     path("flownexus/ingest/", include("sensordata.urls")),
     path("fleet/", include("fleet.urls")),
     path("", include("frontend.urls")),

@@ -13,4 +13,7 @@ class SensordataConfig(AppConfig):
     def ready(self) -> None:
         from core.audit import connect_auth_audit_signals
 
+        from .live_events import connect_live_event_signals
+
         connect_auth_audit_signals()
+        connect_live_event_signals()

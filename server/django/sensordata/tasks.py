@@ -24,6 +24,7 @@ from .fota import (
     on_operation_failed,
     reconcile_object5_from_read,
 )
+from .live_events import publish_endpoint_change
 from .models import Endpoint, EndpointOperation, FirmwareUpdate
 
 # Check if we run in a container or locally
@@ -96,6 +97,7 @@ def send_operation(endpointOperation_id: int) -> None:
     e_ops = EndpointOperation.objects.select_related("resource_type", "endpoint").get(
         id=endpointOperation_id
     )
+    publish_endpoint_change("operations", e_ops.endpoint)
 
     resource_type = e_ops.resource_type
     ep = e_ops.endpoint.endpoint
@@ -221,6 +223,7 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
                 f"Operation {e_ops.id} status changed while in flight; skipping update",
             )
             return
+        publish_endpoint_change("operations", e_ops.endpoint)
         if e_ops.status == EndpointOperation.Status.CONFIRMED:
             on_operation_confirmed(e_ops)
         elif e_ops.status == EndpointOperation.Status.FAILED:
@@ -375,6 +378,8 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
         updated = EndpointOperation.objects.filter(
             id=op.id, status=EndpointOperation.Status.SENDING
         ).update(status=new_status, transmit_counter=new_counter)
+        if updated:
+            publish_endpoint_change("operations", endpoint)
         if not updated or new_status == EndpointOperation.Status.QUEUED:
             continue
         op_log = log.bind(

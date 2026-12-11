@@ -96,6 +96,34 @@ stuck in ``SENDING`` longer than ``STALE_SENDING_SECONDS`` (35 s) using the
 same rules: ``AMBIGUOUS`` for execute commands and Firmware Over-the-Air (FOTA)
 ``5/0/1`` writes, ``FAILED`` at 3 attempts, or ``QUEUED`` otherwise.
 
+.. _dev-live-updates:
+
+Live Updates
+------------
+
+Pages update through Server-Sent Events (SSE): the browser keeps one stream
+open on ``/events/`` and refetches the part of the page that changed. An event
+carries only a topic and endpoint IDs, never data.
+
+.. mgram:: ../diagrams/live_updates.mgram
+   :caption: Path of a change from ingest to the browser
+
+- **Publish:** Django publishes an event when the transaction of a change
+  commits. Topics have the form ``site.<site id>.<kind>``, with the kinds
+  ``endpoints``, ``data``, ``operations`` and ``firmware``. Users can
+  subscribe only to topics of their sites.
+- **Fan-out:** Each uvicorn worker keeps one Valkey subscription and sends at
+  most one message per topic per second to each open stream.
+- **No replay:** Valkey keeps no event history. After a Valkey outage, each
+  stream gets a ``resync`` event and the browser refetches all data.
+- **Limits:** Each open stream holds one thread in its worker, so a worker
+  accepts at most 500 streams and nginx at most 30 per IP address. A stream
+  ends after about 10 minutes, and the browser reconnects with a new
+  permission check.
+
+Move ``/events/`` to a separate async endpoint without the Django request
+handler only if a worker regularly has more than about 500 open streams.
+
 .. _dev-database:
 
 Database Model

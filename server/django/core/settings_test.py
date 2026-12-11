@@ -31,6 +31,9 @@ DATABASES = {
 # MD5 is not secure but is 1000x faster than PBKDF2 - acceptable for tests
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
+# Keep live update events in-process; tests run without Valkey
+EVENTS_URL = ""
+
 # Always execute Celery tasks synchronously in tests
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True

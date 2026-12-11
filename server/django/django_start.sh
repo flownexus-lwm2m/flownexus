@@ -59,6 +59,7 @@ run() {
             exec uvicorn core.asgi:application --host 0.0.0.0 --port 8000 \
                 --workers "${DJANGO_WORKERS:-2}" \
                 --no-access-log \
+                --timeout-graceful-shutdown 5 \
                 --log-config core/uvicorn_log_config.json
             ;;
         worker)

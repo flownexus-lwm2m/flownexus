@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from core.logging import get_actor, get_logger, get_request_id, log_audit, log_context
 
+from .live_events import publish_endpoint_change
 from .models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, ResourceType
 
 log = get_logger(__name__)
@@ -139,6 +140,7 @@ def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
             ).update(status=EndpointOperation.Status.CANCELLED)
             if updated:
                 op.status = EndpointOperation.Status.CANCELLED
+                publish_endpoint_change("operations", fw_update.endpoint)
 
 
 def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpdate:

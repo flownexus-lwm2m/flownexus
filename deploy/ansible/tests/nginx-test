@@ -68,6 +68,21 @@ check_login_rate_limit() {
     expect "https://$host:$https_port/admin/login/" "$host" "$https_port" 429
 }
 
+check_events_route() {
+    host="$1"
+    conf="$2"
+    expect "https://$host:$https_port/events/?topics=site.1.data" "$host" "$https_port" 502
+    block=$(sed -n '/location = \/events\/ {/,/}/p' "$conf")
+    for directive in 'proxy_buffering off;' 'proxy_http_version 1.1;' 'proxy_set_header Connection "";' \
+        'proxy_read_timeout 3600s;' 'limit_conn flownexus_events 30;'; do
+        if ! printf '%s\n' "$block" | grep -qF "$directive"; then
+            printf 'FAIL events route: missing %s\n' "$directive" >&2
+            exit 1
+        fi
+    done
+    printf 'ok   events route directives\n'
+}
+
 # $1: name, then key=value extra variables for the playbook
 run_case() {
     name="$1"
@@ -164,6 +179,7 @@ if grep -q 'root /var/www/flownexus/landing\|root /var/www/flownexus/docs' "$wor
 fi
 expect "https://dashboard.customer.test:$https_port/admin/login/" dashboard.customer.test "$https_port" 502
 check_ingest_blocked dashboard.customer.test
+check_events_route dashboard.customer.test "$work/customer.conf"
 check_login_rate_limit dashboard.customer.test
 expect "https://updates.customer.test:$https_port/binaries/test.bin" updates.customer.test "$https_port" 200
 expect "https://updates.customer.test:$https_port/" updates.customer.test "$https_port" 404

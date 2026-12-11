@@ -1,0 +1,16 @@
+sequence
+size medium
+participant leshan : Leshan
+participant pub : Django | ingest, Celery
+store valkey : Valkey | pub/sub
+participant sse : Django | uvicorn worker
+participant browser : Browser
+send browser -> sse : GET /events/ | opens SSE stream
+call leshan -> pub : ingest data
+call pub -> pub : store, commit
+send pub -> valkey : publish topic, IDs
+reply pub -> leshan : 200
+send valkey -> sse : topic, IDs
+send sse -> browser : SSE event | max. 1/s per topic
+call browser -> sse : GET partial
+reply sse -> browser : HTML
