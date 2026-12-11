@@ -1947,6 +1947,49 @@ class TestEventArrayAndRawElements:
         assert event_data["pm_press_avg"] == [100, 200]
         assert event_data["pm_press_raw"] == "<raw: 2 bytes>"
 
+    def test_json_values_all_types_shows_raw_marker_for_opaque(self, client):
+        """Values mode with All Types must not fail on OPAQUE values in the time range."""
+        client_obj, _, site = _setup_data_analysis_user()
+        ep = EndpointFactory(site=site)
+        rt_str = _make_rt("pm_result_string", "STRING")
+        rt_raw = _make_rt("pm_press_raw", "OPAQUE")
+
+        event = EventFactory(endpoint=ep, event_type="10300")
+        ResourceFactory(endpoint=ep, resource_type=rt_str, str_value="OK", event=event)
+        _make_opaque_resource(ep, rt_raw, b"\xde\xad\xbe\xef", event=event)
+        _make_opaque_resource(ep, rt_raw, None)
+
+        response = client_obj.get(
+            _data_analysis_url(
+                format="json", mode="values", endpoint="all", resource_type="all", time_range="all"
+            )
+        )
+
+        assert response.status_code == 200
+        values = sorted(item["y"] for item in response.json()["data"])
+        assert values == ["<raw: 4 bytes>", "<raw: N/A>", "OK"]
+
+    def test_json_values_opaque_type_shows_raw_marker(self, client):
+        client_obj, _, site = _setup_data_analysis_user()
+        ep = EndpointFactory(site=site)
+        rt_raw = _make_rt("pm_press_raw", "OPAQUE")
+        _make_opaque_resource(ep, rt_raw, b"\x01\x02")
+
+        response = client_obj.get(
+            _data_analysis_url(
+                format="json",
+                mode="values",
+                endpoint=ep.endpoint,
+                resource_type=rt_raw.id,
+                time_range="all",
+            )
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert [item["y"] for item in data["data"]] == ["<raw: 2 bytes>"]
+        assert data["is_numeric"] is False
+
     # ------------------------------------------------------------------
     # Excel export – array resources
     # ------------------------------------------------------------------
@@ -2062,6 +2105,20 @@ class TestEventArrayAndRawElements:
         assert ws.cell(2, col("pm_press_avg[0]")).value == 111
         assert ws.cell(2, col("pm_press_avg[1]")).value == 222
         assert ws.cell(2, col("pm_press_raw")).value == "<raw: 5 bytes>"
+
+    def test_values_export_opaque_cell_shows_raw_marker(self, client):
+        client_obj, _, site = _setup_data_analysis_user()
+        ep = EndpointFactory(site=site)
+        rt_raw = _make_rt("pm_press_raw", "OPAQUE")
+        _make_opaque_resource(ep, rt_raw, b"\x00\x01\x02")
+
+        response = client_obj.get(
+            _export_url(mode="values", endpoint=ep.endpoint, resource_type="all", time_range="all")
+        )
+
+        assert response.status_code == 200
+        ws = _wb_from_response(response).active
+        assert ws.cell(2, 3).value == "<raw: 3 bytes>"
 
     # ------------------------------------------------------------------
     # Serializer ingestion – OPAQUE data from device

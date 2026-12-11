@@ -702,15 +702,19 @@ def _filtered_events(site_endpoints, filters: DataFilters, order_by: str = "-tim
     )
 
 
+def _display_value(res: Resource) -> Any:
+    """Return the resource value, with OPAQUE bytes replaced by a size marker."""
+    if res.resource_type.data_type == ResourceType.OPAQUE:
+        size = res.get_binary_size()
+        return f"<raw: {size} bytes>" if size is not None else "<raw: N/A>"
+    return res.get_value()
+
+
 def _event_resource_data(event: Event) -> dict[str, Any]:
     """Map resource names to values; repeated names collect into a list."""
     data: dict[str, Any] = {}
     for res in event.resources.all():
-        if res.resource_type.data_type == ResourceType.OPAQUE:
-            size = res.get_binary_size()
-            value: Any = f"<raw: {size} bytes>" if size is not None else "<raw: N/A>"
-        else:
-            value = res.get_value()
+        value = _display_value(res)
         name = res.resource_type.name
         if name not in data:
             data[name] = value
@@ -757,7 +761,7 @@ def data_analysis(request):
                     "data": [
                         {
                             "t": r.timestamp_created.isoformat(),
-                            "y": r.get_value(),
+                            "y": _display_value(r),
                             "endpoint": r.endpoint.endpoint,
                         }
                         for r in page_obj
@@ -862,7 +866,7 @@ def data_analysis_export(request):
 
         for r in rows:
             ts = r.timestamp_created.strftime("%Y-%m-%d %H:%M:%S") if r.timestamp_created else ""
-            val = r.get_value()
+            val = _display_value(r)
             rt_name = r.resource_type.name if r.resource_type else ""
             if multi_endpoint:
                 ws.append([ts, r.endpoint.endpoint, rt_name, val])
