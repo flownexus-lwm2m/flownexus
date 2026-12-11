@@ -19,6 +19,7 @@ sources:
         - flownexus-leshan.service
         - flownexus-redis.service
         - flownexus-db-backup.service
+        - flownexus-host-metrics.service
 
   flownexus_systemd_lifecycle:
     type: journald
@@ -31,6 +32,7 @@ sources:
         - flownexus-leshan.service
         - flownexus-redis.service
         - flownexus-db-backup.service
+        - flownexus-host-metrics.service
         - flownexus-victorialogs-ops.service
         - flownexus-victorialogs-audit.service
 
@@ -69,6 +71,8 @@ transforms:
         "redis"
       } else if unit == "flownexus-db-backup.service" {
         "db-backup"
+      } else if unit == "flownexus-host-metrics.service" {
+        "host-metrics"
       } else {
         "unknown"
       }
@@ -146,6 +150,8 @@ transforms:
         "redis"
       } else if unit == "flownexus-db-backup.service" {
         "db-backup"
+      } else if unit == "flownexus-host-metrics.service" {
+        "host-metrics"
       } else if unit == "flownexus-victorialogs-ops.service" {
         "victorialogs-ops"
       } else if unit == "flownexus-victorialogs-audit.service" {

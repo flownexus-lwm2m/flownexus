@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# {{ ansible_managed }}
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+DB_CONTAINER = os.environ.get("DB_CONTAINER", "flownexus-timescaledb")
+CONTAINER_RUNTIME = os.environ.get("CONTAINER_RUNTIME", "podman")
+DB_USER = os.environ.get("POSTGRES_USER", "{{ flownexus_db_user }}")
+DB_NAME = os.environ.get("POSTGRES_DB", "{{ flownexus_db_name }}")
+
+DB_QUERY = """
+SELECT
+    round(pg_database_size(current_database()) / 1048576.0, 2),
+    (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'active'),
+    (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle'),
+    (SELECT count(*) FROM timescaledb_information.chunks WHERE hypertable_name = 'sensordata_resource'),
+    (SELECT count(*) FROM timescaledb_information.chunks WHERE hypertable_name = 'sensordata_resource' AND is_compressed);
+"""
+
+
+def read_meminfo() -> dict[str, int]:
+    values: dict[str, int] = {}
+    for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].endswith(":"):
+            values[parts[0][:-1]] = int(parts[1])
+    total_kib = values.get("MemTotal", 0)
+    avail_kib = values.get("MemAvailable", 0)
+    swap_total_kib = values.get("SwapTotal", 0)
+    swap_free_kib = values.get("SwapFree", 0)
+    return {
+        "mem_total_mib": total_kib // 1024,
+        "mem_used_mib": max(total_kib - avail_kib, 0) // 1024,
+        "mem_avail_mib": avail_kib // 1024,
+        "swap_used_mib": max(swap_total_kib - swap_free_kib, 0) // 1024,
+    }
+
+
+def read_disk(path: str = "/") -> dict[str, float | int]:
+    usage = shutil.disk_usage(path)
+    used_pct = round((usage.used / usage.total) * 100.0, 1) if usage.total else 0.0
+    return {
+        "disk_used_pct": used_pct,
+        "disk_avail_mib": usage.free // (1024 * 1024),
+    }
+
+
+def read_db_metrics() -> dict[str, float | int | None]:
+    empty: dict[str, float | int | None] = {
+        "db_size_mib": None,
+        "pg_conns_active": None,
+        "pg_conns_idle": None,
+        "chunks_total": None,
+        "chunks_compressed": None,
+    }
+    try:
+        proc = subprocess.run(
+            [
+                CONTAINER_RUNTIME,
+                "exec",
+                DB_CONTAINER,
+                "psql",
+                "-U",
+                DB_USER,
+                "-d",
+                DB_NAME,
+                "-AtF",
+                "|",
+                "-c",
+                DB_QUERY,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return empty
+    if proc.returncode != 0:
+        return empty
+    fields = proc.stdout.strip().split("|")
+    if len(fields) != 5:
+        return empty
+    try:
+        return {
+            "db_size_mib": float(fields[0]),
+            "pg_conns_active": int(fields[1]),
+            "pg_conns_idle": int(fields[2]),
+            "chunks_total": int(fields[3]),
+            "chunks_compressed": int(fields[4]),
+        }
+    except ValueError:
+        return empty
+
+
+def main() -> int:
+    mem = read_meminfo()
+    disk = read_disk("/")
+    db = read_db_metrics()
+    ts = (
+        datetime.datetime.now(datetime.timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+    msg = (
+        f"ram={mem['mem_used_mib']}/{mem['mem_total_mib']}MiB "
+        f"avail={mem['mem_avail_mib']}MiB swap={mem['swap_used_mib']}MiB "
+        f"disk={disk['disk_used_pct']}% db={db['db_size_mib']}MiB "
+        f"conns={db['pg_conns_active']}/{db['pg_conns_idle']}"
+    )
+    record = {
+        "ts": ts,
+        "level": "INFO",
+        "service": "host-metrics",
+        "category": "ops",
+        "event": "host.metrics",
+        "msg": msg,
+        **mem,
+        **disk,
+        **db,
+    }
+    print(json.dumps(record, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

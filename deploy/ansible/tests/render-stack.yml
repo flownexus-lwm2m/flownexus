@@ -47,3 +47,9 @@
         dest: "{{ output_dir }}/flownexus-db-backup.{{ item }}"
         mode: "0644"
       loop: [service, timer]
+
+    - name: Render host metrics snapshot script
+      ansible.builtin.template:
+        src: ../roles/observability/templates/flownexus-host-metrics.py.j2
+        dest: "{{ output_dir }}/flownexus-host-metrics"
+        mode: "0755"

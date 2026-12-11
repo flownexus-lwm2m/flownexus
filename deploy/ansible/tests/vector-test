@@ -235,6 +235,21 @@ tests:
           - type: vrl
             source: |
               .level == "ERROR" && .service == "db-backup" && .event == "systemd.unit_failed"
+
+  - name: host-metrics JSON snapshot preserves structured fields
+    inputs:
+      - insert_at: parse_journald
+        type: log
+        log_fields:
+          _SYSTEMD_USER_UNIT: flownexus-host-metrics.service
+          PRIORITY: "6"
+          message: '{"ts":"2026-12-11T10:00:00.000Z","level":"INFO","service":"host-metrics","category":"ops","event":"host.metrics","msg":"ram=1024/1841MiB","mem_used_mib":1024,"disk_used_pct":10.2}'
+    outputs:
+      - extract_from: parse_journald
+        conditions:
+          - type: vrl
+            source: |
+              .level == "INFO" && .service == "host-metrics" && .event == "host.metrics" && .mem_used_mib == 1024 && .disk_used_pct == 10.2
 EOF
 
 printf '%s\n' "== unit tests vector.yaml.j2"

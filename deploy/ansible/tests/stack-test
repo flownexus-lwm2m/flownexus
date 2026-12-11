@@ -285,4 +285,20 @@ ALTER ROLE :"db_user" WITH PASSWORD :'db_pass';
 SQL
 printf 'ok   psql \\getenv ALTER ROLE succeeded\n'
 
+printf '%s\n' "== verify host-metrics snapshot script against TimescaleDB"
+metrics_json=$(CONTAINER_RUNTIME="$runtime" DB_CONTAINER="$container" \
+    python3 "$rendered/flownexus-host-metrics")
+python3 - "$metrics_json" <<'PY'
+import json, sys
+rec = json.loads(sys.argv[1])
+assert rec["service"] == "host-metrics", rec
+assert rec["event"] == "host.metrics", rec
+assert rec["category"] == "ops", rec
+assert rec["level"] == "INFO", rec
+assert rec["mem_total_mib"] > 0 and rec["disk_avail_mib"] >= 0, rec
+assert rec["db_size_mib"] > 0 and rec["pg_conns_active"] >= 1, rec
+assert rec["chunks_total"] == 0 and rec["chunks_compressed"] == 0, rec
+PY
+printf 'ok   host-metrics JSON snapshot verified\n'
+
 printf '%s\n' "stack tests passed"

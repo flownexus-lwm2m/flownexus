@@ -1,0 +1,12 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+{{ ansible_managed | comment }}
+[Unit]
+Description=flownexus host and TimescaleDB metrics snapshot
+
+[Service]
+Type=oneshot
+ExecStart={{ flownexus_home }}/.local/bin/flownexus-host-metrics

@@ -18,16 +18,18 @@ Log Collection Pipeline
 
 Production runs two rootless VictoriaLogs instances, a host Vector service, and
 a localhost-only read-only nginx proxy. All flownexus containers
-(``timescaledb``, ``django``, ``celery``, ``leshan``, and ``redis``) and the
-``flownexus-db-backup`` service write to ``journald`` (containers use
-``LogDriver=journald``). Host nginx writes JSON access logs to
+(``timescaledb``, ``django``, ``celery``, ``leshan``, and ``redis``), the
+``flownexus-db-backup`` service, and the 5-minute ``flownexus-host-metrics``
+snapshot timer (reporting RAM, swap, disk, database size, active/idle
+connections, and chunk counts as structured JSON) write to ``journald``
+(containers use ``LogDriver=journald``). Host nginx writes JSON access logs to
 ``/var/log/nginx/access.json.log`` and plain-text errors to
 ``/var/log/nginx/error.log``.
 
 .. mgram:: ../diagrams/observability.mgram
    :caption: flownexus log collection, routing, and read-only operator access
 
-Vector reads the six ``flownexus-*`` user units from ``journald`` (plus systemd
+Vector reads the seven ``flownexus-*`` user units from ``journald`` (plus systemd
 lifecycle events for those units and both VictoriaLogs instances) and tails the
 nginx log files. It parses JSON lines into native fields, wraps plain-text
 lines from ``timescaledb``, ``redis``, ``db-backup``, and nginx ``error.log``

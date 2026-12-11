@@ -7,11 +7,15 @@
     XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
     DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/{{ ansible_facts.user_uid }}/bus
   block:
-    - name: Create quadlet directory
+    - name: Create observability user directories
       ansible.builtin.file:
-        path: "{{ flownexus_home }}/.config/containers/systemd"
+        path: "{{ item }}"
         state: directory
         mode: "0700"
+      loop:
+        - "{{ flownexus_home }}/.local/bin"
+        - "{{ flownexus_home }}/.config/systemd/user"
+        - "{{ flownexus_home }}/.config/containers/systemd"
 
     - name: Pull VictoriaLogs image
       containers.podman.podman_image:
@@ -37,10 +41,30 @@
       loop: [ops, audit]
       register: observability_vl_quadlets
 
+    - name: Install host metrics snapshot script
+      ansible.builtin.template:
+        src: flownexus-host-metrics.py.j2
+        dest: "{{ flownexus_home }}/.local/bin/flownexus-host-metrics"
+        mode: "0700"
+
+    - name: Install host metrics systemd units
+      ansible.builtin.template:
+        src: "flownexus-host-metrics.{{ item }}.j2"
+        dest: "{{ flownexus_home }}/.config/systemd/user/flownexus-host-metrics.{{ item }}"
+        mode: "0644"
+      loop: [service, timer]
+
     - name: Reload user systemd daemon
       ansible.builtin.systemd_service:
         daemon_reload: true
         scope: user
+
+    - name: Enable periodic host metrics timer
+      ansible.builtin.systemd_service:
+        name: flownexus-host-metrics.timer
+        scope: user
+        enabled: true
+        state: started
 
     - name: Start VictoriaLogs services
       ansible.builtin.systemd_service:
