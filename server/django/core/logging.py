@@ -21,6 +21,9 @@ _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _SAFE_EVENT_RE = re.compile(r"[^a-z0-9._-]+")
 _VALID_LOG_LEVELS = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}
 
+_SAFE_FIELD_KEYS = frozenset({"token_prefix", "token_name", "token_scope"})
+_SAFE_TOKEN_ACTOR_RE = re.compile(r"^token:(?:fnx_[A-Za-z0-9_-]{8}|unknown)$")
+
 _SENSITIVE_KEY_TOKENS = (
     "password",
     "passwd",
@@ -162,6 +165,8 @@ def client_ip(request: Any) -> str | None:
 
 def _is_sensitive_key(key: str) -> bool:
     lowered = key.lower()
+    if lowered in _SAFE_FIELD_KEYS:
+        return False
     return any(tok in lowered for tok in _SENSITIVE_KEY_TOKENS)
 
 
@@ -178,6 +183,8 @@ def redact_value(value: Any, key: str | None = None) -> Any:
     if isinstance(value, bytes | bytearray | memoryview):
         return f"<bytes:{len(value)}>"
     if isinstance(value, str):
+        if key == "actor" and _SAFE_TOKEN_ACTOR_RE.fullmatch(value):
+            return value
         return redact_text(value)
     if isinstance(value, Mapping):
         return {str(k): redact_value(v, key=str(k)) for k, v in value.items()}

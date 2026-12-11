@@ -523,3 +523,37 @@ class TestCommands:
 
         call_command("revoke_api_token", token.prefix, stdout=StringIO())
         assert client_for(raw).get(f"{BASE}/endpoints/").status_code == 401
+
+
+class TestAuditFormatting:
+    def test_token_actor_and_metadata_not_redacted_while_raw_token_is(self, site, caplog):
+        import json
+        import logging
+
+        from core import audit
+        from core.logging import JsonFormatter
+
+        token = ApiToken(site=site, name="ci-reader", scope=ApiToken.Scope.READ)
+        raw = token.generate_key()
+        token.save()
+        formatter = JsonFormatter()
+
+        with caplog.at_level(logging.INFO, logger="flownexus.audit"):
+            audit.api_token_created(token, actor="system:cli")
+            audit.api_token_rejected("unknown_token", token=None)
+            audit.api_token_rejected("revoked_or_expired", token=token)
+
+        payloads = [json.loads(formatter.format(record)) for record in caplog.records]
+        created, unknown, rejected = payloads
+
+        assert created["token_prefix"] == token.prefix
+        assert created["token_name"] == "ci-reader"
+        assert created["token_scope"] == "read"
+        assert unknown["actor"] == "token:unknown"
+        assert rejected["actor"] == f"token:{token.prefix}"
+        assert rejected["token_prefix"] == token.prefix
+
+        # A full raw secret token must still be redacted
+        from core.logging import redact_value
+
+        assert redact_value(f"token:{raw}", key="actor") == "token:[REDACTED]"
