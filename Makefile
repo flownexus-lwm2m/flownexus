@@ -18,7 +18,7 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 
 .PHONY: test-all checks system-test \
-	test-django test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
+	test-django test-browser test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
 	checkpatch build-sim test-sim build-renode leshan-image django-image redis-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site server-build server-run deploy release
@@ -58,6 +58,22 @@ test-django:
 			uv run --extra test pytest sensordata/tests/ frontend/tests.py; \
 	else \
 		cd server/django && uv run --extra test pytest sensordata/tests/ frontend/tests.py; \
+	fi
+
+# Run the Playwright browser tests against a live server with the system Chrome.
+# Without Chrome: uv run --group browser playwright install chromium, then
+# make test-browser BROWSER_ARGS=
+BROWSER_ARGS ?= --browser-channel chrome
+BROWSER_PYTEST := uv run --extra test --group browser pytest -n 0 frontend/browser_tests $(BROWSER_ARGS)
+test-browser:
+	@if [ -z "$${POSTGRES_HOST:-}" ]; then \
+		CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" TEST_DB_PORT="$(TEST_DB_PORT)" \
+			TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up && \
+		cd server/django && POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$(TEST_DB_PORT)" \
+			POSTGRES_DB=flownexus POSTGRES_USER=flownexus POSTGRES_PASSWORD=flownexus \
+			$(BROWSER_PYTEST); \
+	else \
+		cd server/django && $(BROWSER_PYTEST); \
 	fi
 
 # Run the Leshan server unit tests with the Maven image of the Containerfile.

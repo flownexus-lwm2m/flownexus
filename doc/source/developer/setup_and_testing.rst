@@ -123,6 +123,15 @@ The ``Makefile`` targets mirror the read-only CI workflow
        --reuse-db``). Starts ``devtools/test-db`` automatically when
        ``POSTGRES_HOST`` is unset; CI points ``POSTGRES_HOST`` at its
        ``timescaledb`` service container.
+   * - ``make test-browser``
+     - Runs the Playwright browser tests in
+       ``server/django/frontend/browser_tests`` against a live Django server
+       with the system Chrome (``BROWSER_ARGS`` defaults to
+       ``--browser-channel chrome``). Uses the same database as
+       ``test-django`` and is not part of ``test-unit`` or ``checks``.
+       Without Chrome, run
+       ``uv run --group browser playwright install chromium`` and then
+       ``make test-browser BROWSER_ARGS=``.
    * - ``make test-leshan``
      - Runs Leshan Maven unit tests inside the ``Containerfile`` Maven image
        (needs Podman or Docker; no local Java required).

@@ -73,6 +73,10 @@ deploy = [
 mock = [
     "pyyaml>=6.0",
 ]
+# Browser tests (make test-browser)
+browser = [
+    "pytest-playwright>=0.10.0",
+]
 
 [tool.uv]
 default-groups = []
@@ -105,6 +109,7 @@ DJANGO_SETTINGS_MODULE = "core.settings_test"
 python_files = ["test_*.py", "*_test.py", "tests.py"]
 markers = [
     "e2e: local Django, Redis, Celery, Leshan, and native_sim workflow tests",
+    "browser: Playwright tests against a live Django server (make test-browser)",
 ]
 # Enable parallel execution and database reuse for speed
 addopts = "-n auto --reuse-db"
