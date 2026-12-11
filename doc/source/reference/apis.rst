@@ -6,12 +6,12 @@
 APIs Overview
 =============
 
-flownexus exposes internal HTTP interfaces for Leshan ingest, device commands,
-host-local inspection, and log queries. There is no external public device REST
-API yet.
+flownexus exposes the public device API for customer integrations, and
+internal HTTP interfaces for Leshan ingest, device commands, host-local
+inspection, and log queries.
 
 .. mgram:: ../diagrams/api_overview.mgram
-   :caption: Internal HTTP APIs, callers, paths, ports, and authentication boundaries
+   :caption: HTTP APIs, callers, paths, ports, and authentication boundaries
 
 .. list-table:: flownexus HTTP Interfaces
    :header-rows: 1
@@ -21,6 +21,10 @@ API yet.
      - Base Path and Port
      - Authentication
      - Documentation
+   * - Public Device API
+     - ``/api/v1/`` on the dashboard host
+     - Site API token (``Authorization: Bearer fnx_...``)
+     - :doc:`public_api`, :doc:`public_api_redoc` (OpenAPI / ReDoc)
    * - Django Internal API
      - ``/flownexus/ingest/`` on ``127.0.0.1:8000``
      - ``X-Flownexus-Token`` (ingest) or Global Admin (``endpoints/``)
@@ -49,4 +53,6 @@ Global Admin account in all modes and are reachable only on the host (see
 .. toctree::
    :maxdepth: 1
 
+   public_api
+   public_api_redoc
    api_redoc

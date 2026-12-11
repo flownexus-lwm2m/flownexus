@@ -27,15 +27,18 @@ fail-closed production defaults:
   blocks ``/flownexus/ingest`` on the dashboard host with HTTP ``403``, and
   rate-limits ``/accounts/login/`` and ``/admin/login/`` to 10 requests/min per
   IP address (burst 10, HTTP ``429``), and limits ``/events/`` to 30 open
-  connections per IP address (HTTP ``429``).
+  connections per IP address (HTTP ``429``). It limits ``/api/`` to
+  10 requests/s per IP address (burst 20, HTTP ``429``).
 - **Internal API access:** ``/flownexus/ingest/endpoints/`` requires a Global
   Admin account in all modes and is reachable only on the host. Leshan
   authenticates ingest requests to Django with ``FLOWNEXUS_LESHAN_TOKEN``
   (see :doc:`/reference/leshan_contract`); on a token mismatch Django returns
   ``403`` and Leshan drops the request without retry.
 - **Dashboard authentication:** Every web page requires a logged-in user. Apart
-  from the login pages and token-authenticated ingest routes, only ``/healthz``,
-  ``/favicon.ico``, and the debug media route for ``/binaries/`` are public.
+  from the login pages, token-authenticated ingest routes, and ``/api/v1/``
+  (site API tokens, see :doc:`/reference/public_api`), only ``/healthz``,
+  ``/favicon.ico``, ``/api/v1/schema/``, and the debug media route for
+  ``/binaries/`` are public.
   ``/events/`` returns ``403`` without a login instead of a redirect.
 - **Production Django defaults (``DJANGO_DEBUG=False``):**
 

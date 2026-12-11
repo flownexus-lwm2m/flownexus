@@ -47,7 +47,13 @@ Registration Events
 
 Leshan posts each registration change to ``/flownexus/ingest/registration``
 with the body ``{"ep": <endpoint>, "event": <event>, "time": <ISO 8601>}``.
-Golden file: ``contract/leshan/ingest/registration_lifecycle.json``.
+``registered`` and ``updated`` also carry ``"lifetime"`` (seconds) and
+``"binding_mode"`` (LwM2M binding letters, for example ``"U"``). Leshan adds
+``Q`` when the client uses queue mode, also for an LwM2M 1.1 client that
+signals it with the ``Q`` parameter. Both fields are optional; Django stores
+them on the endpoint and derives the reachability of the
+:ref:`ref-public-api` from them. Golden file:
+``contract/leshan/ingest/registration_lifecycle.json``.
 
 .. list-table:: Registration Event Handling
    :header-rows: 1

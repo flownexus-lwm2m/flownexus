@@ -41,20 +41,32 @@ html_css_files = [
     "custom.css",
 ]
 
-# The HTML build replaces reference/api_redoc with a standalone ReDoc page that
-# embeds the generated OpenAPI schema. Other builders keep the placeholder text.
-openapi_spec = "../build/generated/openapi-schema.yaml"
+# The HTML build replaces reference/api_redoc and reference/public_api_redoc with
+# standalone ReDoc pages that embed the generated OpenAPI schemas. Other
+# builders keep the placeholder text.
+openapi_specs = {
+    "reference/api_redoc": (
+        "flownexus Internal Django OpenAPI",
+        "../build/generated/openapi-schema.yaml",
+    ),
+    "reference/public_api_redoc": (
+        "flownexus Public Device API",
+        "../build/generated/openapi-public-schema.yaml",
+    ),
+}
 redoc_uri = "https://cdn.jsdelivr.net/npm/redoc@2.5.0/bundles/redoc.standalone.js"
 
 
-def redoc_page(app):
-    with open(os.path.join(app.confdir, openapi_spec), encoding="utf-8") as f:
-        spec = json.dumps(yaml.safe_load(f)).replace("</", "<\\/")
-    yield "reference/api_redoc", {"spec": spec, "redoc_uri": redoc_uri}, "redoc.html"
+def redoc_pages(app):
+    for page, (title, path) in openapi_specs.items():
+        with open(os.path.join(app.confdir, path), encoding="utf-8") as f:
+            spec = json.dumps(yaml.safe_load(f)).replace("</", "<\\/")
+        context = {"spec": spec, "redoc_uri": redoc_uri, "redoc_title": title}
+        yield page, context, "redoc.html"
 
 
 def setup(app):
-    app.connect("html-collect-pages", redoc_page)
+    app.connect("html-collect-pages", redoc_pages)
 
 
 html_theme_options = {
