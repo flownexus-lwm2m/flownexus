@@ -7,12 +7,14 @@ package lwm2m;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.Map;
 
 import org.eclipse.leshan.core.node.LwM2mNode;
 import org.eclipse.leshan.core.node.LwM2mPath;
 import org.eclipse.leshan.core.node.TimestampedLwM2mNodes;
 import org.eclipse.leshan.core.observation.Observation;
+import org.eclipse.leshan.core.request.BindingMode;
 import org.eclipse.leshan.core.request.SendRequest;
 import org.eclipse.leshan.server.registration.Registration;
 import org.eclipse.leshan.server.registration.RegistrationListener;
@@ -38,15 +40,29 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         this.mapper = mapper;
     }
 
-    private void registrationEvent(String endpoint, String event, Instant time, Boolean expired) {
+    private ObjectNode registrationEvent(String endpoint, String event, Instant time) {
         ObjectNode node = mapper.createObjectNode();
         node.put("ep", endpoint);
         node.put("event", event);
         node.put("time", time.toString());
-        if (expired != null) {
-            node.put("expired", expired);
+        return node;
+    }
+
+    /** Adds lifetime and binding mode, from which Django derives reachability. */
+    static void putReachability(ObjectNode node, Registration registration) {
+        Long lifetime = registration.getLifeTimeInSec();
+        if (lifetime != null) {
+            node.put("lifetime", lifetime);
         }
-        ingest.post(IngestClient.REGISTRATION, node, endpoint);
+        EnumSet<BindingMode> bindings = registration.getBindingMode();
+        String binding = bindings == null ? "" : BindingMode.toString(bindings);
+        // LwM2M 1.1 signals queue mode with the Q parameter instead of the binding
+        if (registration.usesQueueMode() && !binding.contains("Q")) {
+            binding += "Q";
+        }
+        if (!binding.isEmpty()) {
+            node.put("binding_mode", binding);
+        }
     }
 
     @Override
@@ -57,8 +73,10 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                 .addKeyValue("event", "device.registered")
                 .addKeyValue("device_id", endpoint)
                 .log("Device registered: {}", endpoint);
-        registrationEvent(endpoint, "registered",
-                registration.getRegistrationDate().toInstant(), null);
+        ObjectNode node = registrationEvent(endpoint, "registered",
+                registration.getRegistrationDate().toInstant());
+        putReachability(node, registration);
+        ingest.post(IngestClient.REGISTRATION, node, endpoint);
     }
 
     @Override
@@ -68,7 +86,9 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                 .addKeyValue("event", "device.updated")
                 .addKeyValue("device_id", endpoint)
                 .log("Device registration updated: {}", endpoint);
-        registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant(), null);
+        ObjectNode node = registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant());
+        putReachability(node, updatedReg);
+        ingest.post(IngestClient.REGISTRATION, node, endpoint);
     }
 
     @Override
@@ -85,7 +105,9 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                 .addKeyValue("device_id", endpoint)
                 .addKeyValue("expired", expired)
                 .log("Device unregistered: {} (expired={})", endpoint, expired);
-        registrationEvent(endpoint, "unregistered", Instant.now(), expired);
+        ObjectNode node = registrationEvent(endpoint, "unregistered", Instant.now());
+        node.put("expired", expired);
+        ingest.post(IngestClient.REGISTRATION, node, endpoint);
     }
 
     @Override
