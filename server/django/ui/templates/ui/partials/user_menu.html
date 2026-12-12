@@ -1,0 +1,22 @@
+{% load i18n %}<div class="nav-item dropdown">
+  <button type="button" class="nav-link d-flex lh-1 text-reset p-0 border-0 bg-transparent" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{% translate 'Open user menu' %}">
+    <span class="avatar avatar-sm">{{ request.user.get_username|slice:":1"|upper }}</span>
+    <span class="d-none d-xl-block ps-2 text-start">
+      <span class="d-block">{{ request.user.get_username }}</span>
+      {% if ui_role_label %}<span class="d-block mt-1 small text-secondary">{{ ui_role_label }}</span>{% endif %}
+    </span>
+  </button>
+  <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
+    {% if ui_shells %}
+    <h6 class="dropdown-header">{% translate "Switch to" %}</h6>
+    {% for shell in ui_shells %}
+    <a href="{{ shell.url }}" class="dropdown-item{% if shell.active %} active{% endif %}"{% if shell.active %} aria-current="page"{% endif %} data-ui-shell>{{ shell.label }}</a>
+    {% endfor %}
+    <div class="dropdown-divider"></div>
+    {% endif %}
+    <form method="post" action="{% url 'logout' %}">
+      {% csrf_token %}
+      <button type="submit" class="dropdown-item">{% translate "Log out" %}</button>
+    </form>
+  </div>
+</div>

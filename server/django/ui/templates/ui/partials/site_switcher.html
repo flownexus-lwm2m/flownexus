@@ -1,0 +1,14 @@
+{% load i18n %}{% if ui_site_choices %}
+<div class="dropdown mt-3 mt-lg-0">
+  <button type="button" class="btn w-100 dropdown-toggle justify-content-between" data-bs-toggle="dropdown" aria-expanded="false" data-ui-site-switcher>
+    <span class="text-truncate"><span class="visually-hidden">{% translate "Site" %}: </span>{{ ui_current_site_label }}</span>
+  </button>
+  <form method="post" action="{% url 'ui:switch_site' %}" class="dropdown-menu">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    {% for key, label in ui_site_choices %}
+    <button type="submit" name="site" value="{{ key }}" class="dropdown-item{% if key == ui_current_site_key %} active{% endif %}"{% if key == ui_current_site_key %} aria-current="true"{% endif %}>{{ label }}</button>
+    {% endfor %}
+  </form>
+</div>
+{% endif %}

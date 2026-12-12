@@ -16,6 +16,7 @@ from django.views.static import serve
 
 from core.logging import get_request_id
 from core.sse import event_stream
+from ui import customer_apps
 
 
 @login_not_required
@@ -57,6 +58,8 @@ urlpatterns = [
     path("events/", event_stream, name="events"),
     path("flownexus/ingest/", include("sensordata.urls")),
     path("fleet/", include("fleet.urls")),
+    path("ui/", include("ui.urls")),
+    *customer_apps.urlpatterns(),
     path("", include("api.urls")),
     path("", include("frontend.urls")),
     path("accounts/", include("django.contrib.auth.urls")),

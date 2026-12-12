@@ -1,0 +1,10 @@
+{% load i18n %}<div class="toast-container position-fixed bottom-0 end-0 p-3" id="ui-toasts" aria-live="polite" aria-atomic="false">
+  {% for message in messages %}
+  <div class="toast show" role="{% if message.level >= 40 %}alert{% else %}status{% endif %}" data-ui-message="{{ message.tags }}">
+    <div class="toast-body d-flex align-items-start gap-2">
+      <span class="flex-fill">{{ message }}</span>
+      <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="{% translate 'Close' %}"></button>
+    </div>
+  </div>
+  {% endfor %}
+</div>

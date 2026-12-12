@@ -49,7 +49,7 @@ test-db-up:
 test-db-down:
 	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/test-db down
 
-DJANGO_TESTS := sensordata/tests/ frontend/tests.py fleet/tests.py api/tests.py
+DJANGO_TESTS := sensordata/tests/ frontend/tests.py fleet/tests.py ui/tests/ api/tests.py
 
 # Run Django tests using uv (uses POSTGRES_HOST if set, e.g. CI services, else local tmpfs DB)
 test-django:

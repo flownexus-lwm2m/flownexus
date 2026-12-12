@@ -31,6 +31,9 @@ DATABASES = {
 # MD5 is not secure but is 1000x faster than PBKDF2 - acceptable for tests
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
+# A customer app to test discovery, mounting, and the shell switcher
+INSTALLED_APPS = [*INSTALLED_APPS, "ui.tests.sample_app"]  # noqa: F405
+
 # Keep live update events in-process; tests run without Valkey
 EVENTS_URL = ""
 

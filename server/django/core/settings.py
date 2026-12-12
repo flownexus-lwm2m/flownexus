@@ -16,6 +16,7 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 
 from core.logging import resolve_log_level
+from ui.app_discovery import discover as discover_customer_apps
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -126,6 +127,11 @@ LOGGING = {
             "level": LOG_LEVEL,
             "propagate": False,
         },
+        "ui": {
+            "handlers": ["console"],
+            "level": LOG_LEVEL,
+            "propagate": False,
+        },
         "frontend": {
             "handlers": ["console"],
             "level": LOG_LEVEL,
@@ -196,9 +202,11 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "sensordata",
+    "ui",
     "frontend",
     "fleet",
     "api",
+    *discover_customer_apps(),
 ]
 
 MIDDLEWARE = [
@@ -252,6 +260,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "frontend.context_processors.version",
                 "frontend.context_processors.site_context",
+                "ui.context_processors.ui",
             ],
         },
     },

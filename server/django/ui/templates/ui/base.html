@@ -1,0 +1,70 @@
+{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}" data-bs-theme="auto"{% block theme_attrs %}{% if ui_app.theme_primary %} data-bs-theme-primary="{{ ui_app.theme_primary }}"{% endif %}{% if ui_app.theme_base %} data-bs-theme-base="{{ ui_app.theme_base }}"{% endif %}{% endblock %}>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <meta name="ui-login-url" content="{% url 'login' %}">
+    <title>{% block title %}{% endblock %} - {% block brand_name %}{% firstof ui_app.verbose_name "flownexus" %}{% endblock %}</title>
+    <link rel="icon" href="{% block favicon %}{% static 'img/flownexus_favicon.svg' %}{% endblock %}" type="image/svg+xml">
+    <link rel="stylesheet" href="{% static 'vendor/tabler/tabler.min.css' %}">
+    <link rel="stylesheet" href="{% static 'ui/ui.css' %}">
+    <script src="{% static 'vendor/tabler/tabler-theme.min.js' %}"></script>
+    <script src="{% static 'vendor/htmx/htmx.min.js' %}" defer></script>
+    <script src="{% static 'vendor/htmx-ext-sse/sse.min.js' %}" defer></script>
+    <script src="{% static 'vendor/tabler/tabler.min.js' %}" defer></script>
+    <script src="{% static 'ui/ui.js' %}" defer></script>
+    {{ ui_client_strings|json_script:"ui-strings" }}
+    {% block head %}{% endblock %}
+  </head>
+  <body>
+    <a class="visually-hidden-focusable" href="#main">{% translate "Skip to content" %}</a>
+    <div class="page">
+      {% block sidebar %}
+      <aside class="navbar navbar-vertical navbar-expand-lg">
+        <div class="container-fluid">
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#ui-sidebar" aria-controls="ui-sidebar" aria-expanded="false" aria-label="{% translate 'Toggle navigation' %}">
+            <span class="navbar-toggler-icon"></span>
+          </button>
+          <div class="navbar-brand navbar-brand-autodark">
+            {% block brand %}
+            <a href="{% block brand_url %}{% firstof ui_app.url '/' %}{% endblock %}" class="text-reset text-decoration-none">
+              {% if ui_app.logo %}<img src="{% static ui_app.logo %}" alt="{{ ui_app.verbose_name }}" class="navbar-brand-image">{% else %}{% firstof ui_app.verbose_name "flownexus" %}{% endif %}
+            </a>
+            {% endblock %}
+          </div>
+          <div class="collapse navbar-collapse" id="ui-sidebar">
+            {% block site_switcher %}{% include "ui/partials/site_switcher.html" %}{% endblock %}
+            <ul class="navbar-nav pt-lg-3">
+              {% block navigation %}{% endblock %}
+            </ul>
+          </div>
+        </div>
+      </aside>
+      {% endblock %}
+      <div class="page-wrapper">
+        <header class="navbar navbar-expand-md d-print-none">
+          <div class="container-xl">
+            <div class="navbar-nav flex-row align-items-center order-md-last ms-auto gap-3">
+              {% include "ui/partials/live_status.html" %}
+              {% block user_menu %}{% include "ui/partials/user_menu.html" %}{% endblock %}
+            </div>
+          </div>
+        </header>
+        {% block page_header %}
+        <div class="page-header d-print-none">
+          <div class="container-xl">
+            <h1 class="page-title">{% block page_title %}{% endblock %}</h1>
+          </div>
+        </div>
+        {% endblock %}
+        <main class="page-body" id="main">
+          <div class="container-xl">
+            {% block content %}{% endblock %}
+          </div>
+        </main>
+      </div>
+    </div>
+    {% block toasts %}{% include "ui/partials/toasts.html" %}{% endblock %}
+  </body>
+</html>

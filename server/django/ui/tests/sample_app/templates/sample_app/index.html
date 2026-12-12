@@ -1,0 +1,13 @@
+{% extends "ui/base.html" %}
+{% load i18n ui %}
+
+{% block title %}{% translate "Sample" %}{% endblock %}
+{% block page_title %}{% translate "Sample" %}{% endblock %}
+
+{% block content %}
+<div{% if topics %} hx-ext="sse" sse-connect="{% url 'events' %}?topics={{ topics }}"{% endif %}>
+  <div id="sample-refresh" hx-get="{% url 'sample:index' %}" hx-trigger="ui:resync from:body" hx-select="#sample-refresh" hx-swap="outerHTML">
+    {% ui_time now %}
+  </div>
+</div>
+{% endblock %}
