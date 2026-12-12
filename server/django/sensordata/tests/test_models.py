@@ -78,11 +78,11 @@ class TestSiteMembershipModel:
     def test_site_membership_creation(self):
         user = UserFactory()
         site = SiteFactory()
-        membership = SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.USER)
+        membership = SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.VIEWER)
 
         assert membership.user == user
         assert membership.site == site
-        assert membership.role == SiteMembership.Role.USER
+        assert membership.role == SiteMembership.Role.VIEWER
         assert membership.is_admin() is False
 
     def test_site_membership_admin_role(self):
@@ -107,53 +107,37 @@ class TestSiteMembershipModel:
         SiteMembershipFactory(user=user, site=site)
 
         with pytest.raises(IntegrityError):
-            SiteMembership.objects.create(user=user, site=site, role=SiteMembership.Role.USER)
+            SiteMembership.objects.create(user=user, site=site, role=SiteMembership.Role.VIEWER)
 
-    def test_site_membership_permissions_defaults(self):
-        membership = SiteMembershipFactory()
+    def test_default_role_is_viewer_without_fleet_access(self):
+        membership = SiteMembership.objects.create(user=UserFactory(), site=SiteFactory())
 
-        assert membership.can_view_overview is True
-        assert membership.can_view_firmware is False
-        assert membership.can_view_data_analysis is True
-        assert membership.can_manage_firmware is False
-        assert membership.can_perform_operations is False
-        assert membership.can_manage_devices is False
+        assert membership.role == SiteMembership.Role.VIEWER
+        assert membership.fleet_access is False
 
-    def test_apply_role_defaults_for_admin(self):
-        membership = SiteMembership(
-            user=UserFactory(),
-            site=SiteFactory(),
-            role=SiteMembership.Role.ADMIN,
-        )
+    @pytest.mark.parametrize(
+        ("role", "operator", "admin"),
+        [("VIEWER", False, False), ("OPERATOR", True, False), ("ADMIN", True, True)],
+    )
+    def test_roles_include_lower_roles(self, role, operator, admin):
+        membership = SiteMembershipFactory(role=role)
 
-        membership.apply_role_defaults()
+        assert membership.has_role(SiteMembership.Role.VIEWER) is True
+        assert membership.has_role(SiteMembership.Role.OPERATOR) is operator
+        assert membership.has_role(SiteMembership.Role.ADMIN) is admin
+
+    @pytest.mark.parametrize(
+        ("role", "operations", "manage_firmware"),
+        [("VIEWER", False, False), ("OPERATOR", True, False), ("ADMIN", True, True)],
+    )
+    def test_legacy_permissions_follow_role(self, role, operations, manage_firmware):
+        membership = SiteMembershipFactory(role=role)
 
         assert membership.can_view_overview is True
         assert membership.can_view_firmware is True
         assert membership.can_view_data_analysis is True
-        assert membership.can_manage_firmware is True
-        assert membership.can_perform_operations is True
-        assert membership.can_manage_devices is False
-
-    def test_apply_role_defaults_for_user(self):
-        membership = SiteMembership(
-            user=UserFactory(),
-            site=SiteFactory(),
-            role=SiteMembership.Role.USER,
-            can_view_firmware=True,
-            can_manage_firmware=True,
-            can_perform_operations=True,
-            can_manage_devices=True,
-        )
-
-        membership.apply_role_defaults()
-
-        assert membership.can_view_overview is True
-        assert membership.can_view_firmware is False
-        assert membership.can_view_data_analysis is True
-        assert membership.can_manage_firmware is False
-        assert membership.can_perform_operations is False
-        assert membership.can_manage_devices is False
+        assert membership.can_perform_operations is operations
+        assert membership.can_manage_firmware is manage_firmware
 
     def test_site_membership_str(self):
         user = UserFactory(username="testuser")

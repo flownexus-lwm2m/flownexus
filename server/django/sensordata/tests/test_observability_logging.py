@@ -308,9 +308,7 @@ class TestAuthAndAccessAuditEvents:
     def test_login_success_failure_logout_and_403_audit(self, client, caplog):
         user = User.objects.create_user(username="alice", password="secret-password-123")
         site = Site.objects.create(name="SiteA")
-        SiteMembership.objects.create(
-            user=user, site=site, role=SiteMembership.Role.USER, can_view_firmware=False
-        )
+        SiteMembership.objects.create(user=user, site=site, role=SiteMembership.Role.VIEWER)
 
         with caplog.at_level(logging.INFO, logger="flownexus.audit"):
             # Failed login must not log password
@@ -323,8 +321,8 @@ class TestAuthAndAccessAuditEvents:
                 reverse("login"),
                 {"username": "alice", "password": "secret-password-123"},
             )
-            # 403 permission denied on firmware page
-            resp = client.get(reverse("frontend:firmware_list"))
+            # 403 permission denied on the permissions page
+            resp = client.get(reverse("frontend:permissions"))
             assert resp.status_code == 403
             # Logout
             client.post(reverse("logout"))
@@ -344,7 +342,7 @@ class TestAuthAndAccessAuditEvents:
         assert len(denied) == 1
         assert denied[0]["actor"] == "user:alice"
         assert denied[0]["outcome"] == "denied"
-        assert denied[0]["path"] == reverse("frontend:firmware_list")
+        assert denied[0]["path"] == reverse("frontend:permissions")
 
         logged_out = _events(caplog, "auth.logout", category="audit")
         assert len(logged_out) == 1
@@ -662,7 +660,7 @@ class TestFirmwareFotaAndCommandAuditEvents:
         admin_user = User.objects.create_superuser("bulkroot", "b@example.com", "pw123456")
         member = User.objects.create_user("bulkmember", password="pw123456")
         site = Site.objects.create(name="BulkSite")
-        SiteMembership.objects.create(user=member, site=site, role=SiteMembership.Role.USER)
+        SiteMembership.objects.create(user=member, site=site, role=SiteMembership.Role.VIEWER)
         Firmware.objects.create(version="3.0.0", binary=SimpleUploadedFile("v3.bin", b"v3"))
 
         req = RequestFactory().post("/admin/")

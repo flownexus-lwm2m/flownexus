@@ -127,10 +127,5 @@ class SiteMembershipFactory(DjangoModelFactory):
 
     user = factory.SubFactory(UserFactory)
     site = factory.SubFactory(SiteFactory)
-    role = SiteMembership.Role.USER
-    can_view_overview = True
-    can_view_firmware = factory.LazyAttribute(lambda o: o.role == SiteMembership.Role.ADMIN)
-    can_view_data_analysis = True
-    can_manage_firmware = factory.LazyAttribute(lambda o: o.role == SiteMembership.Role.ADMIN)
-    can_perform_operations = factory.LazyAttribute(lambda o: o.role == SiteMembership.Role.ADMIN)
-    can_manage_devices = False
+    role = SiteMembership.Role.VIEWER
+    fleet_access = True

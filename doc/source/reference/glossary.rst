@@ -72,5 +72,5 @@ terms referenced across the documentation with the ``:term:`` role.
      a single-tenant flownexus deployment.
 
    SiteMembership
-     Record linking a Django user to a :term:`Site` with a role (``ADMIN`` or
-     ``USER``) and six boolean view and operational permissions.
+     Record linking a Django user to a :term:`Site` with a role (``VIEWER``,
+     ``OPERATOR``, or ``ADMIN``) and a ``fleet_access`` flag for the fleet UI.

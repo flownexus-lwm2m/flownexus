@@ -80,16 +80,9 @@ def _start_downloaded_update(ep, fw) -> FirmwareUpdate:
     return fw_update
 
 
-def _login_site_admin(client, site, username: str, *, can_manage_firmware: bool = False):
+def _login_site_admin(client, site, username: str):
     user = UserFactory(username=username)
-    SiteMembershipFactory(
-        user=user,
-        site=site,
-        role=SiteMembership.Role.ADMIN,
-        can_view_firmware=True,
-        can_manage_firmware=can_manage_firmware,
-        can_perform_operations=True,
-    )
+    SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.ADMIN)
     client.force_login(user)
     return user
 
@@ -450,7 +443,7 @@ class TestFotaDispatchAndReliability:
     )
     def test_frontend_cancel_and_delete_ignore_non_integer_ids(self, client, payload):
         site = SiteFactory(name="Bad ID Site")
-        _login_site_admin(client, site, "bad_id_user", can_manage_firmware=True)
+        _login_site_admin(client, site, "bad_id_user")
 
         resp = client.post(reverse("frontend:firmware_list"), payload)
         assert resp.status_code == 302

@@ -351,7 +351,9 @@ def print_login_info(scenario_name, scenario):
             else:
                 memberships = user.get("sites", [])
                 site_names = ", ".join(site["name"] for site in memberships)
-                role = memberships[0].get("role", "USER") if memberships else "USER"
+                role = memberships[0].get("role", "VIEWER") if memberships else "VIEWER"
+                if memberships and memberships[0].get("fleet_access") is False:
+                    role = f"{role}, no fleet access"
                 role = f"{role} - {site_names}" if site_names else role
             print(f"  {username} / {password} ({role})")
     else:

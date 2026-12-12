@@ -168,18 +168,20 @@ class TestPermissions:
         assert response.status_code == 403
         assert not EndpointOperation.objects.exists()
 
-    def test_user_principal_maps_membership_flags(self, site, endpoint, types):
-        member = SiteMembershipFactory(site=site, can_perform_operations=False).user
-        principal = Principal.for_user(member)
-        assert services.get_endpoint(principal, endpoint.endpoint) == endpoint
+    def test_user_principal_maps_membership_roles(self, site, endpoint, types):
+        viewer = Principal.for_user(SiteMembershipFactory(site=site, role="VIEWER").user)
+        assert services.get_endpoint(viewer, endpoint.endpoint) == endpoint
         with pytest.raises(services.PermissionDenied):
-            services.queue_write(principal, endpoint.endpoint, "/3/0/14", "x")
+            services.queue_write(viewer, endpoint.endpoint, "/3/0/14", "x")
+        assert not viewer.endpoints(Capability.ADMIN).exists()
 
-        no_read = SiteMembershipFactory(
-            site=site, can_view_overview=False, can_view_data_analysis=False
-        ).user
+        operator = Principal.for_user(SiteMembershipFactory(site=site, role="OPERATOR").user)
+        assert operator.endpoints(Capability.OPERATE).get() == endpoint
+        assert not operator.endpoints(Capability.ADMIN).exists()
+
+        outsider = Principal.for_user(SiteMembershipFactory(role="ADMIN").user)
         with pytest.raises(services.NotFound):
-            services.get_endpoint(Principal.for_user(no_read), endpoint.endpoint)
+            services.get_endpoint(outsider, endpoint.endpoint)
 
         admin = SiteMembershipFactory(site=site, role="ADMIN").user
         assert Principal.for_user(admin).endpoints(Capability.ADMIN).get() == endpoint

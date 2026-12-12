@@ -289,41 +289,12 @@ class SiteAdmin(admin.ModelAdmin):
 
 @admin.register(SiteMembership)
 class SiteMembershipAdmin(admin.ModelAdmin):
-    list_display = (
-        "user",
-        "site",
-        "role",
-        "can_view_overview",
-        "can_view_firmware",
-        "can_view_data_analysis",
-        "can_manage_firmware",
-        "can_perform_operations",
-        "joined_at",
-    )
+    list_display = ("user", "site", "role", "fleet_access", "joined_at")
     search_fields = ("user__username", "user__email", "site__name")
-    list_filter = (
-        "role",
-        "site",
-        "can_view_overview",
-        "can_view_firmware",
-        "can_view_data_analysis",
-        "can_manage_firmware",
-        "can_perform_operations",
-    )
+    list_filter = ("role", "fleet_access", "site")
     autocomplete_fields = ["user", "site"]
     readonly_fields = ("joined_at",)
-    fieldsets = (
-        (None, {"fields": ("user", "site", "role")}),
-        (
-            "Feature Permissions",
-            {"fields": ("can_view_overview", "can_view_firmware", "can_view_data_analysis")},
-        ),
-        (
-            "Operational Permissions",
-            {"fields": ("can_manage_firmware", "can_perform_operations", "can_manage_devices")},
-        ),
-        ("Metadata", {"fields": ("joined_at",)}),
-    )
+    fields = ("user", "site", "role", "fleet_access", "joined_at")
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)

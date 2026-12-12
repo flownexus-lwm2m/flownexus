@@ -333,6 +333,15 @@ def to_bool(value: Any) -> bool:
     return bool(value)
 
 
+def legacy_membership_role(row: Any) -> str:
+    """Map a legacy role and permission flags to a role, as migration 0005 does."""
+    if str(row["role"]) == "ADMIN":
+        return "ADMIN"
+    if to_bool(row["can_perform_operations"]):
+        return "OPERATOR"
+    return "VIEWER"
+
+
 def to_bytes(value: Any) -> bytes | None:
     if value is None:
         return None
@@ -1219,37 +1228,18 @@ def migrate_sqlite_to_postgres(
                 report.table_counts["sensordata_sitemembership"] = _copy_rows(
                     cur,
                     "sensordata_sitemembership",
-                    (
-                        "id",
-                        "role",
-                        "can_view_overview",
-                        "can_view_firmware",
-                        "can_view_data_analysis",
-                        "can_manage_firmware",
-                        "can_perform_operations",
-                        "can_manage_devices",
-                        "joined_at",
-                        "site_id",
-                        "user_id",
-                    ),
+                    ("id", "role", "fleet_access", "joined_at", "site_id", "user_id"),
                     (
                         (
                             int(r["id"]),
-                            str(r["role"]),
-                            to_bool(r["can_view_overview"]),
-                            to_bool(r["can_view_firmware"]),
-                            to_bool(r["can_view_data_analysis"]),
-                            to_bool(r["can_manage_firmware"]),
-                            to_bool(r["can_perform_operations"]),
-                            to_bool(r["can_manage_devices"]),
+                            legacy_membership_role(r),
+                            True,
                             parse_sqlite_datetime(r["joined_at"], field_name="joined_at"),
                             int(r["site_id"]),
                             int(r["user_id"]),
                         )
                         for r in sqlite_conn.execute(
-                            "SELECT id, role, can_view_overview, can_view_firmware, "
-                            "can_view_data_analysis, can_manage_firmware, "
-                            "can_perform_operations, can_manage_devices, "
+                            "SELECT id, role, can_perform_operations, "
                             "joined_at, site_id, user_id "
                             "FROM sensordata_sitemembership ORDER BY id ASC"
                         )

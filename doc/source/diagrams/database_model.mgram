@@ -40,7 +40,7 @@ class user col=3 row=0 : User
 
 class membership col=3 row=1 : SiteMembership
   | role: Role
-  | perms: bool[6]
+  | fleet_access: bool
 
 class site col=3 row=2 : Site
   | name: str

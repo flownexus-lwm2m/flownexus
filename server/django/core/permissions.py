@@ -41,7 +41,7 @@ def has_site_permission(user, request_context, permission_name: str) -> bool:
     membership = getattr(request_context, "site_membership", None)
     if membership is None:
         return False
-    return bool(getattr(membership, permission_name, False))
+    return membership.has_legacy_permission(permission_name)
 
 
 def sites_with_permission(user, permission_name: str) -> QuerySet[Site]:
@@ -52,7 +52,8 @@ def sites_with_permission(user, permission_name: str) -> QuerySet[Site]:
     return Site.objects.filter(
         is_active=True,
         memberships__user=user,
-        **{f"memberships__{permission_name}": True},
+        memberships__role__in=SiteMembership.roles_with_permission(permission_name),
+        memberships__fleet_access=True,
     ).distinct()
 
 
@@ -61,7 +62,8 @@ def memberships_with_permission(user, permission_name: str) -> QuerySet[SiteMemb
     return SiteMembership.objects.filter(
         user=user,
         site__is_active=True,
-        **{permission_name: True},
+        role__in=SiteMembership.roles_with_permission(permission_name),
+        fleet_access=True,
     ).select_related("site")
 
 

@@ -351,6 +351,7 @@ def _populate_realistic_legacy_db(db_path: Path) -> dict[str, object]:
             [
                 (1, "USER", 1, 0, 1, 0, 0, 1, "2025-07-01 08:00:00", 1, 2),
                 (2, "ADMIN", 1, 0, 1, 1, 1, 0, "2025-07-02 09:00:00", 2, 2),
+                (3, "USER", 1, 1, 1, 0, 1, 0, "2025-07-03 10:00:00", 1, 1),
             ],
         )
 
@@ -740,15 +741,12 @@ class TestSqliteToPostgresMigration:
         assert operator.has_perm("sensordata.change_firmware")
         assert not operator.has_perm("sensordata.delete_firmware")
 
-        m1 = SiteMembership.objects.get(id=1)
-        assert m1.role == SiteMembership.Role.USER
-        assert m1.can_manage_devices is True
-        assert m1.can_view_firmware is False
-
-        m2 = SiteMembership.objects.get(id=2)
-        assert m2.role == SiteMembership.Role.ADMIN
-        assert m2.can_view_firmware is False
-        assert m2.can_manage_firmware is True
+        roles = {m.id: (m.role, m.fleet_access) for m in SiteMembership.objects.all()}
+        assert roles == {
+            1: (SiteMembership.Role.VIEWER, True),
+            2: (SiteMembership.Role.ADMIN, True),
+            3: (SiteMembership.Role.OPERATOR, True),
+        }
 
         endpoint_ct = ContentType.objects.get_for_model(Endpoint)
         log1 = LogEntry.objects.get(id=1)

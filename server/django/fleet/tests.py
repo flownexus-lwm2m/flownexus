@@ -27,8 +27,6 @@ class TestFleetAccess:
             user=user,
             site=SiteFactory(),
             role=SiteMembership.Role.ADMIN,
-            can_view_overview=True,
-            can_manage_devices=True,
         )
         client.force_login(user)
 

@@ -15,58 +15,70 @@ customer isolation boundaries.
 Roles and Permissions
 ---------------------
 
-Each user is assigned a role and per-site permissions for their Sites. Global
-Admins have full system access across all Sites.
+Each Site membership has a role. A higher role includes the rights of the lower
+roles. Global Admins (Django superusers) have full system access across all
+Sites.
 
-.. list-table:: Default Capabilities by Role
+.. list-table:: Capabilities by Role
    :header-rows: 1
-   :widths: 34 22 22 22
+   :widths: 34 16 16 16 18
 
    * - Capability
-     - Site User
-     - Site Admin
+     - Viewer
+     - Operator
+     - Admin
      - Global Admin
-   * - Devices tab (read-only)
+   * - Devices, Data, and Firmware tabs (read-only)
      - Yes
      - Yes
      - Yes
-   * - Data tab
      - Yes
-     - Yes
-     - Yes
-   * - Firmware tab
+   * - Perform Operations (Write/Execute) and start firmware updates
      - No
+     - Yes
      - Yes
      - Yes
    * - Manage Firmware (upload/delete)
      - No
-     - Yes
-     - Yes
-   * - Perform Operations (Write/Execute)
      - No
      - Yes
      - Yes
    * - Permissions tab and Django ``/admin/``
      - No
      - No
+     - No
      - Yes
    * - Assign or transfer devices between Sites
      - No
      - No
+     - No
      - Yes
-   * - Create users and assign permissions
+   * - Create users and assign roles
+     - No
      - No
      - No
      - Yes
 
-- **Global Admin:** Full access across all Sites, including user creation,
-  permission assignment, device-to-Site routing, and Django admin
-  (``/admin/``).
-- **Site Admin:** Firmware management and device operations within assigned
-  Sites. Cannot view or manage user accounts, access the Permissions tab, or
-  reassign devices between Sites.
-- **Site User:** Read-only access to dashboards and telemetry within assigned
-  Sites.
+Only Global Admins manage memberships.
+
+Each membership also has a ``fleet_access`` flag. Users with the flag use the
+fleet UI at ``/fleet/`` and the current device management pages for that
+Site, and the fleet UI lists only these Sites. Users without the flag on any
+Site (customer users) see only customer apps at ``/apps/<slug>/``.
+
+Migration ``sensordata.0005`` replaced the six permission flags of earlier
+releases. It maps each membership as follows and sets ``fleet_access`` on all
+existing memberships:
+
+- ``ADMIN`` becomes Admin.
+- ``USER`` with ``can_perform_operations`` becomes Operator.
+- Other ``USER`` memberships become Viewer, so firmware upload without
+  operations is lost.
+
+The migration prints each membership whose rights differ from its old flags
+(for example an Admin with restricted flags, or a user without read flags), so
+that a Global Admin can review it. All roles read firmware, so the migration
+does not report memberships that gain only firmware read access.
 
 Site Behavior and Device Routing
 --------------------------------
@@ -82,7 +94,7 @@ Site Behavior and Device Routing
 - **Shared firmware catalog:** Uploaded :term:`Firmware` binaries can be shared
   across Sites within the same deployment; :term:`FirmwareUpdate` history is
   filtered by Site.
-- **Permissions tab:** Global Admins manage user roles, per-Site permissions,
+- **Permissions tab:** Global Admins manage user roles, fleet access per Site,
   and device routing (including bulk assignment of unassigned devices) from the
   Permissions tab. All users can change their own password on the profile page.
 

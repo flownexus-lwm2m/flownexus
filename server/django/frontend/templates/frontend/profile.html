@@ -103,11 +103,7 @@
             <tr>
               <td>{{ membership.site.name }}</td>
               <td>
-                {% if membership.role == membership.Role.ADMIN %}
-                <span class="badge bg-azure-lt">Site Admin</span>
-                {% else %}
-                <span class="badge bg-secondary-lt">Site User</span>
-                {% endif %}
+                <span class="badge {% if membership.role == membership.Role.ADMIN %}bg-azure-lt{% else %}bg-secondary-lt{% endif %}">{{ membership.get_role_display }}</span>
               </td>
               <td>
                 <div class="small text-secondary">

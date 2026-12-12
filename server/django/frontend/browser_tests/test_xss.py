@@ -50,7 +50,7 @@ def seeded(transactional_db, login):
         endpoint=endpoint, resource_type=rt_raw, binary_value=RAW_SAMPLES, event=pump_event
     )
     user = UserFactory()
-    SiteMembershipFactory(user=user, site=site, can_view_data_analysis=True)
+    SiteMembershipFactory(user=user, site=site)
     login(user)
     return SimpleNamespace(rt_str=rt_str)
 

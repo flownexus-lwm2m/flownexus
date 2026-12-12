@@ -43,10 +43,6 @@ def site_admin():
         user=user,
         site=site,
         role=SiteMembership.Role.ADMIN,
-        can_view_overview=True,
-        can_view_firmware=True,
-        can_manage_firmware=True,
-        can_perform_operations=True,
     )
     return user, site, membership
 
@@ -63,10 +59,6 @@ def site_user():
     membership = SiteMembershipFactory(
         user=user,
         site=site,
-        role=SiteMembership.Role.USER,
-        can_view_overview=True,
-        can_view_firmware=True,
-        can_manage_firmware=False,
-        can_perform_operations=False,
+        role=SiteMembership.Role.VIEWER,
     )
     return user, site, membership

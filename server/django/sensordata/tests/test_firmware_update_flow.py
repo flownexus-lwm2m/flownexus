@@ -70,8 +70,6 @@ class TestFirmwareUpdateFlow:
             user=user,
             site=site,
             role=SiteMembership.Role.ADMIN,
-            can_manage_firmware=True,
-            can_view_firmware=True,
         )
         client.force_login(user)
         return EndpointFactory(endpoint=ep_name, site=site)

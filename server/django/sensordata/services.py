@@ -66,8 +66,8 @@ class InvalidRequest(ServiceError):
 
 
 _MEMBERSHIP_CAPABILITY = {
-    Capability.READ: Q(can_view_overview=True) | Q(can_view_data_analysis=True),
-    Capability.OPERATE: Q(can_perform_operations=True),
+    Capability.READ: Q(role__in=SiteMembership.roles_at_least(SiteMembership.Role.VIEWER)),
+    Capability.OPERATE: Q(role__in=SiteMembership.roles_at_least(SiteMembership.Role.OPERATOR)),
     Capability.ADMIN: Q(role=SiteMembership.Role.ADMIN),
 }
 

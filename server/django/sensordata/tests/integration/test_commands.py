@@ -37,8 +37,9 @@ class TestMockSetupCommands:
 
         user = User.objects.get(username="test-user")
         membership = SiteMembership.objects.get(user=user, site=warehouse)
-        membership.can_view_firmware = False
-        membership.save(update_fields=["can_view_firmware"])
+        membership.role = SiteMembership.Role.ADMIN
+        membership.fleet_access = False
+        membership.save(update_fields=["role", "fleet_access"])
 
         call_command("load_scenario", config="test-minimal")
 
@@ -46,7 +47,8 @@ class TestMockSetupCommands:
         membership.refresh_from_db()
 
         assert warehouse.description == "Test site for automated testing"
-        assert membership.can_view_firmware is True
+        assert membership.role == SiteMembership.Role.VIEWER
+        assert membership.fleet_access is True
 
     def test_load_scenario_fails_for_missing_file(self):
         with pytest.raises(CommandError):

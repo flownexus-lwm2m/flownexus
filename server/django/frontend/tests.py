@@ -53,8 +53,7 @@ class TestFrontendViews:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -84,8 +83,7 @@ class TestFrontendViews:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -111,7 +109,7 @@ class TestFrontendViews:
     def test_dashboard_firmware_labels_cannot_break_out_of_script(self, client):
         user = UserFactory()
         site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        SiteMembershipFactory(user=user, site=site)
         client.force_login(user)
         fw_type = ResourceTypeFactory(
             object_id=3, resource_id=3, name="fw_version", data_type=ResourceType.STRING
@@ -128,7 +126,7 @@ class TestFrontendViews:
     def test_dashboard_and_devices_use_latest_timestamp_not_insertion_order(self, client):
         user = UserFactory()
         site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        SiteMembershipFactory(user=user, site=site)
         client.force_login(user)
         fw_type = ResourceTypeFactory(
             object_id=3, resource_id=3, name="firmware_version", data_type=ResourceType.STRING
@@ -160,7 +158,7 @@ class TestFrontendViews:
         user = UserFactory()
         site = SiteFactory()
         other_site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        SiteMembershipFactory(user=user, site=site)
         client.force_login(user)
 
         ep_a = EndpointFactory(site=site, registered=True)
@@ -229,7 +227,7 @@ class TestFrontendViews:
     ):
         user = UserFactory()
         site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        SiteMembershipFactory(user=user, site=site)
         client.force_login(user)
 
         endpoints = EndpointFactory.create_batch(5, site=site, registered=True)
@@ -276,7 +274,7 @@ class TestFrontendViews:
     def test_dashboard_htmx_request_renders_stats_partial(self, client):
         user = UserFactory()
         site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, can_view_overview=True)
+        SiteMembershipFactory(user=user, site=site)
         client.force_login(user)
 
         response = client.get(
@@ -294,8 +292,7 @@ class TestFrontendViews:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=True,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -317,8 +314,6 @@ class TestFrontendViews:
             user=user,
             site=site,
             role=SiteMembership.Role.ADMIN,
-            can_view_firmware=True,
-            can_manage_firmware=True,
         )
         client.force_login(user)
 
@@ -365,8 +360,7 @@ class TestFrontendViews:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -411,8 +405,7 @@ class TestFrontendViews:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -423,17 +416,10 @@ class TestFrontendViews:
         assert response.context["selected_endpoint_id"] == second_endpoint.endpoint
         assert response.context["selected_endpoint"].manufacturer == "Selected Manufacturer"
 
-    def test_site_user_navigation_hides_firmware_tab(self, client):
+    def test_site_viewer_navigation_shows_read_only_tabs(self, client):
         user = UserFactory()
         site = SiteFactory()
-        SiteMembershipFactory(
-            user=user,
-            site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
-            can_view_firmware=False,
-            can_view_data_analysis=True,
-        )
+        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.VIEWER)
         client.force_login(user)
 
         response = client.get(reverse("frontend:dashboard"))
@@ -442,7 +428,7 @@ class TestFrontendViews:
         assert reverse("frontend:dashboard").encode() in response.content
         assert reverse("frontend:devices").encode() in response.content
         assert reverse("frontend:data_analysis").encode() in response.content
-        assert reverse("frontend:firmware_list").encode() not in response.content
+        assert reverse("frontend:firmware_list").encode() in response.content
 
     def test_site_admin_navigation_shows_overview_devices_firmware_and_data(self, client):
         user = UserFactory()
@@ -451,9 +437,6 @@ class TestFrontendViews:
             user=user,
             site=site,
             role=SiteMembership.Role.ADMIN,
-            can_view_overview=True,
-            can_view_firmware=True,
-            can_view_data_analysis=True,
         )
         client.force_login(user)
 
@@ -469,7 +452,7 @@ class TestFrontendViews:
     def test_non_global_admin_does_not_see_django_admin_link(self, client):
         user = UserFactory()
         site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.USER)
+        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.VIEWER)
         client.force_login(user)
 
         response = client.get(reverse("frontend:dashboard"))
@@ -535,8 +518,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=user_site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
 
         # Create devices in both sites
@@ -560,8 +542,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
 
         client.force_login(user)
@@ -592,15 +573,9 @@ class TestMultiSiteAccessControl:
         # Global admin should see sites
         assert len(response.context["available_sites"]) == 2
 
-    def test_devices_view_requires_overview_permission(self, client):
+    def test_devices_view_requires_site_membership(self, client):
         user = UserFactory()
-        site = SiteFactory()
-        SiteMembershipFactory(
-            user=user,
-            site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=False,
-        )
+        SiteFactory()
         client.force_login(user)
 
         response = client.get(reverse("frontend:devices"))
@@ -613,8 +588,8 @@ class TestMultiSiteAccessControl:
         site1 = SiteFactory(name="Site 1")
         site2 = SiteFactory(name="Site 2")
 
-        SiteMembershipFactory(user=user, site=site1, role=SiteMembership.Role.USER)
-        SiteMembershipFactory(user=user, site=site2, role=SiteMembership.Role.USER)
+        SiteMembershipFactory(user=user, site=site1, role=SiteMembership.Role.VIEWER)
+        SiteMembershipFactory(user=user, site=site2, role=SiteMembership.Role.VIEWER)
 
         client.force_login(user)
 
@@ -652,7 +627,7 @@ class TestMultiSiteAccessControl:
     def test_regular_user_cannot_switch_to_unassigned_view(self, client):
         user = UserFactory()
         site = SiteFactory(name="User Site")
-        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.USER)
+        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.VIEWER)
 
         client.force_login(user)
         client.get(reverse("frontend:dashboard"))
@@ -669,15 +644,9 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site1,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
-        SiteMembershipFactory(
-            user=user,
-            site=site2,
-            role=SiteMembership.Role.USER,
-            can_view_overview=False,
-        )
+        SiteMembershipFactory(user=user, site=site2, role=SiteMembership.Role.VIEWER)
         EndpointFactory.create_batch(2, site=site1, registered=True)
         EndpointFactory.create_batch(3, site=site2, registered=True)
 
@@ -693,40 +662,10 @@ class TestMultiSiteAccessControl:
         assert response.status_code == 200
         assert response.context["current_site_key"] == "all"
         assert response.context["current_site_label"] == "All Devices"
-        assert response.context["total_devices"] == 2
+        assert response.context["total_devices"] == 5
         assert response.context["can_view_overview"] is True
 
-    def test_all_mode_filters_devices_page_to_sites_with_overview_permission(self, client):
-        user = UserFactory()
-        allowed_site = SiteFactory(name="Allowed Site")
-        blocked_site = SiteFactory(name="Blocked Site")
-        allowed_endpoint = EndpointFactory(site=allowed_site, endpoint="urn:imei:allowed-device")
-        EndpointFactory(site=blocked_site, endpoint="urn:imei:blocked-device")
-        SiteMembershipFactory(
-            user=user,
-            site=allowed_site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
-        )
-        SiteMembershipFactory(
-            user=user,
-            site=blocked_site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=False,
-        )
-
-        client.force_login(user)
-        client.get(reverse("frontend:dashboard"))
-        client.get(reverse("frontend:switch_site", kwargs={"site_id": "all"}))
-
-        response = client.get(reverse("frontend:devices"))
-
-        assert response.status_code == 200
-        assert list(response.context["endpoints"]) == [allowed_endpoint]
-        assert b"allowed-device" in response.content
-        assert b"blocked-device" not in response.content
-
-    def test_all_mode_filters_firmware_page_to_sites_with_firmware_permission(self, client):
+    def test_all_mode_limits_update_targets_to_operator_sites(self, client):
         user = UserFactory()
         allowed_site = SiteFactory(name="Allowed Site")
         blocked_site = SiteFactory(name="Blocked Site")
@@ -738,9 +677,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=blocked_site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=False,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
         allowed_endpoint = EndpointFactory(site=allowed_site)
         blocked_endpoint = EndpointFactory(site=blocked_site)
@@ -756,9 +693,10 @@ class TestMultiSiteAccessControl:
         response = client.get(reverse("frontend:firmware_list"))
 
         assert response.status_code == 200
-        updates = list(response.context["updates"])
-        assert len(updates) == 1
-        assert updates[0].endpoint == allowed_endpoint
+        updates = {update.endpoint for update in response.context["updates"]}
+        assert updates == {allowed_endpoint, blocked_endpoint}
+        targets = response.context["update_form"].fields["endpoint"].queryset
+        assert list(targets) == [allowed_endpoint]
 
     def test_single_site_user_does_not_get_all_devices_option(self, client):
         user = UserFactory()
@@ -766,8 +704,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
 
         client.force_login(user)
@@ -797,24 +734,22 @@ class TestMultiSiteAccessControl:
         assert b"urn:imei:assigned-device" not in response.content
 
     def test_permission_check_blocks_access(self, client):
-        """Users without specific permissions should be blocked."""
+        """Users without a site membership should be blocked."""
         user = UserFactory()
-        site = SiteFactory()
-        # Create membership without firmware view permission
-        SiteMembershipFactory(
-            user=user,
-            site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=False,
-            can_view_overview=True,  # Has overview permission
-        )
+        SiteFactory()
 
         client.force_login(user)
 
-        # User without firmware permission should get 403
         url = reverse("frontend:firmware_list")
         response = client.get(url)
         assert response.status_code == 403
+
+    def test_customer_user_without_fleet_access_is_blocked(self, client):
+        membership = SiteMembershipFactory(role=SiteMembership.Role.ADMIN, fleet_access=False)
+        client.force_login(membership.user)
+
+        for name in ("frontend:dashboard", "frontend:devices", "frontend:firmware_list"):
+            assert client.get(reverse(name)).status_code == 403
 
     def test_permission_check_allows_access(self, client):
         """Users with permissions should be allowed access."""
@@ -823,9 +758,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=True,
-            can_view_overview=True,
+            role=SiteMembership.Role.VIEWER,
         )
 
         client.force_login(user)
@@ -842,8 +775,6 @@ class TestMultiSiteAccessControl:
             user=user,
             site=site,
             role=SiteMembership.Role.ADMIN,
-            can_view_firmware=True,
-            can_manage_firmware=True,
         )
 
         FirmwareFactory.create_batch(3)
@@ -862,9 +793,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=True,
-            can_manage_firmware=False,
+            role=SiteMembership.Role.VIEWER,
         )
 
         FirmwareFactory.create_batch(3)
@@ -928,18 +857,14 @@ class TestMultiSiteAccessControl:
                 "create-membership-user": managed_user.id,
                 "create-membership-site": site.id,
                 "create-membership-role": SiteMembership.Role.ADMIN,
-                "create-membership-can_view_overview": "on",
-                "create-membership-can_view_firmware": "on",
-                "create-membership-can_view_data_analysis": "on",
-                "create-membership-can_manage_firmware": "on",
-                "create-membership-can_perform_operations": "on",
+                "create-membership-fleet_access": "on",
             },
         )
 
         assert response.status_code == 302
         membership = SiteMembership.objects.get(user=managed_user, site=site)
         assert membership.role == SiteMembership.Role.ADMIN
-        assert membership.can_manage_firmware is True
+        assert membership.fleet_access is True
 
     def test_global_admin_can_update_membership_from_permissions_page(self, client):
         user = UserFactory(is_superuser=True, is_staff=True)
@@ -948,10 +873,7 @@ class TestMultiSiteAccessControl:
         membership = SiteMembershipFactory(
             user=managed_user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=False,
-            can_manage_firmware=False,
-            can_perform_operations=False,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -961,19 +883,13 @@ class TestMultiSiteAccessControl:
                 "update_membership": "1",
                 "membership_id": membership.id,
                 f"membership-{membership.id}-role": SiteMembership.Role.ADMIN,
-                f"membership-{membership.id}-can_view_overview": "on",
-                f"membership-{membership.id}-can_view_firmware": "on",
-                f"membership-{membership.id}-can_view_data_analysis": "on",
-                f"membership-{membership.id}-can_manage_firmware": "on",
-                f"membership-{membership.id}-can_perform_operations": "on",
             },
         )
 
         assert response.status_code == 302
         membership.refresh_from_db()
         assert membership.role == SiteMembership.Role.ADMIN
-        assert membership.can_view_firmware is True
-        assert membership.can_manage_firmware is True
+        assert membership.fleet_access is False
 
     def test_global_admin_can_revoke_membership_from_permissions_page(self, client):
         user = UserFactory(is_superuser=True, is_staff=True)
@@ -1062,9 +978,7 @@ class TestMultiSiteAccessControl:
                 "create_membership": "1",
                 "create-membership-user": managed_user.id,
                 "create-membership-site": site.id,
-                "create-membership-role": SiteMembership.Role.USER,
-                "create-membership-can_view_overview": "on",
-                "create-membership-can_view_data_analysis": "on",
+                "create-membership-role": SiteMembership.Role.VIEWER,
             },
         )
 
@@ -1092,8 +1006,6 @@ class TestMultiSiteAccessControl:
             user=user_a,
             site=site_a,
             role=SiteMembership.Role.ADMIN,
-            can_manage_firmware=True,
-            can_view_firmware=True,
         )
 
         site_b = SiteFactory(name="Site B")
@@ -1121,9 +1033,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=True,
-            can_manage_firmware=False,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -1146,9 +1056,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=True,
-            can_manage_firmware=False,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -1169,10 +1077,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.ADMIN,
-            can_view_firmware=True,
-            can_manage_firmware=True,
-            can_perform_operations=False,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -1194,9 +1099,7 @@ class TestMultiSiteAccessControl:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_firmware=True,
-            can_manage_firmware=False,
+            role=SiteMembership.Role.VIEWER,
         )
         client.force_login(user)
 
@@ -1211,43 +1114,19 @@ class TestMultiSiteAccessControl:
         assert response.status_code == 403
         assert not Firmware.objects.filter(version="v6.0.0").exists()
 
-    def test_role_defaults_match_documented_permissions(self):
-        admin = SiteMembership(
-            user=UserFactory(), site=SiteFactory(), role=SiteMembership.Role.ADMIN
-        )
-        admin.apply_role_defaults()
-
-        member = SiteMembership(
-            user=UserFactory(), site=SiteFactory(), role=SiteMembership.Role.USER
-        )
-        member.apply_role_defaults()
-
-        assert admin.can_view_firmware is True
-        assert admin.can_manage_firmware is True
-        assert admin.can_perform_operations is True
-        assert admin.can_manage_devices is False
-        assert member.can_view_firmware is False
-        assert member.can_manage_firmware is False
-        assert member.can_perform_operations is False
-        assert member.can_manage_devices is False
-
 
 def _data_analysis_url(**params):
     """Build the data_analysis JSON URL with the given query parameters."""
     return reverse("frontend:data_analysis") + "?" + "&".join(f"{k}={v}" for k, v in params.items())
 
 
-def _setup_data_analysis_user(can_view_data_analysis=True):
+def _setup_data_analysis_user():
     """Return (client fixture-ready user, site, membership) for data_analysis tests."""
     from django.test import Client
 
     user = UserFactory()
     site = SiteFactory()
-    SiteMembershipFactory(
-        user=user,
-        site=site,
-        can_view_data_analysis=can_view_data_analysis,
-    )
+    SiteMembershipFactory(user=user, site=site)
     client = Client()
     client.force_login(user)
     return client, user, site
@@ -1265,10 +1144,9 @@ class TestDataAnalysisView:
         response = client.get(reverse("frontend:data_analysis"))
         assert response.status_code == 302
 
-    def test_requires_data_analysis_permission(self, client):
+    def test_requires_site_membership(self, client):
         user = UserFactory()
-        site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, can_view_data_analysis=False)
+        SiteFactory()
         client.force_login(user)
         response = client.get(reverse("frontend:data_analysis"))
         assert response.status_code == 403
@@ -1567,10 +1445,9 @@ class TestDataAnalysisExport:
         response = client.get(_export_url(mode="values", time_range="all"))
         assert response.status_code == 302
 
-    def test_requires_data_analysis_permission(self, client):
+    def test_requires_site_membership(self, client):
         user = UserFactory()
-        site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, can_view_data_analysis=False)
+        SiteFactory()
         client.force_login(user)
         response = client.get(_export_url(mode="values", time_range="all"))
         assert response.status_code == 403
@@ -2168,13 +2045,14 @@ def _pm_export_url(**params):
     )
 
 
-def _setup_pm_user(can_view_data_analysis=True):
+def _setup_pm_user(member=True):
     """Return (client, user, site) for pump monitor tests."""
     from django.test import Client
 
     user = UserFactory()
     site = SiteFactory()
-    SiteMembershipFactory(user=user, site=site, can_view_data_analysis=can_view_data_analysis)
+    if member:
+        SiteMembershipFactory(user=user, site=site)
     client = Client()
     client.force_login(user)
     return client, user, site
@@ -2207,8 +2085,8 @@ class TestPumpMonitorView:
         response = client.get(reverse("frontend:pump_monitor"))
         assert response.status_code == 302
 
-    def test_requires_data_analysis_permission(self, client):
-        client_obj, _, _ = _setup_pm_user(can_view_data_analysis=False)
+    def test_requires_site_membership(self, client):
+        client_obj, _, _ = _setup_pm_user(member=False)
         response = client_obj.get(reverse("frontend:pump_monitor"))
         assert response.status_code == 403
 
@@ -2382,8 +2260,8 @@ class TestPumpMonitorExport:
         response = client.get(_pm_export_url(time_range="all"))
         assert response.status_code == 302
 
-    def test_requires_data_analysis_permission(self, client):
-        client_obj, _, _ = _setup_pm_user(can_view_data_analysis=False)
+    def test_requires_site_membership(self, client):
+        client_obj, _, _ = _setup_pm_user(member=False)
         response = client_obj.get(_pm_export_url(time_range="all"))
         assert response.status_code == 403
 
@@ -2659,8 +2537,7 @@ class TestFrontendSecurityHardening:
         SiteMembershipFactory(
             user=user,
             site=site,
-            role=SiteMembership.Role.USER,
-            can_view_data_analysis=True,
+            role=SiteMembership.Role.VIEWER,
         )
         ep = EndpointFactory(site=site)
         now = timezone.now()
@@ -2702,7 +2579,7 @@ class TestFrontendSecurityHardening:
     def test_switch_site_validates_referer(self, client, referer, secure, expected):
         user = UserFactory()
         site = SiteFactory()
-        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.USER)
+        SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.VIEWER)
         client.force_login(user)
 
         resp = client.get(

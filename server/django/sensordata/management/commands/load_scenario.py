@@ -128,25 +128,15 @@ class Command(BaseCommand):
                     raise CommandError(f"Unknown site '{site_name}' for user '{username}'")
 
                 desired_site_names.add(site_name)
-                role = membership_data.get("role", SiteMembership.Role.USER)
-                permissions = membership_data.get("permissions", {})
+                role = membership_data.get("role", SiteMembership.Role.VIEWER)
+                if role not in SiteMembership.Role.values:
+                    raise CommandError(f"Unknown role '{role}' for user '{username}'")
                 SiteMembership._default_manager.update_or_create(
                     user=user,
                     site=sites_map[site_name],
                     defaults={
                         "role": role,
-                        "can_view_overview": permissions.get("can_view_overview", True),
-                        "can_view_firmware": permissions.get(
-                            "can_view_firmware", role == SiteMembership.Role.ADMIN
-                        ),
-                        "can_view_data_analysis": permissions.get("can_view_data_analysis", True),
-                        "can_manage_firmware": permissions.get(
-                            "can_manage_firmware", role == SiteMembership.Role.ADMIN
-                        ),
-                        "can_perform_operations": permissions.get(
-                            "can_perform_operations", role == SiteMembership.Role.ADMIN
-                        ),
-                        "can_manage_devices": permissions.get("can_manage_devices", False),
+                        "fleet_access": bool(membership_data.get("fleet_access", True)),
                     },
                 )
                 self.stdout.write(f"    Loaded membership: {username} -> {site_name} ({role})")

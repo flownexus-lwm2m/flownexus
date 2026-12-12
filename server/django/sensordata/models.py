@@ -5,13 +5,13 @@
 #
 
 from pathlib import Path
-from typing import Any
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models.lookups import LessThanOrEqual
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 
 class Site(models.Model):
@@ -30,37 +30,34 @@ class Site(models.Model):
 
 
 class SiteMembership(models.Model):
-    """Links users to sites with specific roles and permissions."""
-
-    PERMISSION_FIELDS = (
-        "can_view_overview",
-        "can_view_firmware",
-        "can_view_data_analysis",
-        "can_manage_firmware",
-        "can_perform_operations",
-        "can_manage_devices",
-    )
+    """Grants a user a role in a site and, optionally, access to the fleet UI."""
 
     class Role(models.TextChoices):
-        ADMIN = "ADMIN", "Site Admin"
-        USER = "USER", "Site User"
+        VIEWER = "VIEWER", _("Viewer")
+        OPERATOR = "OPERATOR", _("Operator")
+        ADMIN = "ADMIN", _("Admin")
+
+    ROLE_ORDER = (Role.VIEWER, Role.OPERATOR, Role.ADMIN)
+
+    # Permission names of the legacy frontend, granted by role until the cut-over.
+    LEGACY_PERMISSION_MIN_ROLE = {
+        "can_view_overview": Role.VIEWER,
+        "can_view_firmware": Role.VIEWER,
+        "can_view_data_analysis": Role.VIEWER,
+        "can_perform_operations": Role.OPERATOR,
+        "can_manage_firmware": Role.ADMIN,
+    }
+    PERMISSION_FIELDS = tuple(LEGACY_PERMISSION_MIN_ROLE)
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="site_memberships"
     )
     site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="memberships")
-    role = models.CharField(max_length=20, choices=Role, default=Role.USER)
-
-    # Feature-based permissions
-    can_view_overview = models.BooleanField(default=True)
-    can_view_firmware = models.BooleanField(default=False)
-    can_view_data_analysis = models.BooleanField(default=True)
-
-    # Operational permissions
-    can_manage_firmware = models.BooleanField(default=False)  # Upload/delete firmware
-    can_perform_operations = models.BooleanField(default=False)  # Write/Execute on devices
-    can_manage_devices = models.BooleanField(default=False)  # Transfer devices between sites
-
+    role = models.CharField(max_length=20, choices=Role, default=Role.VIEWER)
+    fleet_access = models.BooleanField(
+        default=False,
+        help_text="Use the fleet UI for this site; without it, only customer apps.",
+    )
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -76,54 +73,38 @@ class SiteMembership(models.Model):
     def __str__(self):
         return f"{self.user.username} - {self.site.name} ({self.role})"
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self._explicit_permission_fields = {
-            field_name for field_name in self.PERMISSION_FIELDS if field_name in kwargs
-        }
-        super().__init__(*args, **kwargs)
+    @classmethod
+    def roles_at_least(cls, role: str) -> list[str]:
+        """Return the role and every role that includes its rights."""
+        return [str(r) for r in cls.ROLE_ORDER[cls.ROLE_ORDER.index(role) :]]
 
-    def is_admin(self):
+    @classmethod
+    def roles_with_permission(cls, permission_name: str) -> list[str]:
+        return cls.roles_at_least(cls.LEGACY_PERMISSION_MIN_ROLE[permission_name])
+
+    def has_role(self, role: str) -> bool:
+        return self.role in self.roles_at_least(role)
+
+    def is_admin(self) -> bool:
         return self.role == self.Role.ADMIN
 
     def is_global_admin(self):
         """Global admins are identified by is_superuser flag."""
         return self.user.is_superuser
 
-    def apply_role_defaults(self, preserve_explicit: bool = False) -> None:
-        """Apply the default permission set for the current role."""
-        permission_defaults = {
-            "can_view_overview": True,
-            "can_view_data_analysis": True,
-        }
+    def has_legacy_permission(self, permission_name: str) -> bool:
+        """Legacy frontend permission; the legacy pages are fleet pages."""
+        return self.fleet_access and self.role in self.roles_with_permission(permission_name)
 
-        if self.role == self.Role.ADMIN:
-            permission_defaults.update(
-                {
-                    "can_view_firmware": True,
-                    "can_manage_firmware": True,
-                    "can_perform_operations": True,
-                    "can_manage_devices": False,
-                }
-            )
-        else:
-            permission_defaults.update(
-                {
-                    "can_view_firmware": False,
-                    "can_manage_firmware": False,
-                    "can_perform_operations": False,
-                    "can_manage_devices": False,
-                }
-            )
-
-        for field_name, default_value in permission_defaults.items():
-            if preserve_explicit and field_name in self._explicit_permission_fields:
-                continue
-            setattr(self, field_name, default_value)
-
-    def save(self, *args: Any, **kwargs: Any) -> None:
-        if self._state.adding and kwargs.get("update_fields") is None:
-            self.apply_role_defaults(preserve_explicit=True)
-        super().save(*args, **kwargs)
+    can_view_overview = property(lambda self: self.has_legacy_permission("can_view_overview"))
+    can_view_firmware = property(lambda self: self.has_legacy_permission("can_view_firmware"))
+    can_view_data_analysis = property(
+        lambda self: self.has_legacy_permission("can_view_data_analysis")
+    )
+    can_perform_operations = property(
+        lambda self: self.has_legacy_permission("can_perform_operations")
+    )
+    can_manage_firmware = property(lambda self: self.has_legacy_permission("can_manage_firmware"))
 
 
 class Endpoint(models.Model):

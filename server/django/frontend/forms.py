@@ -12,13 +12,7 @@ from sensordata.models import Endpoint, Firmware, FirmwareUpdate, Site, SiteMemb
 
 User = get_user_model()
 
-PERMISSION_LABELS = {
-    "can_view_overview": "Overview",
-    "can_view_firmware": "Firmware",
-    "can_view_data_analysis": "Data",
-    "can_manage_firmware": "Manage firmware",
-    "can_perform_operations": "Perform operations",
-}
+MEMBERSHIP_LABELS = {"fleet_access": "Fleet access"}
 
 
 class TablerBoundField(forms.BoundField):
@@ -56,26 +50,22 @@ class GlobalAdminUserCreationForm(TablerFormMixin, UserCreationForm):
 
 class SiteMembershipCreateForm(TablerFormMixin, forms.ModelForm):
     user = forms.ModelChoiceField(queryset=User.objects.order_by("username"))
+    fleet_access = forms.BooleanField(
+        required=False, initial=True, label=MEMBERSHIP_LABELS["fleet_access"]
+    )
     site = forms.ModelChoiceField(queryset=Site.objects.filter(is_active=True).order_by("name"))
 
     class Meta:
         model = SiteMembership
-        fields = ["user", "site", "role", *PERMISSION_LABELS]
-        labels = PERMISSION_LABELS
-
-    def save(self, commit: bool = True):
-        membership = super().save(commit=False)
-        membership._explicit_permission_fields = set(membership.PERMISSION_FIELDS)
-        if commit:
-            membership.save()
-        return membership
+        fields = ["user", "site", "role", "fleet_access"]
+        labels = MEMBERSHIP_LABELS
 
 
 class SiteMembershipUpdateForm(TablerFormMixin, forms.ModelForm):
     class Meta:
         model = SiteMembership
-        fields = ["role", *PERMISSION_LABELS]
-        labels = PERMISSION_LABELS
+        fields = ["role", "fleet_access"]
+        labels = MEMBERSHIP_LABELS
 
 
 class SiteCreateForm(TablerFormMixin, forms.ModelForm):

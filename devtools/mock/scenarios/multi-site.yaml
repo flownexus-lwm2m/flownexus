@@ -54,27 +54,29 @@ users:
     sites:
       - name: "Manufacturing Plant"
         role: "ADMIN"
-        permissions:
-          can_view_overview: true
-          can_view_firmware: true
-          can_view_data_analysis: true
-          can_manage_firmware: true
-          can_perform_operations: true
-          can_manage_devices: true
 
   - username: "user-plant"
     password: "password"
     is_superuser: false
     sites:
       - name: "Manufacturing Plant"
-        role: "USER"
-        permissions:
-          can_view_overview: true
-          can_view_firmware: true
-          can_view_data_analysis: true
-          can_manage_firmware: false
-          can_perform_operations: false
-          can_manage_devices: false
+        role: "VIEWER"
+
+  - username: "operator-plant"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Manufacturing Plant"
+        role: "OPERATOR"
+
+  # Customer user without fleet access: sees only customer apps
+  - username: "customer-plant"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Manufacturing Plant"
+        role: "VIEWER"
+        fleet_access: false
 
   # Warehouse users
   - username: "admin-warehouse"
@@ -83,27 +85,13 @@ users:
     sites:
       - name: "Warehouse"
         role: "ADMIN"
-        permissions:
-          can_view_overview: true
-          can_view_firmware: true
-          can_view_data_analysis: true
-          can_manage_firmware: true
-          can_perform_operations: true
-          can_manage_devices: true
 
   - username: "user-warehouse"
     password: "password"
     is_superuser: false
     sites:
       - name: "Warehouse"
-        role: "USER"
-        permissions:
-          can_view_overview: true
-          can_view_firmware: true
-          can_view_data_analysis: true
-          can_manage_firmware: false
-          can_perform_operations: false
-          can_manage_devices: false
+        role: "VIEWER"
 
   # Multi-site user
   - username: "user-multi"
@@ -111,20 +99,6 @@ users:
     is_superuser: false
     sites:
       - name: "Manufacturing Plant"
-        role: "USER"
-        permissions:
-          can_view_overview: true
-          can_view_firmware: true
-          can_view_data_analysis: true
-          can_manage_firmware: false
-          can_perform_operations: false
-          can_manage_devices: false
+        role: "VIEWER"
       - name: "Warehouse"
-        role: "USER"
-        permissions:
-          can_view_overview: true
-          can_view_firmware: true
-          can_view_data_analysis: true
-          can_manage_firmware: false
-          can_perform_operations: false
-          can_manage_devices: false
+        role: "VIEWER"

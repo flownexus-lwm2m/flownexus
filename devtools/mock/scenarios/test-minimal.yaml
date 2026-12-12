@@ -33,11 +33,4 @@ users:
     is_superuser: false
     sites:
       - name: "Test Site"
-        role: "USER"
-        permissions:
-          can_view_overview: true
-          can_view_firmware: true
-          can_view_data_analysis: true
-          can_manage_firmware: false
-          can_perform_operations: false
-          can_manage_devices: false
+        role: "VIEWER"
