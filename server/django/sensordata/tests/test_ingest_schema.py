@@ -497,7 +497,7 @@ class TestRegistrationDeduplicationAndStaleCheck:
         assert r1.status_code == 201
         assert r2.status_code == 201
         read.assert_called_once_with("urn:imei:reg-dedup")
-        proc.assert_called_once_with("urn:imei:reg-dedup")
+        proc.assert_not_called()
 
         ep = Endpoint.objects.get(endpoint="urn:imei:reg-dedup")
         assert ep.registered is True
@@ -533,12 +533,62 @@ class TestRegistrationDeduplicationAndStaleCheck:
             assert r_old.status_code == 201
 
         read.assert_called_once_with("urn:imei:reg-stale")
-        proc.assert_called_once_with("urn:imei:reg-stale")
+        proc.assert_not_called()
 
         ep = Endpoint.objects.get(endpoint="urn:imei:reg-stale")
         assert ep.registered is True
         assert ep.last_registration_event_at == datetime(2026, 1, 1, 10, 0, 0, tzinfo=UTC)
         assert Resource.objects.filter(endpoint=ep, resource_type__object_id=10240).count() == 2
+
+    def test_registration_enqueues_process_pending_operations_only_when_work_exists(
+        self, leshan_client, django_capture_on_commit_callbacks
+    ):
+        from sensordata.models import EndpointOperation
+
+        ep = Endpoint.objects.create(endpoint="urn:imei:reg-pending")
+        rt = ResourceType.objects.get(object_id=3, resource_id=4)
+        url = reverse("post-registration-event")
+        proc_target = (
+            "sensordata.serializers.registration_serializer.process_pending_operations.delay"
+        )
+
+        # Terminal operation only -> should NOT wake Celery
+        EndpointOperation.objects.create(
+            endpoint=ep,
+            resource_type=rt,
+            operation_type="execute",
+            status=EndpointOperation.Status.CONFIRMED,
+        )
+        with (
+            patch(proc_target) as proc,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            r = leshan_client.post(
+                url,
+                {"ep": ep.endpoint, "event": "updated", "time": "2026-01-01T11:00:00Z"},
+                content_type="application/json",
+            )
+        assert r.status_code == 201
+        proc.assert_not_called()
+
+        # Queued operation -> SHOULD enqueue process_pending_operations
+        EndpointOperation.objects.create(
+            endpoint=ep,
+            resource_type=rt,
+            operation_type="execute",
+            status=EndpointOperation.Status.QUEUED,
+        )
+        with (
+            patch(proc_target) as proc,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            r = leshan_client.post(
+                url,
+                {"ep": ep.endpoint, "event": "updated", "time": "2026-01-01T11:01:00Z"},
+                content_type="application/json",
+            )
+        assert r.status_code == 201
+        proc.assert_called_once_with(ep.endpoint)
 
     def test_serializer_ingests_opaque_hex_into_binary_value(self, leshan_client):
         """POST of an OPAQUE resource with a hex-encoded value stores bytes in binary_value."""

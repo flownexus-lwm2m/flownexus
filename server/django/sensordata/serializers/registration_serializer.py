@@ -11,7 +11,7 @@ from core.logging import get_logger
 
 from .. import latest
 from ..live_events import publish_endpoint_change
-from ..models import Endpoint, Resource, ResourceType
+from ..models import Endpoint, EndpointOperation, Resource, ResourceType
 from ..tasks import process_pending_operations, read_device_object
 
 log = get_logger(__name__)
@@ -100,5 +100,14 @@ class RegistrationEventSerializer(serializers.Serializer):
             if event == "registered":
                 transaction.on_commit(lambda: read_device_object.delay(endpoint_id))
             if endpoint.registered:
-                transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
+                has_pending = EndpointOperation.objects.filter(
+                    endpoint=endpoint,
+                    status__in=(
+                        EndpointOperation.Status.QUEUED,
+                        EndpointOperation.Status.SENDING,
+                        EndpointOperation.Status.AMBIGUOUS,
+                    ),
+                ).exists()
+                if has_pending:
+                    transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
             return endpoint
