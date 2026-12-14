@@ -16,7 +16,7 @@
       <div class="card-body">
         <div class="datagrid fnx-datagrid">
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Version" %} <span class="fnx-path">3/0/3</span></div><div class="datagrid-content">{% if endpoint.firmware_version %}<span class="fnx-code">{{ endpoint.firmware_version }}</span>{% else %}{% translate "Not reported by the device (3/0/3 is empty)" as reason %}{% missing reason %}{% endif %}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{% translate "Newest image" %}</div><div class="datagrid-content">{% if newest_image %}<span class="fnx-code">{{ newest_image }}</span>{% if newest_image == endpoint.firmware_version %} <span class="fnx-muted">{% translate "installed" %}</span>{% endif %}{% else %}{% translate "No firmware images uploaded" as reason %}{% missing reason %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Newest image" %}</div><div class="datagrid-content">{% if newest_image %}<span class="fnx-code">{{ newest_image }}</span>{% if newest_installed %} <span class="fnx-muted">{% translate "installed" %}</span>{% endif %}{% else %}{% translate "No firmware images uploaded" as reason %}{% missing reason %}{% endif %}</div></div>
         </div>
       </div>
       {% if start and not start.busy %}<div class="card-footer"><button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog">{% icon "refresh" %}{% translate "Start update…" %}</button></div>{% endif %}
@@ -46,7 +46,7 @@
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Started by" %}</div><div class="datagrid-content">{% if active.created_by %}{{ active.created_by.get_username }}{% else %}{% translate "System" %}{% endif %}</div></div>
         </div>
       </div>
-      {% if start %}<div class="card-footer"><button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#fleet-cancel-dialog">{% icon "x" %}{% translate "Cancel update…" %}</button></div>{% endif %}
+      {% if start %}<div class="card-footer"><button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#fleet-cancel-dialog">{% icon "x" %}{% translate "Cancel update…" %}</button></div>{% endif %}
     </div>
   </div>
   {% endif %}

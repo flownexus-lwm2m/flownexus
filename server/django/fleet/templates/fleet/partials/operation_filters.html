@@ -1,4 +1,4 @@
-{% load i18n ui %}{# Filter bar of an operation list; expects ops (fleet.operations.OperationList). Extra filters of the fleet page go in extra_filters. #}
+{% load i18n ui %}{# Filter bar of an operation list; expects ops (fleet.operations.OperationList). The fleet page adds filters with extra_filters_template (a template name or Template). #}
 <form class="fnx-filterbar" method="get" role="search" aria-label="{% translate 'Filter operations' %}" data-ui-autosubmit>
   {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ ops.query.sort }}">{% endif %}
   {% if request.GET.limit %}<input type="hidden" name="limit" value="{{ ops.page.limit }}">{% endif %}
@@ -6,7 +6,7 @@
     <span class="input-icon-addon">{% icon "search" %}</span>
     <input type="search" class="form-control" name="q" value="{{ ops.query.q }}" placeholder="{% translate 'Filter by actor' %}" aria-label="{% translate 'Filter by actor' %}" autocomplete="off">
   </div>
-  {{ extra_filters }}
+  {% if extra_filters_template %}{% include extra_filters_template %}{% endif %}
   <select class="form-select" name="status" aria-label="{% translate 'Status' %}">
     <option value="">{% translate "All statuses" %}</option>
     {% for key, label in ops.status_options %}<option value="{{ key }}"{% if key == ops.query.status %} selected{% endif %}>{{ label }}</option>{% endfor %}

@@ -28,6 +28,20 @@ FIRMWARE_OBJECT = 5
 PENDING_STATUSES = (EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING)
 
 
+FIRMWARE_ERROR = _(
+    "Firmware update resources (Object 5) are written by firmware updates, not by hand. "
+    "Start or cancel an update on the Firmware tab."
+)
+
+
+def is_firmware_path(path: str) -> bool:
+    """True for a valid LwM2M path in Object 5, which only firmware updates may change."""
+    try:
+        return LwM2MPath.parse(path).object_id == FIRMWARE_OBJECT
+    except services.InvalidRequest:
+        return False
+
+
 def path_ids(path: str) -> tuple[int, ...]:
     return tuple(int(part) for part in path.strip("/").split("/") if part)
 
@@ -82,7 +96,9 @@ def write_form(endpoint: Endpoint, path: str, value: str, errors: dict[str, str]
             else None
         )
     data_type = resource_type.data_type if resource_type else ""
-    if "value" in errors:
+    if "firmware" in errors:
+        error = FIRMWARE_ERROR
+    elif "value" in errors:
         error = VALUE_ERRORS.get(data_type, _("Enter a valid value."))
     else:
         error = _("This resource cannot be written.")

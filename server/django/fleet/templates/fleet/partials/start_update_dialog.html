@@ -25,25 +25,26 @@
         </div>
         {% endif %}
         {% if start.busy %}
-        <div class="fnx-callout fnx-tone-warning mb-0">{% icon "alert-triangle" %}<div class="fnx-callout-body">{% translate "An update is already running for this endpoint. Cancel it or wait until it ends." %}</div></div>
+        <div class="fnx-callout fnx-tone-unknown mb-0">{% icon "info-circle" %}<div class="fnx-callout-body">{% translate "An update is already running for this endpoint. Cancel it or wait until it ends." %}</div></div>
         {% elif start.images %}
         <label class="form-label" for="fleet-start-image">{% translate "Firmware image" %}</label>
         <select class="form-select" id="fleet-start-image" name="firmware" required>
           {% for image in start.images %}<option value="{{ image.version }}"{% if image.installed %} disabled{% elif image.version == start.selected %} selected{% endif %}>{% if image.installed %}{% blocktranslate with version=image.version %}{{ version }} (installed){% endblocktranslate %}{% else %}{{ image.version }}{% endif %}</option>{% endfor %}
         </select>
         <div class="form-hint">{% translate "Images that are not deleted, newest version first." %}</div>
+        {% if not start.selected %}<div class="fnx-callout fnx-tone-unknown mt-3 mb-0">{% icon "info-circle" %}<div class="fnx-callout-body">{% translate "Every image is already installed on this endpoint. Upload a newer image first." %}</div></div>{% endif %}
         {% if start.wait == "wakeup" %}
         <div class="fnx-callout fnx-tone-sleeping mt-3 mb-0">{% icon "zzz" %}<div class="fnx-callout-body">{% translate "The endpoint is sleeping. The update starts at its next wake-up." %}</div></div>
         {% elif start.wait == "registration" %}
         <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is not registered. The update starts when it registers." %}</div></div>
         {% endif %}
         {% else %}
-        <div class="fnx-callout fnx-tone-warning mb-0">{% icon "alert-triangle" %}<div class="fnx-callout-body">{% translate "No usable firmware images. A superuser can upload one on the Firmware page." %}</div></div>
+        <div class="fnx-callout fnx-tone-unknown mb-0">{% icon "package" %}<div class="fnx-callout-body">{% translate "No usable firmware images. A superuser can upload one on the Firmware page." %}</div></div>
         {% endif %}
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
-        {% if not start.busy and start.images %}<button type="submit" class="btn btn-primary">{% icon "refresh" %}{% translate "Start update" %}</button>{% endif %}
+        {% if not start.busy and start.selected %}<button type="submit" class="btn btn-primary">{% icon "refresh" %}{% translate "Start update" %}</button>{% endif %}
       </div>
     </form>
   </div>

@@ -5,6 +5,7 @@
 #
 
 import re
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 import pytest
@@ -222,6 +223,15 @@ def test_lwm2m_write_dialog_under_strict_csp(
     expect(value).to_have_value("zz")
     assert not EndpointOperation.objects.exists()
 
+    error = dialog.locator("#fleet-write-error")
+    expect(error).to_be_visible()
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
+    page.get_by_role("button", name="Write blob (/10241/0/1)").click()
+    expect(dialog).to_be_visible()
+    expect(error).to_be_hidden()
+    expect(value).not_to_have_class(re.compile("is-invalid"))
+
     value.fill("0a0b")
     dialog.get_by_role("button", name="Write").click()
     expect(page).to_have_url(url)
@@ -290,4 +300,41 @@ def test_start_update_dialog_under_strict_csp(
     expect(page.locator("#ui-toasts")).to_contain_text("Update of alpha to v1.2.0 cancelled.")
     update.refresh_from_db()
     assert update.status == FirmwareUpdate.Status.CANCELLED
+    assert console_errors == []
+
+
+def test_custom_period_apply_under_strict_csp(page, console_errors, live_server, operator_fleet):
+    alpha = Endpoint.objects.get(endpoint="alpha")
+    battery = ResourceType.objects.get(object_id=3, resource_id=9)
+    now = timezone.now()
+    for days in (1, 10):
+        op = EndpointOperationFactory(endpoint=alpha, resource_type=battery, int_value=days)
+        EndpointOperation.objects.filter(pk=op.pk).update(
+            timestamp_created=now - timedelta(days=days)
+        )
+        ResourceFactory(
+            endpoint=alpha,
+            resource_type=battery,
+            int_value=days,
+            timestamp_created=now - timedelta(days=days),
+        )
+    since = (now - timedelta(days=5)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+    page.route(f"{live_server.url}/fleet/endpoints/alpha/**", _with_strict_csp)
+    base = f"{live_server.url}/fleet/endpoints/alpha"
+
+    for path, rows in (
+        ("operations/", "#ops-list tbody tr"),
+        ("lwm2m/?view=history", ".fnx-raw-table tbody tr"),
+    ):
+        page.goto(f"{base}/{path}")
+        expect(page.locator(rows)).to_have_count(2)
+        apply = page.get_by_role("button", name="Apply")
+        expect(apply).to_be_hidden()
+        page.get_by_label("Period").select_option("custom")
+        expect(apply).to_be_visible()
+        page.get_by_label("From").fill(since)
+        apply.click()
+        expect(page).to_have_url(re.compile(r"period=custom&from=[^&]+"))
+        expect(page.locator(rows)).to_have_count(1)
+        expect(page.get_by_label("From")).to_have_value(since)
     assert console_errors == []

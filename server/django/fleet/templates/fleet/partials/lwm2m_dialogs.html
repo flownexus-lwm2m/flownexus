@@ -22,7 +22,7 @@
           <option value="true"{% if write.value == "true" %} selected{% endif %}>true</option>
           <option value="false"{% if write.value != "true" %} selected{% endif %}>false</option>
         </select>
-        <div class="invalid-feedback d-block" id="fleet-write-error" data-fleet-error{% if not write.error %} hidden{% endif %}>{{ write.error }}</div>
+        <div class="invalid-feedback" id="fleet-write-error" data-fleet-error{% if not write.error %} hidden{% endif %}>{{ write.error }}</div>
         <div class="form-hint" id="fleet-write-hint">
           <span data-fleet-hint="INTEGER"{% if write.data_type != "INTEGER" %} hidden{% endif %}>{% translate "Whole number." %}</span>
           <span data-fleet-hint="FLOAT"{% if write.data_type != "FLOAT" %} hidden{% endif %}>{% translate "Number, for example 21.5." %}</span>

@@ -439,6 +439,7 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-raw-c-act { width: 9.5rem; }
 /* Keeps about 16rem for the value column of the LwM2M Current table on narrow screens. */
 .fnx-raw-table.fnx-lw-current { min-width: 64rem; }
+[data-fleet-error]:not([hidden]) { display: block; }
 .fnx-raw-obj[hidden] { display: none; }
 .fnx-raw-obj.fnx-collapsed > tr:not(.fnx-raw-objrow) { display: none; }
 .fnx-raw-table.card-table tr.fnx-raw-objrow > th:first-child { padding: 0; background: var(--fnx-surface-muted); border-top: 1px solid var(--fnx-border); }
@@ -467,6 +468,8 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-range[hidden] { display: none; }
 .fnx-range-field { display: flex; flex-direction: column; gap: .25rem; margin: 0; font-size: .8125rem; color: var(--tblr-secondary-color); }
 .fnx-range .fnx-tz { flex-basis: 100%; }
+/* Lines the button up with the inputs below their labels. */
+.fnx-range-apply { margin-top: calc(.8125rem * 1.4286 + .25rem); }
 @media (max-width: 767.98px) {
   .fnx-filterbar .fnx-range { grid-column: 1 / -1; }
   .fnx-range-field, .fnx-range-field .form-control { width: 100%; }

@@ -20,6 +20,7 @@ from django.utils.translation import gettext_lazy as _
 from sensordata import services
 from sensordata.models import FirmwareUpdate
 from sensordata.services import Principal
+from sensordata.versions import normalize_version
 from ui.states import Wait
 
 # Object 5 reports no download progress, so the active update shows steps only.
@@ -137,7 +138,10 @@ def start_dialog(
     """The Start update dialog for one endpoint, or for a choice of endpoints."""
     installed = endpoint.firmware_version if endpoint is not None else ""
     images = [
-        ImageOption(image.version, image.version == installed)
+        ImageOption(
+            image.version,
+            bool(installed) and normalize_version(image.version) == normalize_version(installed),
+        )
         for image in services.list_firmware(principal)
     ]
     selectable = [image.version for image in images if not image.installed]

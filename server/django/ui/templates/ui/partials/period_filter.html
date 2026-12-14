@@ -16,5 +16,6 @@
   </label>
   <input type="hidden" name="from" value="{% if period.key == "custom" and period.start %}{{ period.start.isoformat }}{% endif %}">
   <input type="hidden" name="to" value="{% if period.key == "custom" and period.end %}{{ period.end.isoformat }}{% endif %}">
+  <button type="submit" class="btn fnx-range-apply">{% translate "Apply" %}</button>
   <span class="fnx-tz">{% translate "Times in your browser's time zone." %}</span>
 </div>

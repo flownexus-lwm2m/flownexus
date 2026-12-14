@@ -29,13 +29,14 @@ from sensordata import services
 from sensordata.models import Endpoint, EndpointOperation, FirmwareUpdate, Resource, SiteMembership
 from sensordata.pagination import Listing, Ordering, SortKey
 from sensordata.services import Capability, LwM2MPath, Principal
+from sensordata.versions import normalize_version
 from ui import states
 from ui.listing import Period, cursor_list, query_url
 
 from ..access import capabilities, fleet_access_required, fleet_role_required, scoped_endpoints
 from ..endpoints import endpoint_url, fota_badge
 from ..firmware import RESULT_LABELS, STATE_LABELS, start_dialog, steps, update_rows
-from ..lwm2m import current_values, write_form
+from ..lwm2m import FIRMWARE_ERROR, current_values, is_firmware_path, write_form
 from ..operations import operation_list
 from ..values import Value, display_value
 
@@ -163,16 +164,16 @@ def _latest_values(principal, endpoint) -> tuple[list[dict], list[ValueGroup]]:
         if rt.object_id in CORE_OBJECTS:
             continue
         instance = row.resource_instance_id if row.resource_instance_id >= 0 else None
-        resource = LwM2MPath(rt.object_id, row.instance_id, rt.resource_id)
+        path = str(LwM2MPath(rt.object_id, row.instance_id, rt.resource_id, instance))
         key = (rt.object_id, row.instance_id)
         group = groups.setdefault(key, ValueGroup(f"/{key[0]}/{key[1]}", rt.object_id, []))
         group.rows.append(
             LatestRow(
                 name=rt.name if instance is None else f"{rt.name} [{instance}]",
-                path=str(LwM2MPath(rt.object_id, row.instance_id, rt.resource_id, instance)),
+                path=path,
                 value=display_value(row),
                 updated=row.timestamp_created,
-                history_url=f"{history}?{urlencode({'view': 'history', 'path': str(resource)})}",
+                history_url=f"{history}?{urlencode({'view': 'history', 'path': path})}",
             )
         )
     device = []
@@ -397,6 +398,8 @@ def _firmware(request, endpoint, detail) -> dict:
         "page": page,
         "update_rows": update_rows(page.items, failed.pk if failed else None),
         "newest_image": images[0].version if images else "",
+        "newest_installed": bool(images)
+        and normalize_version(images[0].version) == normalize_version(endpoint.firmware_version),
         "cancel_url": reverse("fleet:update-cancel"),
     }
 
@@ -533,6 +536,8 @@ def endpoint_write(request, name):
     q = request.POST.get("q", "")
     try:
         principal, ep = _writable_endpoint(request, name)
+        if is_firmware_path(path):
+            raise services.InvalidRequest({"firmware": "Object 5 is written by firmware updates."})
         services.queue_write(principal, ep.endpoint, path, value)
     except services.NotFound:
         return render(request, "fleet/endpoint/missing.html", status=404)
@@ -559,13 +564,18 @@ def endpoint_execute(request, name):
     q = request.POST.get("q", "")
     try:
         principal, ep = _writable_endpoint(request, name)
+        if is_firmware_path(path):
+            raise services.InvalidRequest({"firmware": "Object 5 is executed by firmware updates."})
         services.queue_execute(principal, ep.endpoint, path)
     except services.NotFound:
         return render(request, "fleet/endpoint/missing.html", status=404)
     except services.PermissionDenied as exc:
         raise PermissionDenied from exc
-    except services.InvalidRequest:
-        messages.error(request, _("%(path)s cannot be executed.") % {"path": path})
+    except services.InvalidRequest as exc:
+        if "firmware" in exc.errors:
+            messages.error(request, FIRMWARE_ERROR)
+        else:
+            messages.error(request, _("%(path)s cannot be executed.") % {"path": path})
     else:
         text = _queued_text(
             states.wait_for(ep.fleet_state),

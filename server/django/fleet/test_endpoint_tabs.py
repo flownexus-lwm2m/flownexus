@@ -8,6 +8,8 @@
 from datetime import timedelta
 
 import pytest
+from django.template import Template
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
@@ -394,6 +396,8 @@ class TestStartUpdate:
         dialog = client.get(detail("ep", "firmware")).context["start"]
         assert [i.version for i in dialog.images] == ["v1.10.0", "v1.9.0", "v1.2.0"]
         assert dialog.images[0].installed and dialog.selected == "v1.9.0"
+        page = html(client.get(detail("ep", "firmware")))
+        assert '#tabler-refresh"></use></svg>Start update</button>' in page
 
     def test_viewer_and_all_sites_are_denied(self, client, endpoint):
         FirmwareFactory(version="v2.0.0")
@@ -525,6 +529,79 @@ class TestFirmwareTab:
         page = html(client.get(detail("ep")))
         assert f'href="{detail("ep", "firmware")}"' in page
         assert f'href="{detail("ep", "operations")}?status=pending"' in page
+
+
+# --- Review fixes ---
+
+
+class TestReviewFixes:
+    def test_object_5_write_and_execute_are_rejected(self, client, endpoint, operator, no_dispatch):
+        response = client.post(WRITE, {"path": "/5/0/1", "value": "coap://evil/fw.bin"})
+        assert response.status_code == 400
+        assert "Start or cancel an update on the Firmware tab." in html(response)
+        response = client.post(EXECUTE, {"path": "/5/0/2"}, follow=True)
+        assert "Start or cancel an update on the Firmware tab." in html(response)
+        assert not EndpointOperation.objects.exists()
+
+    def test_out_of_range_integer_is_a_validation_error(self, client, endpoint, operator):
+        response = client.post(WRITE, {"path": "/3/0/9", "value": str(2**63)})
+        assert response.status_code == 400
+        assert "Enter a whole number." in html(response)
+        assert not EndpointOperation.objects.exists()
+
+    def test_neutral_cancel_trigger_and_callouts(self, client, endpoint, operator):
+        page = html(client.get(detail("ep", "firmware")))
+        assert "No usable firmware images" in page
+        assert "fnx-callout fnx-tone-unknown mb-0" in page and "fnx-tone-warning" not in page
+        update(endpoint, status=FirmwareUpdate.Status.DOWNLOADING)
+        page = html(client.get(detail("ep", "firmware")))
+        assert 'class="btn" data-bs-toggle="modal" data-bs-target="#fleet-cancel-dialog"' in page
+        assert "btn-outline-danger" not in page
+
+    def test_installed_image_matches_normalized_version(self, client, endpoint, operator):
+        value(endpoint, 3, 3, str_value="V2.0.0_rc1")
+        FirmwareFactory(version="v2.0.0-rc1")
+        response = client.get(detail("ep", "firmware"))
+        dialog = response.context["start"]
+        assert dialog.images[0].installed and dialog.selected == ""
+        page = html(response)
+        assert "Every image is already installed" in page
+        assert '#tabler-refresh"></use></svg>Start update</button>' not in page
+        assert response.context["newest_installed"]
+
+    def test_overview_history_link_of_resource_instance(self, client, endpoint, operator):
+        multi = ResourceTypeFactory(object_id=3303, resource_id=5701, data_type="STRING")
+        ResourceFactory(
+            endpoint=endpoint, resource_type=multi, resource_instance_id=1, str_value="x"
+        )
+        page = html(client.get(detail("ep")))
+        assert "path=%2F3303%2F0%2F5701%2F1" in page
+
+    def test_from_version_ignores_resource_instances(self, client, endpoint, operator):
+        now = timezone.now()
+        value(endpoint, 3, 3, str_value="v1.0.0", timestamp_created=now - timedelta(hours=3))
+        value(
+            endpoint,
+            3,
+            3,
+            str_value="bogus",
+            resource_instance_id=0,
+            timestamp_created=now - timedelta(hours=2),
+        )
+        fw = update(endpoint, status=FirmwareUpdate.Status.SUCCEEDED)
+        rows = client.get(detail("ep", "firmware")).context["update_rows"]
+        assert [(r.update.pk, r.update.from_version) for r in rows] == [(fw.pk, "v1.0.0")]
+
+    def test_operation_filters_include_hook(self, client, endpoint, operator):
+        response = client.get(detail("ep", "operations"))
+        extra = Template('<select name="endpoint" id="hooked"></select>')
+        rendered = render_to_string(
+            "fleet/partials/operation_filters.html",
+            {"ops": response.context["ops"], "extra_filters_template": extra},
+            request=response.wsgi_request,
+        )
+        assert 'id="hooked"' in rendered
+        assert 'id="hooked"' not in html(response)
 
 
 def test_hostile_values_are_escaped(client, endpoint, operator):
