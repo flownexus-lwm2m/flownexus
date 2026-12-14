@@ -1,0 +1,54 @@
+{% load i18n ui %}{# LwM2M Current: last value per resource, collapsible by object; expects values (fleet.lwm2m.CurrentValues). #}
+{% if values.total %}
+<form class="fnx-filterbar" method="get" role="search" aria-label="{% translate 'Filter resources' %}">
+  <div class="input-icon">
+    <span class="input-icon-addon">{% icon "search" %}</span>
+    <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="{% translate 'Filter by path or name' %}" aria-label="{% translate 'Filter by path or name' %}" autocomplete="off">
+  </div>
+  <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+  {% if q %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ current_url }}">{% translate "Reset filters" %}</a>{% endif %}
+  <span class="fnx-result-count" aria-live="polite">{% if q %}{% blocktranslate with shown=values.shown count total=values.total %}{{ shown }} of {{ total }} resource{% plural %}{{ shown }} of {{ total }} resources{% endblocktranslate %}{% else %}{% blocktranslate count total=values.total %}{{ total }} resource{% plural %}{{ total }} resources{% endblocktranslate %}{% endif %}</span>
+</form>
+{% if values.shown %}
+<div class="table-responsive">
+  <table class="table table-vcenter card-table fnx-table fnx-raw-table fnx-lw-current">
+    <colgroup><col class="fnx-raw-c-st"><col class="fnx-raw-c-path"><col class="fnx-raw-c-name"><col><col class="fnx-raw-c-at"><col class="fnx-raw-c-act"></colgroup>
+    <thead><tr><th><span class="visually-hidden">{% translate "Status" %}</span></th><th>{% translate "Path" %}</th><th>{% translate "Resource" %}</th><th>{% translate "Value" %}</th><th>{% translate "Time" %}</th><th><span class="visually-hidden">{% translate "Actions" %}</span></th></tr></thead>
+    {% translate "Executable resource: it has no value" as exec_reason %}{% translate "Not reported by the device" as not_reported %}
+    {% for group in values.groups %}
+    <tbody class="fnx-raw-obj" data-ui-collapsible>
+      <tr class="fnx-raw-objrow"><th colspan="6">
+        <button type="button" class="fnx-raw-toggle" aria-expanded="true" data-ui-collapse>
+          {% icon "chevron-right" "fnx-raw-caret" %}<span class="fnx-raw-id">{{ group.path }}</span><span class="fnx-raw-name">{% blocktranslate with id=group.object_id %}Object {{ id }}{% endblocktranslate %}</span>
+          <span class="fnx-raw-meta">{% blocktranslate count count=group.instances|length %}{{ count }} instance{% plural %}{{ count }} instances{% endblocktranslate %} · {% blocktranslate count count=group.resource_count %}{{ count }} resource{% plural %}{{ count }} resources{% endblocktranslate %}</span>
+        </button>
+      </th></tr>
+      {% if can_write and group.firmware %}<tr class="fnx-group-row"><td colspan="6"><span class="fnx-muted">{% translate "Firmware update resources are written by firmware updates, not by hand." %}</span> <a href="{{ firmware_url }}">{% translate "Open the Firmware tab" %}</a></td></tr>{% endif %}
+      {% for instance in group.instances %}
+      {% if group.instances|length > 1 %}<tr class="fnx-group-row"><th colspan="6">{% blocktranslate with id=instance.instance_id %}Instance {{ id }}{% endblocktranslate %} <span class="fnx-path">{{ instance.path }}</span></th></tr>{% endif %}
+      {% for row in instance.rows %}
+      <tr>
+        <td>{% if row.pending %}<a class="fnx-st-link" href="{{ operations_url }}">{% state_badge "operation" row.pending.status "icon" wait=wait %}</a>{% endif %}</td>
+        <td><span class="fnx-code">{{ row.path }}</span></td>
+        <td><span title="{{ row.data_type|lower }}">{{ row.name }}</span></td>
+        <td>{% if row.executable %}{% missing exec_reason %}{% else %}{% include "fleet/endpoint/value.html" with value=row.value %}{% endif %}</td>
+        <td class="text-nowrap">{% if row.updated %}{% ui_time row.updated "event" %}{% elif row.executable %}{% missing exec_reason %}{% else %}{% missing not_reported %}{% endif %}</td>
+        <td class="fnx-row-actions">
+          {% if can_write and row.actions and row.writable %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#fleet-write-dialog" data-path="{{ row.path }}" data-name="{{ row.name }}" data-type="{{ row.data_type }}" data-value="{{ row.current }}" aria-label="{% blocktranslate with name=row.name path=row.path %}Write {{ name }} ({{ path }}){% endblocktranslate %}">{% icon "pencil" %}{% translate "Write" %}</button>{% endif %}
+          {% if can_write and row.actions and row.executable %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#fleet-exec-dialog" data-path="{{ row.path }}" data-name="{{ row.name }}" aria-label="{% blocktranslate with name=row.name path=row.path %}Execute {{ name }} ({{ path }}){% endblocktranslate %}">{% icon "player-play" %}{% translate "Execute" %}</button>{% endif %}
+          {% if row.updated %}<a class="btn btn-sm btn-ghost-secondary btn-icon" href="{{ row.history_url }}" title="{% translate 'History' %}" aria-label="{% blocktranslate with name=row.name path=row.path %}History of {{ name }} ({{ path }}){% endblocktranslate %}">{% icon "history" %}</a>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+</div>
+{% else %}{% translate "No resources match" as title %}{% translate "Try another path, for example /3/0, or a resource name." as text %}{% translate "Reset filters" as reset %}
+<div class="card-body">{% empty_state "filter-off" title text size="widget" action_url=current_url action_label=reset %}</div>
+{% endif %}
+{% else %}
+{% translate "No values yet" as title %}{% if endpoint.fleet_state == "never" %}{% translate "The endpoint has not registered, so it has not reported any resources." as text %}{% else %}{% translate "The endpoint has not reported any resources." as text %}{% endif %}
+<div class="card-body">{% empty_state "inbox" title text size="widget" %}</div>
+{% endif %}

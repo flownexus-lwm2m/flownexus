@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import QuerySet
+from django.urls import reverse
 
 from sensordata import services
 from sensordata.models import Endpoint, FirmwareUpdate
@@ -20,6 +21,13 @@ from ui import states
 # The list opens sorted by state (online first), like the approved sketch; /api/v1/ sorts by name.
 DEFAULT_SORT = "status"
 FILTER_KEYS = ("q", "state", "fw")
+
+
+def endpoint_url(name: str, tab: str = "overview") -> str:
+    """URL of a tab of the endpoint detail."""
+    if tab == "overview":
+        return reverse("fleet:endpoint", args=[name])
+    return reverse("fleet:endpoint-tab", args=[name, tab])
 
 
 def endpoint_query(params: Mapping[str, Any]) -> services.EndpointQuery:

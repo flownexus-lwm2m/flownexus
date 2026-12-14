@@ -1,0 +1,23 @@
+{% load i18n ui %}{# Cancel update confirmation; expects update (sensordata.models.FirmwareUpdate), cancel_url, and the page URL as next. #}
+<div class="modal modal-blur fade" id="fleet-cancel-dialog" tabindex="-1" aria-labelledby="fleet-cancel-title" aria-hidden="true">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ cancel_url }}">
+      {% csrf_token %}
+      <input type="hidden" name="endpoint" value="{{ update.endpoint.endpoint }}">
+      <input type="hidden" name="update" value="{{ update.pk }}">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <div class="modal-header">
+        <h2 class="modal-title" id="fleet-cancel-title">{% translate "Cancel the update?" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{% blocktranslate with name=update.endpoint.endpoint version=update.firmware.version %}The update of {{ name }} to {{ version }} stops. flownexus does not send further update steps.{% endblocktranslate %}</p>
+        <p class="mb-0 fnx-muted">{% translate "A device that already downloaded the image can still install it." %}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Keep update" %}</button>
+        <button type="submit" class="btn btn-danger">{% icon "x" %}{% translate "Cancel update" %}</button>
+      </div>
+    </form>
+  </div>
+</div>

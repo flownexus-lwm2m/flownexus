@@ -1,0 +1,22 @@
+{% load i18n ui %}{# Filter bar of an operation list; expects ops (fleet.operations.OperationList). Extra filters of the fleet page go in extra_filters. #}
+<form class="fnx-filterbar" method="get" role="search" aria-label="{% translate 'Filter operations' %}" data-ui-autosubmit>
+  {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ ops.query.sort }}">{% endif %}
+  {% if request.GET.limit %}<input type="hidden" name="limit" value="{{ ops.page.limit }}">{% endif %}
+  <div class="input-icon">
+    <span class="input-icon-addon">{% icon "search" %}</span>
+    <input type="search" class="form-control" name="q" value="{{ ops.query.q }}" placeholder="{% translate 'Filter by actor' %}" aria-label="{% translate 'Filter by actor' %}" autocomplete="off">
+  </div>
+  {{ extra_filters }}
+  <select class="form-select" name="status" aria-label="{% translate 'Status' %}">
+    <option value="">{% translate "All statuses" %}</option>
+    {% for key, label in ops.status_options %}<option value="{{ key }}"{% if key == ops.query.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <select class="form-select" name="type" aria-label="{% translate 'Type' %}">
+    <option value="">{% translate "All types" %}</option>
+    {% for key, label in ops.type_options %}<option value="{{ key }}"{% if key == ops.query.type %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% include "ui/partials/period_filter.html" with period=ops.period %}
+  <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+  {% if ops.filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ ops.reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
+  <span class="fnx-result-count" aria-live="polite">{% blocktranslate count total=ops.count %}{{ total }} operation{% plural %}{{ total }} operations{% endblocktranslate %}</span>
+</form>

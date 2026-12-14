@@ -1,0 +1,16 @@
+{% extends "fleet/endpoint/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+<div class="card">
+  <div class="card-header fnx-lw-head">
+    <nav class="nav nav-segmented" aria-label="{% translate 'LwM2M view' %}">
+      <a class="nav-link{% if view == 'current' %} active{% endif %}" href="{{ current_url }}"{% if view == "current" %} aria-current="page"{% endif %}>{% translate "Current" %}</a>
+      <a class="nav-link{% if view == 'history' %} active{% endif %}" href="{{ history_view_url }}"{% if view == "history" %} aria-current="page"{% endif %}>{% translate "History" %}</a>
+    </nav>
+    <p class="fnx-lw-note fnx-muted">{% if view == "history" %}{% translate "Every value the endpoint reported, newest first. Timestamped values (LwM2M Send) show the device time." %}{% else %}{% translate "The last reported value of each resource. Write and Execute are queued as operations." %}{% endif %}</p>
+  </div>
+  {% if view == "current" %}{% include "fleet/partials/lwm2m_current.html" %}{% else %}{% include "fleet/partials/lwm2m_history.html" %}{% endif %}
+</div>
+{% if can_write and view == "current" %}{% include "fleet/partials/lwm2m_dialogs.html" %}{% endif %}
+{% endblock %}

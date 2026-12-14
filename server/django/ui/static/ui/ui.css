@@ -415,6 +415,11 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 /* FOTA steps: progress tone, not the accent (status, not interaction). */
 .fnx-fota-steps { --tblr-steps-color: var(--fnx-status-progress-ui); --tblr-steps-inactive-color: var(--fnx-border); font-size: .8125rem; }
 .fnx-fota-steps .step-item { cursor: default; }
+/* Narrow screens: only the current step keeps a visible label. */
+@media (max-width: 575.98px) {
+  .fnx-fota-steps .step-item:not(.active) .fnx-step-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .fnx-fota-steps .step-item.active .fnx-step-label { white-space: nowrap; }
+}
 .fnx-fota-steps.fnx-steps-pending .step-item { color: var(--tblr-secondary-color); }
 .fnx-fota-steps.fnx-steps-pending .step-item::before, .fnx-fota-steps.fnx-steps-pending .step-item::after { background: var(--tblr-steps-inactive-color); }
 
@@ -432,6 +437,8 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-raw-table .fnx-actor { max-width: 100%; }
 .fnx-raw-table .fnx-actor .text-truncate-name { max-width: 6.5rem; }
 .fnx-raw-c-act { width: 9.5rem; }
+/* Keeps about 16rem for the value column of the LwM2M Current table on narrow screens. */
+.fnx-raw-table.fnx-lw-current { min-width: 64rem; }
 .fnx-raw-obj[hidden] { display: none; }
 .fnx-raw-obj.fnx-collapsed > tr:not(.fnx-raw-objrow) { display: none; }
 .fnx-raw-table.card-table tr.fnx-raw-objrow > th:first-child { padding: 0; background: var(--fnx-surface-muted); border-top: 1px solid var(--fnx-border); }

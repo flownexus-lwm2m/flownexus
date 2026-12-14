@@ -20,12 +20,14 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import (
     Case,
     Count,
     DateTimeField,
     DurationField,
+    Exists,
     ExpressionWrapper,
     F,
     IntegerField,
@@ -42,14 +44,16 @@ from django.db.models.lookups import GreaterThanOrEqual, LessThan
 from django.utils import timezone
 
 from core import audit
-from core.logging import actor_from_user
+from core.logging import actor_from_user, log_context
 
 from .actors import Actor
 from .errors import InvalidRequest, NotFound, PermissionDenied, ServiceError
+from .fota import cancel_firmware_update, start_firmware_update
 from .models import (
     Endpoint,
     EndpointOperation,
     Event,
+    Firmware,
     FirmwareUpdate,
     LatestResource,
     Resource,
@@ -57,6 +61,7 @@ from .models import (
     SiteMembership,
 )
 from .pagination import Listing, Ordering, SortKey
+from .versions import version_key
 
 __all__ = ["InvalidRequest", "NotFound", "PermissionDenied", "ServiceError"]
 
@@ -620,3 +625,170 @@ def get_operation(principal: Principal, name: str, operation_id: int) -> Endpoin
     if operation is None:
         raise NotFound(f"Operation {operation_id} not found.")
     return operation
+
+
+# --- Operation lists (fleet UI) ---
+
+# Status groups of the operation filters; "pending" waits for the endpoint or its response.
+OPERATION_STATUS_GROUPS = {
+    "pending": (EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING),
+    "confirmed": (EndpointOperation.Status.CONFIRMED,),
+    "unconfirmed": (EndpointOperation.Status.AMBIGUOUS,),
+    "failed": (EndpointOperation.Status.FAILED,),
+    "cancelled": (EndpointOperation.Status.CANCELLED,),
+}
+# "fota": the writes and executes of a firmware update.
+OPERATION_TYPES = ("write", "execute", "fota")
+OPERATION_SORTS = ("created", "-created")
+
+
+def _fota_step() -> Exists:
+    return Exists(
+        FirmwareUpdate.objects.filter(
+            Q(send_uri_operation=OuterRef("pk")) | Q(execute_operation=OuterRef("pk"))
+        )
+    )
+
+
+@dataclass(frozen=True)
+class OperationQuery:
+    """Filters and sort of operation lists; q matches the actor or the API token name."""
+
+    status: str = ""
+    type: str = ""
+    q: str = ""
+    start: datetime | None = None
+    end: datetime | None = None
+    sort: str = "-created"
+
+    def __post_init__(self):
+        errors = {}
+        if self.status and self.status not in OPERATION_STATUS_GROUPS:
+            errors["status"] = f"Expected one of {', '.join(OPERATION_STATUS_GROUPS)}."
+        if self.type and self.type not in OPERATION_TYPES:
+            errors["type"] = f"Expected one of {', '.join(OPERATION_TYPES)}."
+        if self.sort not in OPERATION_SORTS:
+            errors["sort"] = f"Expected one of {', '.join(OPERATION_SORTS)}."
+        if errors:
+            raise InvalidRequest(errors)
+
+    def filter(self, operations: QuerySet[EndpointOperation]) -> QuerySet[EndpointOperation]:
+        if self.status:
+            operations = operations.filter(status__in=OPERATION_STATUS_GROUPS[self.status])
+        if self.type == "fota":
+            operations = operations.filter(is_fota=True)
+        elif self.type:
+            operations = operations.filter(operation_type=self.type)
+        if self.q:
+            operations = operations.filter(
+                Q(actor__icontains=self.q) | Q(api_token__name__icontains=self.q)
+            )
+        if self.start is not None:
+            operations = operations.filter(timestamp_created__gte=self.start)
+        if self.end is not None:
+            operations = operations.filter(timestamp_created__lte=self.end)
+        return operations
+
+    def ordering(self) -> Ordering:
+        descending = self.sort.startswith("-")
+        return Ordering(
+            f"operations:{self.sort}",
+            (
+                SortKey("timestamp_created", descending=descending),
+                SortKey("id", descending=descending),
+            ),
+        )
+
+
+def query_operations(
+    principal: Principal,
+    query: OperationQuery,
+    *,
+    endpoints: QuerySet[Endpoint] | None = None,
+) -> Listing:
+    """Return the operations of the readable endpoints, narrowed to endpoints if given.
+
+    Rows carry is_fota (a step of a firmware update) and their endpoint, site, resource
+    type, user, and API token.
+    """
+    readable = principal.endpoints(Capability.READ)
+    if endpoints is not None:
+        readable = readable.filter(pk__in=endpoints.values("pk"))
+    operations = (
+        EndpointOperation.objects.filter(endpoint__in=readable)
+        .annotate(is_fota=_fota_step())
+        .select_related("endpoint__site", "resource_type", "created_by", "api_token")
+    )
+    return Listing(query.filter(operations), query.ordering())
+
+
+# --- Firmware updates ---
+
+
+def list_firmware(principal: Principal) -> list[Firmware]:
+    """Firmware images that can be installed (not deleted), newest version first."""
+    images = Firmware.objects.filter(is_deleted=False)
+    return sorted(images, key=lambda image: version_key(image.version), reverse=True)
+
+
+def list_updates(principal: Principal, name: str) -> QuerySet[FirmwareUpdate]:
+    """Return the firmware updates of an endpoint, newest first.
+
+    from_version is the newest 3/0/3 the endpoint reported before the update started.
+    """
+    endpoint = get_endpoint(principal, name)
+    installed = Resource.objects.filter(
+        endpoint=OuterRef("endpoint"),
+        resource_type__object_id=3,
+        resource_type__resource_id=3,
+        instance_id=0,
+        timestamp_created__lte=OuterRef("timestamp_created"),
+    ).order_by("-timestamp_created")
+    return (
+        FirmwareUpdate.objects.filter(endpoint=endpoint)
+        .annotate(from_version=Subquery(installed.values("str_value")[:1]))
+        .select_related("firmware", "created_by", "cancelled_by")
+        .order_by("-timestamp_created", "-id")
+    )
+
+
+def start_update(principal: Principal, name: str, version: str) -> FirmwareUpdate:
+    """Start a firmware update of an endpoint to the image with this version.
+
+    InvalidRequest names "firmware" for an unknown, deleted, or unusable image and
+    "endpoint" when the endpoint already has an active update.
+    """
+    endpoint = get_endpoint(principal, name, Capability.OPERATE)
+    firmware = Firmware.objects.filter(version=version).first()
+    if firmware is None:
+        raise InvalidRequest({"firmware": f"Unknown firmware image {version!r}."})
+    try:
+        with log_context(actor=principal.actor):
+            return start_firmware_update(endpoint, firmware, principal.actor_for(endpoint))
+    except ValidationError as exc:
+        message = "; ".join(exc.messages)
+        busy = not firmware.is_deleted and (
+            FirmwareUpdate.objects.filter(
+                endpoint=endpoint, status__in=FirmwareUpdate.ACTIVE_STATUSES
+            ).exists()
+        )
+        raise InvalidRequest({"endpoint" if busy else "firmware": message}) from exc
+
+
+def cancel_update(principal: Principal, name: str, update_id: int) -> FirmwareUpdate:
+    """Cancel the active firmware update update_id of an endpoint."""
+    endpoint = get_endpoint(principal, name, Capability.OPERATE)
+    update = FirmwareUpdate.objects.filter(endpoint=endpoint, pk=update_id).first()
+    if update is None:
+        raise NotFound(f"Firmware update {update_id} not found.")
+    if not update.is_active:
+        raise InvalidRequest({"update": "The update is not active."})
+    by = principal.user.get_username() if principal.user else principal.actor
+    with log_context(actor=principal.actor):
+        update = cancel_firmware_update(
+            update, reason=f"Cancelled by {by}", cancelled_by=principal.user
+        )
+    # The update can end between the check above and the cancel, which then changes nothing.
+    if update.status != FirmwareUpdate.Status.CANCELLED:
+        raise InvalidRequest({"update": "The update is not active."})
+    return update

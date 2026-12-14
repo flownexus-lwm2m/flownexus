@@ -1,8 +1,9 @@
 {% extends "fleet/base.html" %}
-{% load i18n ui %}
+{% load i18n static ui %}
 {# Endpoint detail: header and tab bar; each tab template fills the tab block. #}
 
 {% block title %}{{ endpoint.endpoint }}{% endblock %}
+{% block head %}<script src="{% static 'fleet/fleet.js' %}" defer></script>{% endblock %}
 
 {% block page_header %}
 <div class="page-header d-print-none">
@@ -21,7 +22,7 @@
       </div>
       {% if can_write %}
       <div class="fnx-ed-actions">
-        {% block endpoint_actions %}{# Step 3.3b adds "Start update…" here. #}{% endblock %}
+        {% block endpoint_actions %}{% if start and not start.busy %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog">{% icon "refresh" %}{% translate "Start update…" %}</button>{% endif %}{% endblock %}
         <button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#ep-reboot-dialog">{% icon "power" %}{% translate "Reboot" %}</button>
       </div>
       {% endif %}
@@ -48,6 +49,7 @@
 {% endblock %}
 
 {% block content %}{% block tab %}{% endblock %}
+{% if start %}{% include "fleet/partials/start_update_dialog.html" %}{% endif %}
 {% if can_write %}
 <div class="modal modal-blur fade" id="ep-reboot-dialog" tabindex="-1" aria-labelledby="ep-reboot-title" aria-hidden="true">
   <div class="modal-dialog modal-sm modal-dialog-centered">

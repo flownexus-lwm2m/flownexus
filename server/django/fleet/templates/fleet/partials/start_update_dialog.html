@@ -1,0 +1,50 @@
+{% load i18n ui %}{# Start update dialog; expects start (fleet.firmware.StartDialog). A trigger with data-fleet-image preselects that image. #}
+<div class="modal modal-blur fade" id="fleet-start-dialog" tabindex="-1" aria-labelledby="fleet-start-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ start.action_url }}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ start.next_url }}">
+      <div class="modal-header">
+        <h2 class="modal-title" id="fleet-start-title">{% translate "Start firmware update" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        {% if start.endpoint %}
+        <input type="hidden" name="endpoint" value="{{ start.endpoint }}">
+        <div class="datagrid fnx-datagrid mb-3">
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Endpoint" %}</div><div class="datagrid-content text-break">{{ start.endpoint }}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Installed" %} <span class="fnx-path">3/0/3</span></div><div class="datagrid-content">{% if start.installed %}<span class="fnx-code">{{ start.installed }}</span>{% else %}{% translate "Not reported by the device (3/0/3 is empty)" as reason %}{% missing reason %}{% endif %}</div></div>
+        </div>
+        {% else %}
+        <div class="mb-3">
+          <label class="form-label" for="fleet-start-endpoint">{% translate "Endpoint" %}</label>
+          <select class="form-select" id="fleet-start-endpoint" name="endpoint" required>
+            {% for choice in start.endpoints %}<option value="{{ choice.name }}"{% if choice.busy %} disabled{% endif %}>{% if choice.busy %}{% blocktranslate with name=choice.name %}{{ name }} (update running){% endblocktranslate %}{% else %}{{ choice.name }}{% endif %}</option>{% endfor %}
+          </select>
+          <div class="form-hint">{% translate "One endpoint per update. Endpoints with a running update cannot be selected." %}</div>
+        </div>
+        {% endif %}
+        {% if start.busy %}
+        <div class="fnx-callout fnx-tone-warning mb-0">{% icon "alert-triangle" %}<div class="fnx-callout-body">{% translate "An update is already running for this endpoint. Cancel it or wait until it ends." %}</div></div>
+        {% elif start.images %}
+        <label class="form-label" for="fleet-start-image">{% translate "Firmware image" %}</label>
+        <select class="form-select" id="fleet-start-image" name="firmware" required>
+          {% for image in start.images %}<option value="{{ image.version }}"{% if image.installed %} disabled{% elif image.version == start.selected %} selected{% endif %}>{% if image.installed %}{% blocktranslate with version=image.version %}{{ version }} (installed){% endblocktranslate %}{% else %}{{ image.version }}{% endif %}</option>{% endfor %}
+        </select>
+        <div class="form-hint">{% translate "Images that are not deleted, newest version first." %}</div>
+        {% if start.wait == "wakeup" %}
+        <div class="fnx-callout fnx-tone-sleeping mt-3 mb-0">{% icon "zzz" %}<div class="fnx-callout-body">{% translate "The endpoint is sleeping. The update starts at its next wake-up." %}</div></div>
+        {% elif start.wait == "registration" %}
+        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is not registered. The update starts when it registers." %}</div></div>
+        {% endif %}
+        {% else %}
+        <div class="fnx-callout fnx-tone-warning mb-0">{% icon "alert-triangle" %}<div class="fnx-callout-body">{% translate "No usable firmware images. A superuser can upload one on the Firmware page." %}</div></div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        {% if not start.busy and start.images %}<button type="submit" class="btn btn-primary">{% icon "refresh" %}{% translate "Start update" %}</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>

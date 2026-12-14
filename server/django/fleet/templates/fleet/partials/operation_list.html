@@ -1,0 +1,40 @@
+{% load i18n ui %}{# Body of an operation list: table and pager; expects ops (fleet.operations.OperationList). ops.show_endpoint adds the Endpoint column of the fleet page. #}
+{% if ops.rows %}
+<div class="table-responsive">
+  <table class="table table-vcenter card-table fnx-table fnx-raw-table fnx-ops-table">
+    <colgroup><col class="fnx-raw-c-st">{% if ops.show_endpoint %}<col class="fnx-o-c-ep">{% endif %}<col class="fnx-raw-c-path"><col class="fnx-o-c-res"><col><col class="fnx-o-c-actor"><col class="fnx-raw-c-at"><col class="fnx-raw-c-at"></colgroup>
+    <thead>
+      <tr>
+        <th><span class="visually-hidden">{% translate "Status" %}</span></th>
+        {% if ops.show_endpoint %}<th>{% translate "Endpoint" %}</th>{% endif %}
+        <th>{% translate "Path" %}</th>
+        <th>{% translate "Resource" %}</th>
+        <th>{% translate "Value" %}</th>
+        <th>{% translate "Actor" %}</th>
+        <th aria-sort="{{ ops.sort.direction }}"><a class="fnx-sort" href="{{ ops.sort.href }}">{% translate "Created" %}{% icon ops.sort.icon %}</a></th>
+        <th>{% translate "Confirmed" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% translate "Not confirmed by the endpoint" as unconfirmed %}
+      {% for row in ops.rows %}{% with op=row.operation %}
+      <tr>
+        <td>{% state_badge "operation" op.status "icon" wait=row.wait %}</td>
+        {% if ops.show_endpoint %}<td>{% url "fleet:endpoint" op.endpoint.endpoint as ep_url %}<a class="fnx-ep-name text-truncate-name" href="{{ ep_url }}" title="{{ op.endpoint.endpoint }}">{{ op.endpoint.endpoint }}</a></td>{% endif %}
+        <td><span class="fnx-code">{{ row.path }}</span></td>
+        <td><span title="{{ op.resource_type.data_type|lower }}">{{ op.resource_type.name }}</span></td>
+        <td>{% if row.value %}{% include "fleet/endpoint/value.html" with value=row.value %}{% else %}<span class="fnx-muted">{% translate "Execute" %}</span>{% endif %}</td>
+        <td><span class="fnx-actor" title="{{ row.actor.title }}">{% if row.actor.kind == "token" %}{% icon "key" %}{% elif row.actor.kind == "user" %}{% icon "user" %}{% else %}{% icon "settings" %}{% endif %}<span class="text-truncate-name">{{ row.actor.name }}</span>{% if row.actor.role %}<span class="fnx-muted">{{ row.actor.role }}</span>{% endif %}</span></td>
+        <td class="text-nowrap">{% ui_time op.timestamp_created "event" %}</td>
+        <td class="text-nowrap">{% if op.timestamp_confirmed %}{% ui_time op.timestamp_confirmed "event" %}{% else %}{% missing unconfirmed %}{% endif %}</td>
+      </tr>
+      {% endwith %}{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "ui/partials/list_pager.html" with page=ops.page %}
+{% elif ops.filtered %}{% translate "No operations match these filters" as title %}{% translate "Try another status, type, period, or actor, or reset the filters." as text %}{% translate "Reset filters" as reset %}
+<div class="card-body">{% empty_state "filter-off" title text size="widget" action_url=ops.reset_url action_label=reset %}</div>
+{% else %}{% translate "No operations yet" as title %}{% translate "Writes, executes, and firmware update steps appear here once they are queued." as text %}
+<div class="card-body">{% empty_state "inbox" title text size="widget" %}</div>
+{% endif %}

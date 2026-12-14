@@ -1,0 +1,61 @@
+{% extends "fleet/endpoint/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% if failed and not active %}
+<div class="fnx-callout fnx-tone-error">
+  {% icon "alert-triangle" %}
+  <div class="fnx-callout-body"><div class="fnx-callout-title">{% blocktranslate with version=failed.firmware.version %}The update to {{ version }} failed{% endblocktranslate %}</div><div>{% if failed.failure_reason %}{{ failed.failure_reason }}{% else %}{% translate "The endpoint reported no reason." %}{% endif %}</div></div>
+  {% if start %}<div class="fnx-callout-actions"><button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog" data-fleet-image="{{ failed.firmware.version }}">{% icon "refresh" %}{% translate "Retry…" %}</button></div>{% endif %}
+</div>
+{% endif %}
+<div class="row row-cards">
+  <div class="col-lg-{% if active %}5{% else %}12{% endif %}">
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">{% translate "Installed firmware" %}</h2></div>
+      <div class="card-body">
+        <div class="datagrid fnx-datagrid">
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Version" %} <span class="fnx-path">3/0/3</span></div><div class="datagrid-content">{% if endpoint.firmware_version %}<span class="fnx-code">{{ endpoint.firmware_version }}</span>{% else %}{% translate "Not reported by the device (3/0/3 is empty)" as reason %}{% missing reason %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Newest image" %}</div><div class="datagrid-content">{% if newest_image %}<span class="fnx-code">{{ newest_image }}</span>{% if newest_image == endpoint.firmware_version %} <span class="fnx-muted">{% translate "installed" %}</span>{% endif %}{% else %}{% translate "No firmware images uploaded" as reason %}{% missing reason %}{% endif %}</div></div>
+        </div>
+      </div>
+      {% if start and not start.busy %}<div class="card-footer"><button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog">{% icon "refresh" %}{% translate "Start update…" %}</button></div>{% endif %}
+    </div>
+  </div>
+  {% if active %}
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">{% translate "Active update" %}</h2>
+        <div class="card-actions">{% state_badge "update" active.status "badge" wait=wait target=active.firmware.version %}</div>
+      </div>
+      <div class="card-body">
+        {% if active.status == "PENDING" %}
+        <p class="fnx-muted">{% if wait == "wakeup" %}{% translate "Queued. The package URI is sent at the next wake-up." %}{% elif wait == "registration" %}{% translate "Queued. The package URI is sent when the endpoint registers." %}{% else %}{% translate "Queued. The package URI is being sent." %}{% endif %}</p>
+        {% endif %}
+        <ol class="steps fnx-fota-steps{% if active.status == 'PENDING' %} fnx-steps-pending{% endif %}" aria-label="{% translate 'Update steps' %}">
+          {% for step in active_steps %}<li class="step-item{% if step.current %} active{% endif %}"{% if step.current %} aria-current="step"{% endif %}><span class="fnx-step-label">{{ step.label }}</span></li>{% endfor %}
+        </ol>
+        <div class="datagrid fnx-datagrid mt-3">
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Target" %}</div><div class="datagrid-content"><span class="fnx-code">{{ active.firmware.version }}</span></div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "From" %}</div><div class="datagrid-content">{% if active.from_version %}<span class="fnx-code">{{ active.from_version }}</span>{% else %}{% missing %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Started" %}</div><div class="datagrid-content">{% ui_time active.timestamp_created "event" %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Last change" %}</div><div class="datagrid-content">{% ui_time active.timestamp_updated "event" %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "State" %} <span class="fnx-path">5/0/3</span></div><div class="datagrid-content">{{ active_state }} <span class="fnx-muted">({{ active.state }})</span></div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Result" %} <span class="fnx-path">5/0/5</span></div><div class="datagrid-content">{{ active_result }} <span class="fnx-muted">({{ active.result }})</span></div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Started by" %}</div><div class="datagrid-content">{% if active.created_by %}{{ active.created_by.get_username }}{% else %}{% translate "System" %}{% endif %}</div></div>
+        </div>
+      </div>
+      {% if start %}<div class="card-footer"><button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#fleet-cancel-dialog">{% icon "x" %}{% translate "Cancel update…" %}</button></div>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">{% translate "Update history" %}</h2></div>
+      <div id="update-list">{% include "fleet/partials/update_list.html" %}</div>
+    </div>
+  </div>
+</div>
+{% if start and active %}{% include "fleet/partials/cancel_update_dialog.html" with update=active %}{% endif %}
+{% endblock %}

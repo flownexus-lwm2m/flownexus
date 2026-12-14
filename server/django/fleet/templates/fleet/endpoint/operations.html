@@ -1,0 +1,16 @@
+{% extends "fleet/endpoint/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% if callout %}
+<div class="fnx-callout fnx-tone-{{ callout.tone }}">
+  {% icon callout.icon %}
+  <div class="fnx-callout-body"><div class="fnx-callout-title">{{ callout.title }}</div><div>{{ callout.text }}</div></div>
+  <div class="fnx-callout-actions"><a class="btn btn-sm" href="{{ callout.action_url }}">{{ callout.action_label }}</a></div>
+</div>
+{% endif %}
+<div class="card">
+  {% include "fleet/partials/operation_filters.html" %}
+  <div id="ops-list">{% include "fleet/partials/operation_list.html" %}</div>
+</div>
+{% endblock %}

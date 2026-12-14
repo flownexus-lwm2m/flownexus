@@ -1,9 +1,0 @@
-{% extends "fleet/endpoint/base.html" %}
-{% load i18n ui %}
-{# Temporary body of the LwM2M, Operations, and Firmware tabs until step 3.3b. #}
-
-{% block tab %}
-{% translate "This tab is not built yet." as title %}
-{% translate "The current pages stay available until the new interface replaces them." as text %}
-{% empty_state "clipboard-list" title text %}
-{% endblock %}

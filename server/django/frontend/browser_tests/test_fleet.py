@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import re
 from urllib.parse import urlsplit
 
 import pytest
@@ -11,8 +12,22 @@ from django.core.management import call_command
 from django.urls import reverse
 from django.utils import timezone
 
-from sensordata.factories import EndpointFactory, SiteMembershipFactory, UserFactory
-from sensordata.models import EndpointOperation, SiteMembership
+from sensordata.factories import (
+    EndpointFactory,
+    EndpointOperationFactory,
+    FirmwareFactory,
+    ResourceFactory,
+    ResourceTypeFactory,
+    SiteMembershipFactory,
+    UserFactory,
+)
+from sensordata.models import (
+    Endpoint,
+    EndpointOperation,
+    FirmwareUpdate,
+    ResourceType,
+    SiteMembership,
+)
 
 expect = pytest.importorskip("playwright.sync_api").expect
 
@@ -172,4 +187,107 @@ def test_endpoint_detail_reboot_dialog_under_strict_csp(
     expect(page).to_have_url(f"{url}config/")
     expect(page.locator("#ui-toasts")).to_contain_text("Reboot of alpha queued.")
     assert EndpointOperation.objects.get().endpoint.endpoint == "alpha"
+    assert console_errors == []
+
+
+def test_lwm2m_write_dialog_under_strict_csp(
+    page, console_errors, live_server, operator_fleet, monkeypatch
+):
+    monkeypatch.setattr("sensordata.tasks.process_pending_operations.delay", lambda *a, **k: None)
+    alpha = Endpoint.objects.get(endpoint="alpha")
+    blob = ResourceTypeFactory(object_id=10241, resource_id=1, name="blob", data_type="OPAQUE")
+    ResourceFactory(endpoint=alpha, resource_type=blob, binary_value=b"\x01")
+    url = f"{live_server.url}{reverse('fleet:endpoint-tab', args=['alpha', 'lwm2m'])}"
+    page.route(f"{live_server.url}/fleet/endpoints/alpha/**", _with_strict_csp)
+
+    page.goto(url)
+    group = page.locator("tbody[data-ui-collapsible]").first
+    toggle = group.locator("[data-ui-collapse]")
+    toggle.click()
+    expect(group).to_have_class("fnx-raw-obj fnx-collapsed")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
+
+    page.get_by_role("button", name="Write blob (/10241/0/1)").click()
+    dialog = page.get_by_role("dialog", name="Write resource")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator('[data-fleet-text="path"]')).to_have_text("/10241/0/1")
+    value = dialog.locator("#fleet-write-value")
+    expect(value).to_have_value("01")
+    value.fill("zz")
+    dialog.get_by_role("button", name="Write").click()
+
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("Enter pairs of hex digits")
+    expect(value).to_have_value("zz")
+    assert not EndpointOperation.objects.exists()
+
+    value.fill("0a0b")
+    dialog.get_by_role("button", name="Write").click()
+    expect(page).to_have_url(url)
+    expect(page.locator("#ui-toasts")).to_contain_text("Write of /10241/0/1 queued.")
+    expect(page.locator(".fnx-st-link")).to_have_count(1)
+    assert EndpointOperation.objects.get().binary_value == b"\x0a\x0b"
+    assert console_errors == [
+        "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    ]
+
+
+def test_operations_filter_under_strict_csp(page, console_errors, live_server, operator_fleet):
+    alpha = Endpoint.objects.get(endpoint="alpha")
+    battery = ResourceType.objects.get(object_id=3, resource_id=9)
+    for status in (EndpointOperation.Status.FAILED, EndpointOperation.Status.CONFIRMED):
+        EndpointOperationFactory(endpoint=alpha, resource_type=battery, status=status, int_value=1)
+    url = f"{live_server.url}{reverse('fleet:endpoint-tab', args=['alpha', 'operations'])}"
+    page.route(f"{live_server.url}/fleet/endpoints/alpha/**", _with_strict_csp)
+
+    page.goto(url)
+    rows = page.locator("#ops-list tbody tr")
+    expect(rows).to_have_count(2)
+    page.get_by_label("Status").select_option("failed")
+    expect(page).to_have_url(re.compile(r"status=failed"))
+    expect(rows).to_have_count(1)
+    expect(rows.first.locator(".fnx-st")).to_have_attribute("title", re.compile("^Failed"))
+
+    page.get_by_role("link", name="Reset filters").click()
+    expect(rows).to_have_count(2)
+    page.get_by_role("link", name="Created").click()
+    expect(page.locator("th[aria-sort=ascending]")).to_have_text("Created")
+    assert console_errors == []
+
+
+def test_start_update_dialog_under_strict_csp(
+    page, console_errors, live_server, operator_fleet, monkeypatch
+):
+    monkeypatch.setattr("sensordata.tasks.process_pending_operations.delay", lambda *a, **k: None)
+    for version in ("v1.2.0", "v1.10.0"):
+        FirmwareFactory(version=version)
+    FirmwareFactory(version="v9.0.0", is_deleted=True)
+    url = f"{live_server.url}{reverse('fleet:endpoint-tab', args=['alpha', 'firmware'])}"
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+
+    page.goto(url)
+    page.locator(".page-header").get_by_role("button", name="Start update…").click()
+    dialog = page.get_by_role("dialog", name="Start firmware update")
+    expect(dialog).to_be_visible()
+    image = dialog.get_by_label("Firmware image")
+    expect(image).to_have_value("v1.10.0")
+    expect(image.locator("option")).to_have_text(["v1.10.0", "v1.2.0"])
+    image.select_option("v1.2.0")
+    dialog.get_by_role("button", name="Start update").click()
+
+    expect(page).to_have_url(url)
+    expect(page.locator("#ui-toasts")).to_contain_text("Update of alpha to v1.2.0 started.")
+    header = page.locator(".page-header")
+    expect(header.get_by_role("button", name="Start update…")).to_have_count(0)
+    update = FirmwareUpdate.objects.get()
+    assert update.created_by == operator_fleet.user
+
+    page.get_by_role("button", name="Cancel update…").click()
+    page.get_by_role("dialog", name="Cancel the update?").get_by_role(
+        "button", name="Cancel update"
+    ).click()
+    expect(page.locator("#ui-toasts")).to_contain_text("Update of alpha to v1.2.0 cancelled.")
+    update.refresh_from_db()
+    assert update.status == FirmwareUpdate.Status.CANCELLED
     assert console_errors == []

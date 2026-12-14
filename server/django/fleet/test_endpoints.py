@@ -468,13 +468,6 @@ class TestEndpointDetail:
         assert 'class="fnx-empty-icon"' in html
         assert "Soon</span></p>" in html
 
-    @pytest.mark.parametrize("tab", ["lwm2m", "operations", "firmware"])
-    def test_stub_tabs_until_step_3_3b(self, client, site_fleet, tab):
-        login(client, site=site_fleet[0])
-        response = client.get(detail("online-a", tab))
-        assert response.status_code == 200
-        assert "This tab is not built yet." in response.content.decode()
-
     def test_overview_lists_application_objects_only(self, client, resource_types):
         site = SiteFactory()
         now = timezone.now()

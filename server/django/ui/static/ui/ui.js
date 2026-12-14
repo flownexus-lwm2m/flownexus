@@ -537,6 +537,27 @@
     document.querySelectorAll("[data-ui-selection]").forEach(syncSelection);
   });
 
+  // ---------- collapsible groups and dialogs ----------
+
+  // A [data-ui-collapse] button folds the rest of its [data-ui-collapsible] group.
+  document.addEventListener("click", (event) => {
+    const toggle = event.target.closest?.("[data-ui-collapse]");
+    const group = toggle?.closest("[data-ui-collapsible]");
+    if (group) {
+      const collapsed = group.classList.toggle("fnx-collapsed");
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+    }
+  });
+
+  // A dialog that the server rendered with data-ui-open (for example after a rejected form)
+  // opens on load.
+  document.addEventListener("DOMContentLoaded", () => {
+    const dialog = document.querySelector(".modal[data-ui-open]");
+    if (dialog && window.tabler?.Modal) {
+      window.tabler.Modal.getOrCreateInstance(dialog).show();
+    }
+  });
+
   // ---------- shared clicks ----------
 
   document.addEventListener("click", (event) => {

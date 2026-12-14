@@ -1,0 +1,38 @@
+{% load i18n ui %}{# LwM2M History: stored values newest first; expects history, page (ui.listing.CursorList), path, path_error, period. #}
+<form class="fnx-filterbar" method="get" role="search" aria-label="{% translate 'Filter history' %}" data-ui-autosubmit>
+  <input type="hidden" name="view" value="history">
+  {% if request.GET.limit %}<input type="hidden" name="limit" value="{{ page.limit }}">{% endif %}
+  <div class="fnx-path-filter">
+    <div class="input-icon">
+      <span class="input-icon-addon">{% icon "search" %}</span>
+      <input type="search" class="form-control{% if path_error %} is-invalid{% endif %}" name="path" value="{{ path }}" placeholder="{% translate 'Filter by path, for example /3/0' %}" aria-label="{% translate 'Filter by LwM2M path' %}" autocomplete="off"{% if path_error %} aria-invalid="true" aria-describedby="lw-path-error"{% endif %}>
+    </div>
+    {% if path_error %}<div class="invalid-feedback d-block" id="lw-path-error">{{ path_error }}</div>{% endif %}
+  </div>
+  {% include "ui/partials/period_filter.html" %}
+  <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+  {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
+</form>
+{% if history %}
+<div class="table-responsive">
+  <table class="table table-vcenter card-table fnx-table fnx-raw-table">
+    <colgroup><col class="fnx-raw-c-path"><col class="fnx-raw-c-name"><col><col class="fnx-raw-c-at"></colgroup>
+    <thead><tr><th>{% translate "Path" %}</th><th>{% translate "Resource" %}</th><th>{% translate "Value" %}</th><th aria-sort="descending">{% translate "Time" %}</th></tr></thead>
+    <tbody>
+      {% for row in history %}
+      <tr>
+        <td><a class="fnx-code" href="{{ row.filter_url }}" title="{% blocktranslate with path=row.path %}Only {{ path }}{% endblocktranslate %}">{{ row.path }}</a></td>
+        <td><span title="{{ row.data_type|lower }}">{{ row.name }}</span></td>
+        <td>{% include "fleet/endpoint/value.html" with value=row.value %}</td>
+        <td class="text-nowrap">{% ui_time row.time "event" %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "ui/partials/list_pager.html" %}
+{% elif filtered %}{% translate "No values match these filters" as title %}{% translate "Try another path or period, or reset the filters." as text %}{% translate "Reset filters" as reset %}
+<div class="card-body">{% empty_state "filter-off" title text size="widget" action_url=reset_url action_label=reset %}</div>
+{% else %}{% translate "No values yet" as title %}{% translate "Values appear here once the endpoint reports resources." as text %}
+<div class="card-body">{% empty_state "inbox" title text size="widget" %}</div>
+{% endif %}

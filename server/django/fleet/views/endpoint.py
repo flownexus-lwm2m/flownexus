@@ -3,16 +3,17 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-"""Endpoint detail: header, tab bar, Overview tab, and the Reboot action.
+"""Endpoint detail: header, tab bar, the tabs, and the Reboot, Write, and Execute actions.
 
-One view renders every tab. fleet/endpoint/base.html holds the header and the tab bar; each
-tab has its own URL, a body template, and optionally a context function in TAB_CONTEXT.
+One view renders every tab. fleet/endpoint/base.html holds the header, the tab bar, and the
+dialogs of the header actions; each tab has its own URL, a body template, and optionally a
+context function in TAB_CONTEXT.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -25,12 +26,18 @@ from django.utils.translation import gettext_lazy, ngettext
 from django.views.decorators.http import require_POST
 
 from sensordata import services
-from sensordata.models import EndpointOperation, FirmwareUpdate, ResourceType, SiteMembership
+from sensordata.models import Endpoint, EndpointOperation, FirmwareUpdate, Resource, SiteMembership
+from sensordata.pagination import Listing, Ordering, SortKey
 from sensordata.services import Capability, LwM2MPath, Principal
 from ui import states
+from ui.listing import Period, cursor_list, query_url
 
 from ..access import capabilities, fleet_access_required, fleet_role_required, scoped_endpoints
-from ..endpoints import fota_badge
+from ..endpoints import endpoint_url, fota_badge
+from ..firmware import RESULT_LABELS, STATE_LABELS, start_dialog, steps, update_rows
+from ..lwm2m import current_values, write_form
+from ..operations import operation_list
+from ..values import Value, display_value
 
 REBOOT_PATH = "/3/0/4"
 # Objects of the LwM2M core, the device, connectivity, and firmware, and the registration
@@ -47,13 +54,12 @@ class Tab:
     soon: bool = False
 
 
-STUB = "fleet/endpoint/stub.html"
 SOON = "fleet/endpoint/soon.html"
 TABS = (
     Tab("overview", gettext_lazy("Overview"), "fleet/endpoint/overview.html"),
-    Tab("firmware", gettext_lazy("Firmware"), STUB),
-    Tab("operations", gettext_lazy("Operations"), STUB),
-    Tab("lwm2m", gettext_lazy("LwM2M"), STUB),
+    Tab("firmware", gettext_lazy("Firmware"), "fleet/endpoint/firmware.html"),
+    Tab("operations", gettext_lazy("Operations"), "fleet/endpoint/operations.html"),
+    Tab("lwm2m", gettext_lazy("LwM2M"), "fleet/endpoint/lwm2m.html"),
     Tab("config", gettext_lazy("Config"), SOON, soon=True),
     Tab("logs", gettext_lazy("Logs & Metrics"), SOON, soon=True),
     Tab("coredumps", gettext_lazy("Coredumps"), SOON, soon=True),
@@ -119,39 +125,13 @@ PLACEHOLDERS = {
 }
 
 
-def tab_url(name: str, key: str) -> str:
-    if key == "overview":
-        return reverse("fleet:endpoint", args=[name])
-    return reverse("fleet:endpoint-tab", args=[name, key])
+tab_url = endpoint_url
+UPDATES_ORDER = Ordering(
+    "updates", (SortKey("timestamp_created", descending=True), SortKey("id", descending=True))
+)
 
 
 # --- Values ---
-
-
-@dataclass(frozen=True)
-class Value:
-    """A displayed resource value: text, a time, or missing (both None)."""
-
-    text: str | None = None
-    time: datetime | None = None
-    code: bool = False
-
-
-def display_value(row, unit: str = "") -> Value:
-    value = row.get_value()
-    data_type = row.resource_type.data_type
-    if value is None:
-        return Value()
-    if data_type == ResourceType.TIME:
-        try:
-            return Value(time=datetime.fromtimestamp(int(value), UTC))
-        except OverflowError, OSError, ValueError:
-            return Value(text=str(value))
-    if data_type == ResourceType.OPAQUE:
-        return Value(text=bytes(value).hex(), code=True)
-    if data_type == ResourceType.BOOLEAN:
-        return Value(text="true" if value else "false", code=True)
-    return Value(text=f"{value} {unit}" if unit else str(value))
 
 
 @dataclass(frozen=True)
@@ -226,9 +206,9 @@ class Callout:
     action_label: str = ""
 
 
-def _pending_callout(endpoint, count: int, wait) -> Callout:
+def _pending_callout(endpoint, count: int, wait, label: str = "") -> Callout:
     url = f"{tab_url(endpoint.endpoint, 'operations')}?status=pending"
-    label = _("View pending")
+    label = label or _("View pending")
     if wait == states.Wait.WAKEUP:
         title = ngettext(
             "%(count)s operation waits for the next wake-up",
@@ -325,11 +305,112 @@ def _placeholder(request, endpoint, detail) -> dict:
     return {"placeholder": {"icon": icon, "title": title, "text": text, "items": items}}
 
 
-TAB_CONTEXT = {"overview": _overview, **dict.fromkeys(PLACEHOLDERS, _placeholder)}
+def _lwm2m(request, endpoint, detail) -> dict:
+    principal = Principal.for_user(request.user)
+    url = tab_url(endpoint.endpoint, "lwm2m")
+    context = {
+        "current_url": url,
+        "history_view_url": f"{url}?view=history",
+        "operations_url": f"{tab_url(endpoint.endpoint, 'operations')}?status=pending",
+    }
+    if request.GET.get("view") != "history":
+        params = request.POST if request.method == "POST" else request.GET
+        q = (params.get("q") or "").strip()
+        return {
+            **context,
+            "view": "current",
+            "q": q,
+            "firmware_url": tab_url(endpoint.endpoint, "firmware"),
+            "values": current_values(principal, endpoint, q, url),
+        }
+    path = (request.GET.get("path") or "").strip()
+    period = Period.from_params(request.GET)
+    path_error = ""
+    try:
+        rows = services.resource_history(principal, endpoint.endpoint, path=path or None)
+    except services.InvalidRequest:
+        path_error = _("Enter an LwM2M path such as /3, /3/0, or /3/0/1.")
+        rows = Resource.objects.none()
+    page = cursor_list(
+        request, Listing(period.filter(rows, "timestamp_created"), services.HISTORY_ORDER)
+    )
+    history = [
+        {
+            "path": services.resource_path(row),
+            "name": (
+                f"{row.resource_type.name} [{row.resource_instance_id}]"
+                if row.resource_instance_id >= 0
+                else row.resource_type.name
+            ),
+            "data_type": row.resource_type.data_type,
+            "value": display_value(row),
+            "time": row.timestamp_created,
+        }
+        for row in page.items
+    ]
+    for row in history:
+        row["filter_url"] = query_url(request, path=row["path"])
+    return {
+        **context,
+        "view": "history",
+        "path": path,
+        "path_error": path_error,
+        "period": period,
+        "page": page,
+        "history": history,
+        "filtered": bool(path or period.key),
+        "reset_url": f"{url}?view=history",
+    }
 
 
-@fleet_access_required
-def endpoint(request, name, tab="overview"):
+def _operations(request, endpoint, detail) -> dict:
+    wait = detail["wait"]
+    ops = operation_list(
+        request,
+        Principal.for_user(request.user),
+        endpoints=Endpoint.objects.filter(pk=endpoint.pk),
+        wait_for=lambda operation: wait,
+    )
+    count = detail["pending_count"]
+    callout = None
+    if count and ops.query.status != "pending":
+        callout = _pending_callout(endpoint, count, wait, _("Show pending"))
+    return {"ops": ops, "callout": callout}
+
+
+def _firmware(request, endpoint, detail) -> dict:
+    principal = Principal.for_user(request.user)
+    updates = services.list_updates(principal, endpoint.endpoint)
+    active = updates.filter(status__in=FirmwareUpdate.ACTIVE_STATUSES).first()
+    newest = detail["update"]
+    failed = newest if newest and newest.status == FirmwareUpdate.Status.FAILED else None
+    page = cursor_list(
+        request, Listing(updates.exclude(status__in=FirmwareUpdate.ACTIVE_STATUSES), UPDATES_ORDER)
+    )
+    images = services.list_firmware(principal)
+    return {
+        "active": active,
+        "active_steps": steps(active) if active else [],
+        "active_state": STATE_LABELS.get(active.state, "") if active else "",
+        "active_result": RESULT_LABELS.get(active.result, "") if active else "",
+        "failed": failed,
+        "page": page,
+        "update_rows": update_rows(page.items, failed.pk if failed else None),
+        "newest_image": images[0].version if images else "",
+        "cancel_url": reverse("fleet:update-cancel"),
+    }
+
+
+TAB_CONTEXT = {
+    "overview": _overview,
+    "lwm2m": _lwm2m,
+    "operations": _operations,
+    "firmware": _firmware,
+    **dict.fromkeys(PLACEHOLDERS, _placeholder),
+}
+
+
+def _render_tab(request, name: str, tab: str, extra: dict | None = None, status: int = 200):
     now = timezone.now()
     current = TAB_BY_KEY[tab]
     principal = Principal.for_user(request.user)
@@ -346,13 +427,15 @@ def endpoint(request, name, tab="overview"):
     pending_count = EndpointOperation.objects.filter(
         endpoint=ep, status__in=PENDING_STATUSES
     ).count()
+    wait = states.wait_for(ep.fleet_state)
+    busy = update is not None and update.is_active
     detail = {
         "now": now,
         "endpoint": ep,
         "tab": current,
         "update": update,
         "pending_count": pending_count,
-        "wait": states.wait_for(ep.fleet_state),
+        "wait": wait,
         "fota": (
             fota_badge(
                 update.status, update.firmware.version, update.failure_reason, ep.fleet_state
@@ -371,24 +454,53 @@ def endpoint(request, name, tab="overview"):
         ],
         "reboot_url": reverse("fleet:endpoint-reboot", args=[ep.endpoint]),
         "endpoints_url": reverse("fleet:endpoints"),
+        "start": (
+            start_dialog(
+                principal,
+                next_url=tab_url(ep.endpoint, "firmware"),
+                endpoint=ep,
+                busy=busy,
+                wait=wait,
+            )
+            if capabilities(request).can_write
+            else None
+        ),
     }
     if build := TAB_CONTEXT.get(current.key):
         detail.update(build(request, ep, detail))
-    return render(request, current.template, detail)
+    detail.update(extra or {})
+    return render(request, current.template, detail, status=status)
+
+
+@fleet_access_required
+def endpoint(request, name, tab="overview"):
+    return _render_tab(request, name, tab)
+
+
+def _queued_text(wait, now: str, wakeup: str, registration: str) -> str:
+    if wait == states.Wait.WAKEUP:
+        return wakeup
+    if wait == states.Wait.REGISTRATION:
+        return registration
+    return now
+
+
+def _writable_endpoint(request, name):
+    """The endpoint for a write action; raises PermissionDenied or services.NotFound."""
+    if not capabilities(request).can_write:
+        raise PermissionDenied
+    principal = Principal.for_user(request.user)
+    scope = scoped_endpoints(request, Capability.OPERATE)
+    return principal, services.get_fleet_endpoint(principal, name, scope=scope)
 
 
 @require_POST
 @fleet_role_required(SiteMembership.Role.OPERATOR)
 def endpoint_reboot(request, name):
     """Queue Execute /3/0/4 (Operator and up, in a single site), then return to the tab."""
-    if not capabilities(request).can_write:
-        raise PermissionDenied
-    principal = Principal.for_user(request.user)
     tab = request.POST.get("tab", "")
     try:
-        ep = services.get_fleet_endpoint(
-            principal, name, scope=scoped_endpoints(request, Capability.OPERATE)
-        )
+        principal, ep = _writable_endpoint(request, name)
         services.queue_execute(principal, ep.endpoint, REBOOT_PATH)
     except services.NotFound:
         return render(request, "fleet/endpoint/missing.html", status=404)
@@ -397,12 +509,69 @@ def endpoint_reboot(request, name):
     except services.InvalidRequest:
         messages.error(request, _("The reboot could not be queued: resource /3/0/4 is unknown."))
     else:
-        wait = states.wait_for(ep.fleet_state)
-        if wait == states.Wait.WAKEUP:
-            text = _("Reboot of %(name)s queued. It is sent at the next wake-up.")
-        elif wait == states.Wait.REGISTRATION:
-            text = _("Reboot of %(name)s queued. It is sent when the endpoint registers.")
-        else:
-            text = _("Reboot of %(name)s queued. It is sent to the endpoint now.")
+        text = _queued_text(
+            states.wait_for(ep.fleet_state),
+            _("Reboot of %(name)s queued. It is sent to the endpoint now."),
+            _("Reboot of %(name)s queued. It is sent at the next wake-up."),
+            _("Reboot of %(name)s queued. It is sent when the endpoint registers."),
+        )
         messages.success(request, text % {"name": ep.endpoint})
     return redirect(tab_url(name, tab if tab in TAB_BY_KEY else "overview"))
+
+
+def _lwm2m_return(name: str, q: str) -> str:
+    url = tab_url(name, "lwm2m")
+    return f"{url}?{urlencode({'q': q})}" if q else url
+
+
+@require_POST
+@fleet_role_required(SiteMembership.Role.OPERATOR)
+def endpoint_write(request, name):
+    """Queue a write from the LwM2M tab; a rejected value reopens the dialog with the input."""
+    path = request.POST.get("path", "")
+    value = request.POST.get("value", "")
+    q = request.POST.get("q", "")
+    try:
+        principal, ep = _writable_endpoint(request, name)
+        services.queue_write(principal, ep.endpoint, path, value)
+    except services.NotFound:
+        return render(request, "fleet/endpoint/missing.html", status=404)
+    except services.PermissionDenied as exc:
+        raise PermissionDenied from exc
+    except services.InvalidRequest as exc:
+        form = write_form(ep, path, value, exc.errors)
+        return _render_tab(request, name, "lwm2m", {"write": form}, status=400)
+    text = _queued_text(
+        states.wait_for(ep.fleet_state),
+        _("Write of %(path)s queued. It is sent to the endpoint now."),
+        _("Write of %(path)s queued. It is sent at the next wake-up."),
+        _("Write of %(path)s queued. It is sent when the endpoint registers."),
+    )
+    messages.success(request, text % {"path": path})
+    return redirect(_lwm2m_return(name, q))
+
+
+@require_POST
+@fleet_role_required(SiteMembership.Role.OPERATOR)
+def endpoint_execute(request, name):
+    """Queue an execute from the LwM2M tab."""
+    path = request.POST.get("path", "")
+    q = request.POST.get("q", "")
+    try:
+        principal, ep = _writable_endpoint(request, name)
+        services.queue_execute(principal, ep.endpoint, path)
+    except services.NotFound:
+        return render(request, "fleet/endpoint/missing.html", status=404)
+    except services.PermissionDenied as exc:
+        raise PermissionDenied from exc
+    except services.InvalidRequest:
+        messages.error(request, _("%(path)s cannot be executed.") % {"path": path})
+    else:
+        text = _queued_text(
+            states.wait_for(ep.fleet_state),
+            _("Execute of %(path)s queued. It is sent to the endpoint now."),
+            _("Execute of %(path)s queued. It is sent at the next wake-up."),
+            _("Execute of %(path)s queued. It is sent when the endpoint registers."),
+        )
+        messages.success(request, text % {"path": path})
+    return redirect(_lwm2m_return(name, q))
