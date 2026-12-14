@@ -126,8 +126,8 @@ Django and Celery
        scheduler jitter does not miss online to sleeping/offline transitions.
    * - ``LOG_LEVEL``
      - ``INFO``
-     - Log level for flownexus loggers (``core``, ``sensordata``, ``frontend``,
-       ``lwm2m``). Set ``DEBUG`` briefly for troubleshooting.
+     - Log level for flownexus loggers (``core``, ``sensordata``, ``api``,
+       ``ui``, ``lwm2m``). Set ``DEBUG`` briefly for troubleshooting.
 
 Leshan and Development Tooling
 ..............................

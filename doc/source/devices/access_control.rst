@@ -43,7 +43,7 @@ Sites.
      - No
      - Yes
      - Yes
-   * - Permissions tab and Django ``/admin/``
+   * - Settings (Sites & Users) and Django ``/admin/``
      - No
      - No
      - No
@@ -62,9 +62,9 @@ Sites.
 Only Global Admins manage memberships.
 
 Each membership also has a ``fleet_access`` flag. Users with the flag use the
-fleet UI at ``/fleet/`` and the current device management pages for that
-Site, and the fleet UI lists only these Sites. Users without the flag on any
-Site (customer users) see only customer apps at ``/apps/<slug>/``.
+fleet UI at ``/fleet/`` for that Site, and the fleet UI lists only these Sites.
+Users without the flag on any Site (customer users) see only customer apps at
+``/apps/<slug>/``.
 
 Migration ``sensordata.0005`` replaced the six permission flags of earlier
 releases. It maps each membership as follows and sets ``fleet_access`` on all

@@ -1,0 +1,34 @@
+component
+size large
+
+layer shells : UI shells | browser HTML, HTMX, SSE {
+  component fleet col=0 row=0 : fleet | /fleet/
+  component ui col=1 row=0 : ui | base, auth, JS
+  component customer col=2 row=0 : Customer Apps | /apps/<slug>/
+}
+
+layer apps : Django apps | routing, APIs, domain {
+  component core col=0 row=0 : core | URLs, middleware | events, audit
+  component api col=1 row=0 : api | /api/v1/
+  component sensordata col=2 row=0 : sensordata | models, services | tasks, fota
+}
+
+layer infra : Infrastructure | storage, broker, LwM2M {
+  component db col=0 row=0 : TimescaleDB
+  component valkey col=1 row=0 : Valkey | broker, pub/sub
+  component leshan col=2 row=0 : Leshan
+}
+
+uses fleet -> ui : base, states
+uses customer -> ui : CustomerAppConfig
+uses core -> customer : flownexus.apps
+uses fleet -> sensordata : services
+uses fleet -> api : ApiToken
+uses api -> sensordata : services
+uses ui -> core : middleware
+uses sensordata -> core : audit, events
+uses core -> ui : settings
+uses sensordata -> db : ORM / SQL
+uses core -> valkey : pub/sub
+uses sensordata -> valkey : tasks
+uses sensordata -> leshan : commands

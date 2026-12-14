@@ -125,7 +125,7 @@ The ``Makefile`` targets mirror the read-only CI workflow
        ``timescaledb`` service container.
    * - ``make test-browser``
      - Runs the Playwright browser tests in
-       ``server/django/frontend/browser_tests`` against a live Django server
+       ``server/django/ui/browser_tests`` against a live Django server
        with the system Chrome (``BROWSER_ARGS`` defaults to
        ``--browser-channel chrome``). Uses the same database as
        ``test-django``. Part of ``checks``, but not of ``test-unit``.

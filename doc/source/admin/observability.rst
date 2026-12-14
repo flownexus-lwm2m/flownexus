@@ -73,7 +73,7 @@ The Ansible playbook applies fixed defaults without per-customer knobs:
    * - ``systemd-journald``
      - Capped at ``256M`` by ``/etc/systemd/journald.conf.d/flownexus.conf``.
    * - Application log levels
-     - ``INFO`` for flownexus code (``core``, ``sensordata``, ``frontend``,
+     - ``INFO`` for flownexus code (``core``, ``sensordata``, ``api``, ``ui``,
        ``lwm2m``) and ``WARNING`` for third-party libraries (Django internals,
        ``uvicorn.access``, ``urllib3``, Celery chatter, Leshan, Californium).
        Set ``LOG_LEVEL=DEBUG`` for temporary troubleshooting.

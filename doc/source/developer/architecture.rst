@@ -49,25 +49,25 @@ Django owns:
 - **Internal REST API:** Ingest endpoints under ``/flownexus/ingest/``
   authenticated by ``X-Flownexus-Token`` and host-local endpoint views
   restricted to Global Admins.
-- **Tabler web frontend and access control:** ``LoginRequiredMiddleware``
-  protects every web view except login, ``/healthz``, ``/favicon.ico``, and the
-  ``DEBUG`` media view for ``/binaries/``. ``SiteContextMiddleware`` resolves
-  the active :term:`Site` per request, ``site_context`` exposes template
-  permission flags that ``SiteMembership`` derives from the role, and views
-  enforce site permissions with ``core.permissions.has_site_permission``.
-  Queries on ``Resource``, ``Event``, and ``FirmwareUpdate`` must filter on
-  ``endpoint__site__in=...``, and ``POST`` handlers that require Global Admin
-  access must check ``request.user.is_superuser`` themselves.
+- **Access control and routing:** ``LoginRequiredMiddleware`` protects every
+  web view except login, ``/healthz``, ``/favicon.ico``, and the ``DEBUG``
+  media view for ``/binaries/``. ``SiteContextMiddleware`` resolves the active
+  :term:`Site` per request. The ``sensordata.services`` layer enforces
+  capabilities per :term:`Site` and principal, and ``POST`` handlers that
+  require Global Admin access check ``request.user.is_superuser``.
 - **UI shells:** The ``ui`` app owns ``ui/base.html`` (overridable blocks for
   branding, navigation, site switcher, user menu, and content), the login page,
-  ``ui.js``, and the ``ui`` context processor. The fleet UI (``/fleet/``) and
-  customer apps extend this base. ``fleet.access.fleet_access_required`` and
-  ``fleet_role_required`` check ``fleet_access`` and the role in the current
-  Site. A customer app is a Django app that registers under the
-  ``flownexus.apps`` entry point group with a ``ui.customer_apps.CustomerAppConfig``
-  subclass (``slug``, ``verbose_name``, optional ``urlconf``, ``theme_css``,
-  and ``logo``). The settings add it to ``INSTALLED_APPS``, and core mounts it
-  at ``/apps/<slug>/``.
+  ``/`` home routing (``ui:home``), ``ui.js``, and the ``ui`` context
+  processor. The fleet UI (``/fleet/``) and customer apps extend this base.
+  ``fleet.access.fleet_access_required`` and ``fleet_role_required`` check
+  ``fleet_access`` and the role in the current Site. A customer app is a Django
+  app that registers under the ``flownexus.apps`` entry point group with a
+  ``ui.customer_apps.CustomerAppConfig`` subclass (``slug``, ``verbose_name``,
+  optional ``urlconf``, ``theme_css``, and ``logo``). The settings add it to
+  ``INSTALLED_APPS``, and core mounts it at ``/apps/<slug>/``.
+
+.. mgram:: ../diagrams/django_architecture.mgram
+
 - **Live update client:** Partials refresh on ``hx-trigger="sse:<topic>,
   ui:resync from:body"``. ``ui.js`` fires ``ui:resync`` on a server
   ``resync`` event and after a stream reconnects. When a stream stays
@@ -223,10 +223,10 @@ history:
   hourly). Both aggregate in real time and use ``start_offset => NULL`` so late
   cached Sends refresh regardless of age. The dashboard reads the last 4 hours
   in 5-minute buckets directly from ``Resource``.
-- **Latest values:** Latest-value lookups use the primary key and
-  ``segmentby`` indexes, so flownexus has no separate latest-value cache
-  table. The default ``timestamp_created`` index remains for fleet-wide time
-  queries.
+- **Latest values:** ``LatestResource`` caches the latest value per endpoint
+  and resource path for fast fleet and endpoint detail queries. The default
+  ``timestamp_created`` index and ``resource_endpoint_time_idx`` support
+  fleet-wide and per-endpoint time queries.
 
 LwM2M-First Registration Lifecycle Modeling
 ...........................................
