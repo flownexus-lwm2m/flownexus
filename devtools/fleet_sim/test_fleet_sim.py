@@ -24,6 +24,10 @@ from devtools.fleet_sim.runner import (
     NativeSimNode,
     RenodeNode,
     run_churn_cycle,
+    run_queue_wakeup_step,
+    send_native_telemetry,
+    send_renode_telemetry,
+    sine_sensor_readings,
     validate_prerequisites,
 )
 from devtools.zephyr.e2e.harness import ManagedProcess, ProcessSupervisor, ShellContract
@@ -44,13 +48,19 @@ def test_parse_defaults_and_example_configs() -> None:
     assert default_cfg.log_backup_count == 2
 
     demo = load_config(FLEET_SIM_DIR / "demo.yaml")
-    assert demo.native_sim.online_count == 6
-    assert demo.native_sim.queue_count == 4
-    assert demo.native_sim.churn.enabled is True
-    assert demo.native_sim.churn.count == 2
-    assert demo.renode.count == 2
-    assert demo.renode.initial_firmware == "v1"
-    assert demo.mock.enabled is False
+    assert demo.server_uri == "coap://127.0.0.1:5683"
+    assert demo.is_local_server is True
+    assert demo.native_sim.endpoint_prefix == "native_sim"
+    assert demo.renode.endpoint_prefix == "renode"
+    assert demo.renode.initial_firmware == "v1.0.0"
+
+    remote = load_config(FLEET_SIM_DIR / "demo.yaml", target="flownexus")
+    assert remote.server_uri == "coap://dashboard.flownexus.org:5683"
+    assert remote.is_local_server is False
+    assert remote.effective_renode_upstream_host() == "dashboard.flownexus.org"
+
+    with pytest.raises(ConfigError, match="Unknown target"):
+        load_config(FLEET_SIM_DIR / "demo.yaml", target="nonexistent")
 
 
 def test_remote_server_config_resolution() -> None:
@@ -88,7 +98,7 @@ def test_remote_server_config_resolution() -> None:
             {"native_sim": {"churn": {"enabled": True, "interval_seconds": 0}}},
             "interval_seconds",
         ),
-        ({"renode": {"initial_firmware": "v3"}}, "'v1' or 'v2'"),
+        ({"renode": {"initial_firmware": "v3.0.0"}}, "'v1.0.0' or 'v2.0.0'"),
         ({"renode": {"runtime": "lxc"}}, "'podman' or 'docker'"),
         ({"renode": {"fota_tcp_ports": "8000"}}, "list"),
         (
@@ -350,3 +360,80 @@ def test_runner_stop_tears_down_all_resources() -> None:
     native_dev.shell.close.assert_called_once()
     renode_dev.close.assert_called_once()
     supervisor.stop_all.assert_called_once()
+
+
+def test_resolve_native_server_uri_uses_ipv4(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = parse_config({"server_uri": "coap://dashboard.flownexus.org:5683"})
+    runner = FleetRunner(cfg, output=lambda _msg: None)
+    monkeypatch.setattr(
+        "devtools.fleet_sim.runner.socket.gethostbyname", lambda _h: "217.154.175.255"
+    )
+
+    assert runner._resolve_native_server_uri() == "coap://217.154.175.255:5683"
+
+
+def test_queue_wakeup_step_targets_only_alive_online_uq_nodes() -> None:
+    u_dev = MagicMock()
+    u_dev.process.poll.return_value = None
+    uq_dev = MagicMock()
+    uq_dev.process.poll.return_value = None
+    down_uq_dev = MagicMock()
+    down_uq_dev.process.poll.return_value = None
+
+    u_node = NativeSimNode(endpoint="native_sim-01", mode="U", device=u_dev)
+    uq_node = NativeSimNode(endpoint="native_sim-q01", mode="UQ", device=uq_dev)
+    down_uq = NativeSimNode(endpoint="native_sim-q02", mode="UQ", device=down_uq_dev, is_down=True)
+
+    assert run_queue_wakeup_step(u_node, log_fn=lambda _m: None) is False
+    assert run_queue_wakeup_step(down_uq, log_fn=lambda _m: None) is False
+    assert run_queue_wakeup_step(uq_node, log_fn=lambda _m: None) is True
+
+    u_dev.shell.command.assert_not_called()
+    down_uq_dev.shell.command.assert_not_called()
+    uq_dev.shell.command.assert_called_once_with(ShellContract.update(), timeout=10.0)
+
+
+def test_sine_telemetry_sends_for_native_sim_renode_and_queue_wakeup() -> None:
+    t1, h1 = sine_sensor_readings(0.0, phase=0.0)
+    t2, h2 = sine_sensor_readings(150.0, phase=0.0)
+    assert 16.0 <= t1 <= 24.0 and 40.0 <= h1 <= 60.0
+    assert t2 > t1
+
+    native_dev = MagicMock()
+    native_dev.process.poll.return_value = None
+    u_node = NativeSimNode(endpoint="native_sim-01", mode="U", device=native_dev)
+    assert send_native_telemetry(u_node, 21.5, 55.0, log_fn=lambda _m: None) is True
+    assert [c.args[0] for c in native_dev.shell.command.call_args_list] == [
+        ShellContract.write_float("3303/0/5700", 21.5),
+        ShellContract.write_float("3304/0/5700", 55.0),
+        ShellContract.send("3303/0/5700", "3304/0/5700"),
+    ]
+
+    renode_dev = MagicMock()
+    renode_dev.process.poll.return_value = None
+    r_node = RenodeNode(
+        endpoint="renode-01",
+        index=1,
+        device=renode_dev,
+        watcher=threading.Thread(target=lambda: None),
+        registered=False,
+    )
+    assert send_renode_telemetry(r_node, 22.0, 48.0, log_fn=lambda _m: None) is False
+    r_node.registered = True
+    assert send_renode_telemetry(r_node, 22.0, 48.0, log_fn=lambda _m: None) is True
+    assert [c.args[0] for c in renode_dev.uart.send_command.call_args_list] == [
+        ShellContract.write_float("3303/0/5700", 22.0),
+        ShellContract.write_float("3304/0/5700", 48.0),
+        ShellContract.send("3303/0/5700", "3304/0/5700"),
+    ]
+
+    uq_dev = MagicMock()
+    uq_dev.process.poll.return_value = None
+    uq_node = NativeSimNode(endpoint="native_sim-q01", mode="UQ", device=uq_dev)
+    assert run_queue_wakeup_step(uq_node, telemetry=(19.25, 52.5), log_fn=lambda _m: None) is True
+    assert [c.args[0] for c in uq_dev.shell.command.call_args_list] == [
+        ShellContract.update(),
+        ShellContract.write_float("3303/0/5700", 19.25),
+        ShellContract.write_float("3304/0/5700", 52.5),
+        ShellContract.send("3303/0/5700", "3304/0/5700"),
+    ]

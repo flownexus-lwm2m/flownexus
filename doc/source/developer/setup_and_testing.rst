@@ -206,9 +206,9 @@ Protocol (CoAP). It is device-side only and does not call the Django API.
 
 .. warning::
 
-   Never point a synthetic fleet or HTTP ingest load generator at a live
-   customer production database. Target only a local ``make server-run`` stack
-   or a dedicated staging or demo VPS.
+   Never point a synthetic fleet at a live customer production database.
+   Target only a local ``make server-run`` stack or a dedicated staging or
+   demo VPS.
 
 Build the required Zephyr binaries before starting the fleet:
 
@@ -217,22 +217,27 @@ Build the required Zephyr binaries before starting the fleet:
    host:~/workspace/flownexus$ make build-native_sim
    host:~/workspace/flownexus$ make build-renode
 
-Start the server stack in one terminal (``make server-run``), then start the
-simulator in a second terminal:
+Start the server stack in one terminal (setting ``FIRMWARE_BASE_URL`` so Renode
+nodes can download firmware over the TAP relay), then start the simulator in a
+second terminal:
 
 .. code-block:: console
 
+   host:~/workspace/flownexus$ FIRMWARE_BASE_URL=http://192.0.2.2:8000 make server-run
    host:~/workspace/flownexus$ make run-fleet-sim
 
-The default configuration (``devtools/fleet_sim/demo.yaml``) starts 6 online
-and 4 Queue Mode ``native_sim`` nodes with periodic network churn on 2 nodes,
-plus 2 Renode ``v1`` nodes. Edit ``demo.yaml`` (or pass
-``SIM_CONFIG=path/to/custom.yaml``) to scale up counts for multi-day soak runs,
-point at a remote VPS, or enable the optional ``devtools/mock`` HTTP load
-generator.
+The default configuration (``devtools/fleet_sim/demo.yaml``) starts online
+and Queue Mode ``native_sim`` nodes with staggered sine-wave temperature and
+humidity telemetry (``telemetry_interval_seconds``), periodic network churn,
+and staggered Queue Mode wake-ups (``queue_wakeup_seconds``, sending
+``lwm2m update`` plus a fresh sensor reading so sleeping nodes wake for 30 s
+and flush queued operations; set to ``0`` to keep Zephyr's 1-hour default),
+plus 2 Renode ``v1.0.0`` nodes. Edit ``demo.yaml`` (or pass
+``SIM_CONFIG=path/to/custom.yaml``) to adjust device counts for multi-day soak
+runs or switch targets.
 
 Press ``Ctrl+C`` (or send ``SIGTERM``) to stop the churn loop, terminate all
-``native_sim`` and mock processes, and remove all Renode containers.
+``native_sim`` processes, and remove all Renode containers.
 
 Logs and MCUboot FOTA Demos
 ...........................
@@ -247,21 +252,35 @@ Each run writes size-capped rotating logs (default 10 MiB with 2 backups) to
   and container logs for each Renode node.
 
 When Renode nodes are enabled, the runner prints the paths to the signed
-``v1`` (``1.0.0``) and ``v2`` (``2.0.0``) ``.signed.bin`` files at startup.
-Upload ``v2`` in the Fleet UI to trigger a FOTA upgrade on a Renode node. The
+``v1.0.0`` and ``v2.0.0`` ``.signed.bin`` files at startup.
+Upload ``v2.0.0`` in the Fleet UI to trigger a FOTA upgrade on a Renode node. The
 runner watches each Renode UART stream and sends ``flownexus start`` after the
 initial boot and after every MCUboot reboot so upgraded nodes re-register and
 confirm automatically.
 
-Targeting a Remote Demo VPS
-...........................
+Targeting a Remote Deployment
+.............................
 
-Set ``server_uri`` to the remote CoAP endpoint (for example
-``coap://demo.example.com:5683``) and configure ``renode.fota_tcp_ports`` to
-match the HTTP or HTTPS ports serving firmware binaries (for example
-``[80, 443]``). When ``server_uri`` points to a non-local host, the Renode TAP
-relay forwards CoAP UDP and FOTA TCP traffic to that host (or to
-``fota_http_host`` if set).
+``devtools/fleet_sim/demo.yaml`` defines two targets: ``local`` (selected by
+default, ``coap://127.0.0.1:5683``) and ``flownexus``
+(``coap://dashboard.flownexus.org:5683``). Switch targets by editing ``target``
+in ``demo.yaml`` or passing ``SIM_TARGET``:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make run-fleet-sim SIM_TARGET=flownexus
+
+Both ``native_sim`` and Renode nodes register against Leshan over UDP port 5683
+(Renode relays UDP 5683 through its TAP interface to the configured host).
+
+.. note::
+
+   The test client's FOTA downloader (``devtools/zephyr/client/src/fota.c``)
+   supports plain ``http://`` without DNS or TLS. End-to-end Renode MCUboot
+   FOTA works against a local stack with
+   ``FIRMWARE_BASE_URL=http://192.0.2.2:8000``; against an HTTPS deployment
+   (``fw.flownexus.org``), Renode nodes still exercise LwM2M registration,
+   telemetry, and operations, while FOTA download requires a local HTTP server.
 
 .. _dev-release-flow:
 

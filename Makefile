@@ -187,15 +187,15 @@ RENODE_SYSBUILD := -DSB_CONF_FILE=$(CURDIR)/devtools/zephyr/client/boards/nucleo
 build-renode:
 	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
 		-d devtools/zephyr/client/build-renode-v1 -- $(RENODE_SYSBUILD) \
-		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"1.0.0\" \
+		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"v1.0.0\" \
 		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"1.0.0\"
 	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
 		-d devtools/zephyr/client/build-renode-v2 -- $(RENODE_SYSBUILD) \
-		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"2.0.0\" \
+		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"v2.0.0\" \
 		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\"
 	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
 		-d devtools/zephyr/client/build-renode-v2-unconfirmed -- $(RENODE_SYSBUILD) \
-		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"2.0.0\" \
+		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"v2.0.0\" \
 		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\" \
 		-DCONFIG_LWM2M_APP_FOTA_CONFIRM_IMAGE=n
 
@@ -219,8 +219,10 @@ run-mock-multi-site:
 
 # Run a long-lived simulated LwM2M fleet (native_sim + Renode MCUboot)
 SIM_CONFIG ?= devtools/fleet_sim/demo.yaml
+SIM_TARGET ?=
 run-fleet-sim:
-	PYTHONPATH=. uv run --group mock python -m devtools.fleet_sim --config $(SIM_CONFIG)
+	PYTHONPATH=. uv run --group mock python -m devtools.fleet_sim --config $(SIM_CONFIG) \
+		$(if $(SIM_TARGET),--target $(SIM_TARGET),)
 
 # Download the pinned browser libraries into server/django/staticfiles/vendor
 vendor-frontend:

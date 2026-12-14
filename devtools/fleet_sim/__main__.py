@@ -29,10 +29,15 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_CONFIG,
         help=f"Path to fleet simulator YAML config (default: {DEFAULT_CONFIG})",
     )
+    parser.add_argument(
+        "--target",
+        default=None,
+        help="Named target from the config's targets map (overrides top-level target)",
+    )
     args = parser.parse_args(argv)
 
     try:
-        config = load_config(args.config)
+        config = load_config(args.config, target=args.target)
         runner = FleetRunner(config)
         runner.run_forever()
     except (ConfigError, FleetSimError, HarnessError) as exc:

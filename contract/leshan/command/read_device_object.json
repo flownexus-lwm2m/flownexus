@@ -43,7 +43,7 @@
                       "kind": "singleResource",
                       "id": 3,
                       "type": "STRING",
-                      "value": "1.0"
+                      "value": "v1.0.0"
                     },
                     {
                       "kind": "multiResource",

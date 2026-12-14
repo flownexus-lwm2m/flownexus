@@ -36,32 +36,21 @@ class ChurnConfig:
 class NativeSimConfig:
     online_count: int = 6
     queue_count: int = 4
-    endpoint_prefix: str = "sim-node"
+    endpoint_prefix: str = "native_sim"
     binary: Path | None = None
     queue_binary: Path | None = None
-    stagger_seconds: float = 0.5
+    stagger_seconds: float = 0.2
+    queue_wakeup_seconds: float = 120.0
     churn: ChurnConfig = field(default_factory=ChurnConfig)
 
 
 @dataclass(frozen=True)
 class RenodeConfig:
     count: int = 2
-    endpoint_prefix: str = "renode-fota"
-    initial_firmware: str = "v1"
+    endpoint_prefix: str = "renode"
+    initial_firmware: str = "v1.0.0"
     runtime: str | None = None
     fota_tcp_ports: tuple[int, ...] | None = None
-
-
-@dataclass(frozen=True)
-class MockConfig:
-    enabled: bool = False
-    config: Path | None = None
-    scenario: str | None = None
-    base_url: str = "http://127.0.0.1:8000"
-    gateway_token: str | None = None
-    gateway_token_env: str = "FLOWNEXUS_LESHAN_TOKEN"
-    device_count: int = 20
-    interval: float = 5.0
 
 
 @dataclass(frozen=True)
@@ -74,9 +63,9 @@ class FleetSimConfig:
     log_max_bytes: int = 10_485_760
     log_backup_count: int = 2
     status_interval_seconds: float = 60.0
+    telemetry_interval_seconds: float = 30.0
     native_sim: NativeSimConfig = field(default_factory=NativeSimConfig)
     renode: RenodeConfig = field(default_factory=RenodeConfig)
-    mock: MockConfig = field(default_factory=MockConfig)
 
     @property
     def server_scheme(self) -> str:
@@ -192,27 +181,49 @@ def _validate_server_uri(value: Any) -> str:
     return uri
 
 
-def parse_config(raw: Any) -> FleetSimConfig:
+def parse_config(raw: Any, *, target: str | None = None) -> FleetSimConfig:
     """Validate a parsed YAML mapping into a ``FleetSimConfig``."""
 
     data = _require_mapping(raw, "config")
-    server_uri = _validate_server_uri(data.get("server_uri", "coap://127.0.0.1:5683"))
-    http_port = _require_port(data.get("http_port", 8000), "http_port")
+    targets_raw = data.get("targets")
+    target_cfg: dict[str, Any] = {}
+    if targets_raw is not None:
+        targets_map = _require_mapping(targets_raw, "targets")
+        if not targets_map:
+            raise ConfigError("targets must not be empty")
+        selected = target or data.get("target")
+        if selected is None:
+            raise ConfigError("target must be set when targets is defined")
+        selected_name = _require_non_empty_str(selected, "target")
+        if selected_name not in targets_map:
+            available = ", ".join(sorted(targets_map))
+            raise ConfigError(f"Unknown target {selected_name!r} (available: {available})")
+        target_cfg = _require_mapping(targets_map[selected_name], f"targets.{selected_name}")
+    elif target is not None:
+        raise ConfigError(f"Unknown target {target!r} (no targets defined in config)")
+
+    server_uri = _validate_server_uri(
+        target_cfg.get("server_uri", data.get("server_uri", "coap://127.0.0.1:5683"))
+    )
+    http_port = _require_port(target_cfg.get("http_port", data.get("http_port", 8000)), "http_port")
+    raw_fota_host = target_cfg.get("fota_http_host", data.get("fota_http_host"))
     fota_http_host = (
-        _require_non_empty_str(data["fota_http_host"], "fota_http_host")
-        if data.get("fota_http_host") is not None
+        _require_non_empty_str(raw_fota_host, "fota_http_host")
+        if raw_fota_host is not None
         else None
     )
+    raw_fota_port = target_cfg.get("fota_http_port", data.get("fota_http_port"))
     fota_http_port = (
-        _require_port(data["fota_http_port"], "fota_http_port")
-        if data.get("fota_http_port") is not None
-        else None
+        _require_port(raw_fota_port, "fota_http_port") if raw_fota_port is not None else None
     )
     log_dir = Path(_require_non_empty_str(data.get("log_dir", str(DEFAULT_LOG_DIR)), "log_dir"))
     log_max_bytes = _require_int(data.get("log_max_bytes", 10_485_760), "log_max_bytes", minimum=1)
     log_backup_count = _require_int(data.get("log_backup_count", 2), "log_backup_count", minimum=0)
     status_interval_seconds = _require_float(
         data.get("status_interval_seconds", 60.0), "status_interval_seconds", minimum=0.1
+    )
+    telemetry_interval_seconds = _require_float(
+        data.get("telemetry_interval_seconds", 30.0), "telemetry_interval_seconds", minimum=0.0
     )
 
     ns_raw = _require_mapping(data.get("native_sim"), "native_sim")
@@ -242,22 +253,27 @@ def parse_config(raw: Any) -> FleetSimConfig:
         ),
         queue_count=_require_int(ns_raw.get("queue_count", 4), "native_sim.queue_count", minimum=0),
         endpoint_prefix=_require_non_empty_str(
-            ns_raw.get("endpoint_prefix", "sim-node"), "native_sim.endpoint_prefix"
+            ns_raw.get("endpoint_prefix", "native_sim"), "native_sim.endpoint_prefix"
         ),
         binary=_parse_optional_path(ns_raw.get("binary"), "native_sim.binary"),
         queue_binary=_parse_optional_path(ns_raw.get("queue_binary"), "native_sim.queue_binary"),
         stagger_seconds=_require_float(
-            ns_raw.get("stagger_seconds", 0.5), "native_sim.stagger_seconds", minimum=0.0
+            ns_raw.get("stagger_seconds", 0.2), "native_sim.stagger_seconds", minimum=0.0
+        ),
+        queue_wakeup_seconds=_require_float(
+            ns_raw.get("queue_wakeup_seconds", 120.0),
+            "native_sim.queue_wakeup_seconds",
+            minimum=0.0,
         ),
         churn=churn,
     )
 
     renode_raw = _require_mapping(data.get("renode"), "renode")
     initial_fw = _require_non_empty_str(
-        renode_raw.get("initial_firmware", "v1"), "renode.initial_firmware"
+        renode_raw.get("initial_firmware", "v1.0.0"), "renode.initial_firmware"
     )
-    if initial_fw not in {"v1", "v2"}:
-        raise ConfigError("renode.initial_firmware must be 'v1' or 'v2'")
+    if initial_fw not in {"v1.0.0", "v2.0.0"}:
+        raise ConfigError("renode.initial_firmware must be 'v1.0.0' or 'v2.0.0'")
     runtime_val = renode_raw.get("runtime")
     runtime = _require_non_empty_str(runtime_val, "renode.runtime") if runtime_val else None
     if runtime is not None and runtime not in {"podman", "docker"}:
@@ -273,43 +289,15 @@ def parse_config(raw: Any) -> FleetSimConfig:
     renode = RenodeConfig(
         count=_require_int(renode_raw.get("count", 2), "renode.count", minimum=0),
         endpoint_prefix=_require_non_empty_str(
-            renode_raw.get("endpoint_prefix", "renode-fota"), "renode.endpoint_prefix"
+            renode_raw.get("endpoint_prefix", "renode"), "renode.endpoint_prefix"
         ),
         initial_firmware=initial_fw,
         runtime=runtime,
         fota_tcp_ports=fota_tcp_ports,
     )
 
-    mock_raw = _require_mapping(data.get("mock"), "mock")
-    mock = MockConfig(
-        enabled=_require_bool(mock_raw.get("enabled", False), "mock.enabled"),
-        config=_parse_optional_path(mock_raw.get("config"), "mock.config"),
-        scenario=(
-            _require_non_empty_str(mock_raw["scenario"], "mock.scenario")
-            if mock_raw.get("scenario") is not None
-            else None
-        ),
-        base_url=_require_non_empty_str(
-            mock_raw.get("base_url", "http://127.0.0.1:8000"), "mock.base_url"
-        ),
-        gateway_token=(
-            _require_non_empty_str(mock_raw["gateway_token"], "mock.gateway_token")
-            if mock_raw.get("gateway_token") is not None
-            else None
-        ),
-        gateway_token_env=_require_non_empty_str(
-            mock_raw.get("gateway_token_env", "FLOWNEXUS_LESHAN_TOKEN"),
-            "mock.gateway_token_env",
-        ),
-        device_count=_require_int(mock_raw.get("device_count", 20), "mock.device_count", minimum=0),
-        interval=_require_float(mock_raw.get("interval", 5.0), "mock.interval", minimum=0.1),
-    )
-
     if native_sim.online_count == 0 and native_sim.queue_count == 0 and renode.count == 0:
-        if not mock.enabled:
-            raise ConfigError(
-                "At least one device source (native_sim, renode, or mock) must be enabled"
-            )
+        raise ConfigError("At least one device source (native_sim or renode) must be enabled")
 
     return FleetSimConfig(
         server_uri=server_uri,
@@ -320,13 +308,13 @@ def parse_config(raw: Any) -> FleetSimConfig:
         log_max_bytes=log_max_bytes,
         log_backup_count=log_backup_count,
         status_interval_seconds=status_interval_seconds,
+        telemetry_interval_seconds=telemetry_interval_seconds,
         native_sim=native_sim,
         renode=renode,
-        mock=mock,
     )
 
 
-def load_config(path: Path) -> FleetSimConfig:
+def load_config(path: Path, *, target: str | None = None) -> FleetSimConfig:
     """Load and validate a YAML configuration file from disk."""
 
     if not path.is_file():
@@ -335,4 +323,4 @@ def load_config(path: Path) -> FleetSimConfig:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ConfigError(f"Failed to parse YAML in {path}: {exc}") from exc
-    return parse_config(raw)
+    return parse_config(raw, target=target)

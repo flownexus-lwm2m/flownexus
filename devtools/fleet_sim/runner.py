@@ -6,20 +6,18 @@
 
 from __future__ import annotations
 
+import math
 import os
 import signal
-import sys
+import socket
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
-
 from devtools.zephyr.e2e.harness import (
     HarnessError,
-    ManagedProcess,
     ProcessSupervisor,
     ShellContract,
     ZephyrDevice,
@@ -38,14 +36,20 @@ class FleetSimError(RuntimeError):
     """Raised when fleet simulator prerequisites or startup fail."""
 
 
+_RENODE_FIRMWARE_DIRS = {
+    "v1.0.0": "build-renode-v1",
+    "v2.0.0": "build-renode-v2",
+}
+
+
 def renode_artifact_paths(repo_root: Path, initial_firmware: str) -> dict[str, Path]:
     """Return paths to MCUboot hex, initial app hex, and signed FOTA binaries."""
 
     client = repo_root / CLIENT_DIR
+    fw_dir = _RENODE_FIRMWARE_DIRS[initial_firmware]
     return {
         "mcuboot_hex": client / "build-renode-v1/mcuboot/zephyr/zephyr.hex",
-        "app_signed_hex": client
-        / f"build-renode-{initial_firmware}/client/zephyr/zephyr.signed.hex",
+        "app_signed_hex": client / f"{fw_dir}/client/zephyr/zephyr.signed.hex",
         "v1_signed_bin": client / "build-renode-v1/client/zephyr/zephyr.signed.bin",
         "v2_signed_bin": client / "build-renode-v2/client/zephyr/zephyr.signed.bin",
     }
@@ -78,20 +82,6 @@ def validate_prerequisites(config: FleetSimConfig, repo_root: Path = REPO_ROOT) 
             errors.append(
                 f"Missing Renode MCUboot artifacts: {missing_list}\n  Run: make build-renode"
             )
-    if config.mock.enabled:
-        if config.mock.config is not None:
-            mock_cfg = (
-                config.mock.config
-                if config.mock.config.is_absolute()
-                else repo_root / config.mock.config
-            )
-            if not mock_cfg.is_file():
-                errors.append(f"Missing mock config file: {mock_cfg}")
-        elif config.mock.scenario is not None:
-            scenario_path = repo_root / "devtools/mock/scenarios" / f"{config.mock.scenario}.yaml"
-            if not scenario_path.is_file():
-                errors.append(f"Missing mock scenario file: {scenario_path}")
-
     if errors:
         raise FleetSimError("Prerequisites missing:\n" + "\n".join(errors))
 
@@ -101,6 +91,7 @@ class NativeSimNode:
     endpoint: str
     mode: str
     device: ZephyrDevice
+    phase: float = 0.0
     lock: threading.Lock = field(default_factory=threading.Lock)
     is_down: bool = False
 
@@ -114,10 +105,70 @@ class RenodeNode:
     index: int
     device: RenodeDevice
     watcher: threading.Thread
+    phase: float = 0.0
+    lock: threading.Lock = field(default_factory=threading.Lock)
     boot_count: int = 0
+    registered: bool = False
 
     def alive(self) -> bool:
         return self.device.process.poll() is None
+
+
+def sine_sensor_readings(elapsed_seconds: float, phase: float = 0.0) -> tuple[float, float]:
+    """Return smooth sine-wave (temperature °C, humidity %RH) values."""
+
+    angle = (2.0 * math.pi * elapsed_seconds / 600.0) + phase
+    temp = round(20.0 + 4.0 * math.sin(angle), 2)
+    humidity = round(50.0 + 10.0 * math.sin(angle + 1.0), 2)
+    return temp, humidity
+
+
+def send_native_telemetry(
+    node: NativeSimNode,
+    temp: float,
+    humidity: float,
+    *,
+    log_fn: Callable[[str], None] = print,
+) -> bool:
+    """Write and LwM2M-Send temperature and humidity from a native_sim node."""
+
+    with node.lock:
+        if node.is_down or not node.alive():
+            return False
+        try:
+            node.device.shell.command(ShellContract.write_float("3303/0/5700", temp), timeout=10.0)
+            node.device.shell.command(
+                ShellContract.write_float("3304/0/5700", humidity), timeout=10.0
+            )
+            node.device.shell.command(
+                ShellContract.send("3303/0/5700", "3304/0/5700"), timeout=10.0
+            )
+        except HarnessError as exc:
+            log_fn(f"[telemetry] {node.endpoint}: send failed: {exc}")
+            return False
+    return True
+
+
+def send_renode_telemetry(
+    node: RenodeNode,
+    temp: float,
+    humidity: float,
+    *,
+    log_fn: Callable[[str], None] = print,
+) -> bool:
+    """Write and LwM2M-Send temperature and humidity from a registered Renode node."""
+
+    with node.lock:
+        if not node.registered or not node.alive():
+            return False
+        try:
+            node.device.uart.send_command(ShellContract.write_float("3303/0/5700", temp))
+            node.device.uart.send_command(ShellContract.write_float("3304/0/5700", humidity))
+            node.device.uart.send_command(ShellContract.send("3303/0/5700", "3304/0/5700"))
+        except OSError as exc:
+            log_fn(f"[telemetry] {node.endpoint}: UART send failed: {exc}")
+            return False
+    return True
 
 
 def run_churn_cycle(
@@ -180,8 +231,38 @@ def run_churn_cycle(
     return next_offset
 
 
+def run_queue_wakeup_step(
+    node: NativeSimNode,
+    *,
+    telemetry: tuple[float, float] | None = None,
+    log_fn: Callable[[str], None] = print,
+) -> bool:
+    """Send ``lwm2m update`` (and optional sensor reading) to a Queue Mode node."""
+
+    with node.lock:
+        if node.mode != "UQ" or node.is_down or not node.alive():
+            return False
+        try:
+            node.device.shell.command(ShellContract.update(), timeout=10.0)
+            if telemetry is not None:
+                temp, humidity = telemetry
+                node.device.shell.command(
+                    ShellContract.write_float("3303/0/5700", temp), timeout=10.0
+                )
+                node.device.shell.command(
+                    ShellContract.write_float("3304/0/5700", humidity), timeout=10.0
+                )
+                node.device.shell.command(
+                    ShellContract.send("3303/0/5700", "3304/0/5700"), timeout=10.0
+                )
+        except HarnessError as exc:
+            log_fn(f"[wakeup] {node.endpoint}: lwm2m update failed: {exc}")
+            return False
+    return True
+
+
 class FleetRunner:
-    """Lifecycle manager for native_sim, Renode, and optional mock devices."""
+    """Lifecycle manager for native_sim and Renode devices."""
 
     def __init__(
         self,
@@ -199,8 +280,9 @@ class FleetRunner:
         self.supervisor: ProcessSupervisor | None = None
         self.native_nodes: list[NativeSimNode] = []
         self.renode_nodes: list[RenodeNode] = []
-        self.mock_process: ManagedProcess | None = None
         self._churn_thread: threading.Thread | None = None
+        self._wakeup_thread: threading.Thread | None = None
+        self._telemetry_thread: threading.Thread | None = None
         self._started_at: float = 0.0
         self._stopped = False
 
@@ -227,8 +309,9 @@ class FleetRunner:
         try:
             self._start_native_sim_nodes()
             self._start_renode_nodes()
-            self._start_mock()
             self._start_churn_thread()
+            self._start_wakeup_thread()
+            self._start_telemetry_thread()
         except BaseException:
             self.stop()
             raise
@@ -242,8 +325,18 @@ class FleetRunner:
         if self.config.renode.count > 0:
             artifacts = renode_artifact_paths(self.repo_root, self.config.renode.initial_firmware)
             self._out("  Renode FOTA signed binaries (upload in Fleet UI):")
-            self._out(f"    v1 (1.0.0): {artifacts['v1_signed_bin']}")
-            self._out(f"    v2 (2.0.0): {artifacts['v2_signed_bin']}")
+            self._out(f"    v1.0.0: {artifacts['v1_signed_bin']}")
+            self._out(f"    v2.0.0: {artifacts['v2_signed_bin']}")
+
+    def _resolve_native_server_uri(self) -> str:
+        """Resolve hostname to IPv4 because the Zephyr test client has no DNS resolver."""
+
+        host = self.config.server_host
+        try:
+            resolved_ip = socket.gethostbyname(host)
+        except OSError as exc:
+            raise FleetSimError(f"Failed to resolve server host {host!r}: {exc}") from exc
+        return f"{self.config.server_scheme}://{resolved_ip}:{self.config.server_port}"
 
     def _start_native_sim_nodes(self) -> None:
         assert self.supervisor is not None and self.run_dir is not None
@@ -256,6 +349,11 @@ class FleetRunner:
             specs.append((f"{ns.endpoint_prefix}-{i:02d}", "U", online_bin))
         for i in range(1, ns.queue_count + 1):
             specs.append((f"{ns.endpoint_prefix}-q{i:02d}", "UQ", queue_bin))
+
+        if not specs:
+            return
+
+        native_server_uri = self._resolve_native_server_uri()
 
         for idx, (endpoint, mode, binary) in enumerate(specs):
             if self._stop_event.is_set():
@@ -276,12 +374,14 @@ class FleetRunner:
             device.shell.command(
                 ShellContract.start(
                     endpoint,
-                    self.config.server_uri,
+                    native_server_uri,
                     rng_skip=((idx * 16) % 1024) + 1,
                 ),
                 timeout=15.0,
             )
-            self.native_nodes.append(NativeSimNode(endpoint=endpoint, mode=mode, device=device))
+            self.native_nodes.append(
+                NativeSimNode(endpoint=endpoint, mode=mode, device=device, phase=idx * 0.7)
+            )
             self._out(f"  [native_sim/{mode}] started {endpoint}")
             if ns.stagger_seconds > 0 and idx + 1 < len(specs):
                 if self._stop_event.wait(ns.stagger_seconds):
@@ -330,6 +430,7 @@ class FleetRunner:
                 index=idx,
                 device=device,
                 watcher=threading.Thread(target=lambda: None, daemon=True),
+                phase=idx * 1.1,
             )
             watcher = threading.Thread(
                 target=self._watch_renode_uart,
@@ -355,70 +456,31 @@ class FleetRunner:
                     return
                 continue
             if "Client initialized" in line:
-                node.boot_count += 1
+                with node.lock:
+                    node.registered = False
+                    node.boot_count += 1
+                    boot_count = node.boot_count
                 if self._stop_event.wait(0.3):
                     return
                 cmd = ShellContract.start(
                     node.endpoint,
                     renode_server_uri,
-                    rng_skip=((node.index * 100 + node.boot_count * 16) % 1024) + 1,
+                    rng_skip=((node.index * 100 + boot_count * 16) % 1024) + 1,
                 )
                 try:
-                    node.device.uart.send_command(cmd)
+                    with node.lock:
+                        node.device.uart.send_command(cmd)
                 except OSError as exc:
-                    self._out(
-                        f"  [{node.endpoint}] UART send failed on boot #{node.boot_count}: {exc}"
-                    )
+                    self._out(f"  [{node.endpoint}] UART send failed on boot #{boot_count}: {exc}")
                     return
-                label = "initial boot" if node.boot_count == 1 else f"reboot #{node.boot_count}"
+                label = "initial boot" if boot_count == 1 else f"reboot #{boot_count}"
                 self._out(f"  [{node.endpoint}] {label} -> sent flownexus start")
             elif "MCUboot image confirmed" in line:
                 self._out(f"  [{node.endpoint}] MCUboot image confirmed")
             elif "Registration complete" in line:
+                with node.lock:
+                    node.registered = True
                 self._out(f"  [{node.endpoint}] LwM2M registration complete")
-
-    def _start_mock(self) -> None:
-        assert self.supervisor is not None and self.run_dir is not None
-        mc = self.config.mock
-        if not mc.enabled:
-            return
-
-        if mc.config is not None:
-            mock_cfg_path = mc.config if mc.config.is_absolute() else self.repo_root / mc.config
-        else:
-            device_count = mc.device_count
-            interval = mc.interval
-            if mc.scenario is not None:
-                scenario_path = self.repo_root / "devtools/mock/scenarios" / f"{mc.scenario}.yaml"
-                scenario_data = yaml.safe_load(scenario_path.read_text(encoding="utf-8")) or {}
-                devices_section = scenario_data.get("devices") or {}
-                device_count = int(devices_section.get("count", device_count))
-                interval = float(devices_section.get("interval", interval))
-            mock_cfg_path = self.run_dir / "mock-config.yaml"
-            payload = {
-                "type": "mock",
-                "url": f"{mc.base_url.rstrip('/')}/flownexus/ingest",
-                "device_count": device_count,
-                "interval": interval,
-                "duration": 0,
-                "run": True,
-                "enable_leshan_api": False,
-            }
-            mock_cfg_path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
-
-        env = os.environ.copy()
-        token = mc.gateway_token or os.environ.get(mc.gateway_token_env, "").strip()
-        if token:
-            env["FLOWNEXUS_LESHAN_TOKEN"] = token
-
-        mock_dir = self.repo_root / "devtools/mock"
-        self.mock_process = self.supervisor.start(
-            "mock-http",
-            [sys.executable, str(mock_dir / "run.py"), "--config", str(mock_cfg_path)],
-            cwd=mock_dir,
-            env=env,
-        )
-        self._out(f"  [mock-http] started HTTP ingest load generator ({mock_cfg_path})")
 
     def _start_churn_thread(self) -> None:
         churn = self.config.native_sim.churn
@@ -454,6 +516,76 @@ class FleetRunner:
             if self._stop_event.wait(remaining):
                 return
 
+    def _start_wakeup_thread(self) -> None:
+        period = self.config.native_sim.queue_wakeup_seconds
+        uq_nodes = [n for n in self.native_nodes if n.mode == "UQ"]
+        if period <= 0 or not uq_nodes:
+            return
+        self._wakeup_thread = threading.Thread(
+            target=self._wakeup_loop,
+            args=(uq_nodes, period),
+            name="fleet-sim-queue-wakeup",
+            daemon=True,
+        )
+        self._wakeup_thread.start()
+        self._out(
+            f"  [wakeup] enabled: {len(uq_nodes)} UQ node(s) waking every {period:.0f}s (staggered)"
+        )
+
+    def _wakeup_loop(self, uq_nodes: list[NativeSimNode], period: float) -> None:
+        step = period / len(uq_nodes)
+        # Wait one step after boot so initial 30s awake windows can settle into sleep first.
+        if self._stop_event.wait(step):
+            return
+        idx = 0
+        while not self._stop_event.is_set():
+            node = uq_nodes[idx % len(uq_nodes)]
+            telemetry = (
+                sine_sensor_readings(time.monotonic() - self._started_at, node.phase)
+                if self.config.telemetry_interval_seconds > 0
+                else None
+            )
+            run_queue_wakeup_step(node, telemetry=telemetry, log_fn=self._out)
+            idx += 1
+            if self._stop_event.wait(step):
+                return
+
+    def _start_telemetry_thread(self) -> None:
+        period = self.config.telemetry_interval_seconds
+        targets: list[NativeSimNode | RenodeNode] = [
+            *(n for n in self.native_nodes if n.mode == "U"),
+            *self.renode_nodes,
+        ]
+        if period <= 0 or not targets:
+            return
+        self._telemetry_thread = threading.Thread(
+            target=self._telemetry_loop,
+            args=(targets, period),
+            name="fleet-sim-telemetry",
+            daemon=True,
+        )
+        self._telemetry_thread.start()
+        self._out(
+            f"  [telemetry] enabled: {len(targets)} online node(s) sending sine sensor data "
+            f"every {period:.0f}s (staggered)"
+        )
+
+    def _telemetry_loop(self, targets: list[NativeSimNode | RenodeNode], period: float) -> None:
+        step = period / len(targets)
+        if self._stop_event.wait(min(5.0, step)):
+            return
+        idx = 0
+        while not self._stop_event.is_set():
+            node = targets[idx % len(targets)]
+            temp, humidity = sine_sensor_readings(time.monotonic() - self._started_at, node.phase)
+            if isinstance(node, NativeSimNode):
+                send_native_telemetry(node, temp, humidity, log_fn=self._out)
+            else:
+                send_renode_telemetry(node, temp, humidity, log_fn=self._out)
+            idx += 1
+            if self._stop_event.wait(step):
+                return
+
     def status_summary(self) -> str:
         """Return a concise one-line fleet status summary."""
 
@@ -475,9 +607,6 @@ class FleetRunner:
             parts.append(f"churn_down={down_count}")
         if renode_total:
             parts.append(f"renode={renode_alive}/{renode_total}")
-        if self.mock_process is not None:
-            mock_state = "up" if self.mock_process.poll() is None else "exited"
-            parts.append(f"mock={mock_state}")
         return "[status] " + " | ".join(parts)
 
     def request_stop(self) -> None:
@@ -495,6 +624,10 @@ class FleetRunner:
 
         if self._churn_thread is not None:
             self._churn_thread.join(timeout=5.0)
+        if self._wakeup_thread is not None:
+            self._wakeup_thread.join(timeout=5.0)
+        if self._telemetry_thread is not None:
+            self._telemetry_thread.join(timeout=5.0)
 
         for node in self.native_nodes:
             try:

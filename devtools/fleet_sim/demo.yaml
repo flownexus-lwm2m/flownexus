@@ -1,37 +1,39 @@
 # flownexus simulated fleet configuration
 #
-# WARNING: Never point a synthetic fleet or HTTP ingest load generator at a
-# live customer production database. Target only a local stack or a dedicated
-# staging/demo VPS.
+# WARNING: Never point a synthetic fleet at a live customer production
+# database. Target only a local stack or a dedicated staging/demo VPS.
 #
 # Prerequisites:
 #   make build-native_sim
 #   make build-renode
 #
-# Run against a local server stack (make server-run):
+# Run against a local server stack (FIRMWARE_BASE_URL=http://192.0.2.2:8000 make server-run):
 #   make run-fleet-sim
 #
-# Scale up online_count / queue_count for multi-day soak runs, or pass a
-# custom file with:
-#   make run-fleet-sim SIM_CONFIG=path/to/custom.yaml
+# Switch target via `target` below or on the command line:
+#   make run-fleet-sim SIM_TARGET=flownexus
 
-server_uri: "coap://127.0.0.1:5683"
-http_port: 8000
+target: "local"
 
-# Example for targeting a remote staging or demo VPS over plain CoAP:
-# server_uri: "coap://demo.example.com:5683"
-# fota_http_host: "demo.example.com"
+targets:
+  local:
+    server_uri: "coap://127.0.0.1:5683"
+    http_port: 8000
+  flownexus:
+    server_uri: "coap://dashboard.flownexus.org:5683"
 
 log_dir: "devtools/fleet_sim/logs"
 log_max_bytes: 10485760 # 10 MiB per log file
 log_backup_count: 2
 status_interval_seconds: 60
+telemetry_interval_seconds: 30 # 0 = disable periodic sensor sends
 
 native_sim:
-  online_count: 6
+  online_count: 6 # U mode: Zephyr auto-updates registration every ~15-20s (30s lifetime)
   queue_count: 4
-  endpoint_prefix: "sim-node"
-  stagger_seconds: 0.5
+  endpoint_prefix: "native_sim"
+  stagger_seconds: 0.2
+  queue_wakeup_seconds: 120 # 0 = use Zephyr's 1h default
   churn:
     enabled: true
     count: 2
@@ -40,17 +42,7 @@ native_sim:
 
 renode:
   count: 2
-  endpoint_prefix: "renode-fota"
-  initial_firmware: "v1"
-  # For a remote VPS serving FOTA binaries over HTTP/HTTPS, use [80, 443]:
+  endpoint_prefix: "renode"
+  initial_firmware: "v1.0.0"
   fota_tcp_ports:
     - 8000
-
-# Optional high-volume HTTP ingest stress generator (devtools/mock/run.py).
-# WARNING: Never enable against a production database.
-mock:
-  enabled: false
-  # base_url: "http://127.0.0.1:8000"
-  # gateway_token_env: "FLOWNEXUS_LESHAN_TOKEN"
-  # device_count: 50
-  # interval: 2.0

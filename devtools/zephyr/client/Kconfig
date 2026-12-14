@@ -26,7 +26,7 @@ config LWM2M_APP_AUTOSTART
 
 config LWM2M_APP_FIRMWARE_VERSION
 	string "Reported LwM2M Firmware Version (3/0/3)"
-	default "1.0"
+	default "v1.0.0"
 	help
 	  Initial Firmware Version string reported in Device object 3/0/3.
 
