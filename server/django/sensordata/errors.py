@@ -21,3 +21,11 @@ class InvalidRequest(ServiceError):
     def __init__(self, errors: dict[str, str]) -> None:
         super().__init__("; ".join(f"{key}: {msg}" for key, msg in errors.items()))
         self.errors = errors
+
+
+class ImageInUse(InvalidRequest):
+    """A firmware image cannot be deleted while active updates use it."""
+
+    def __init__(self, active: int) -> None:
+        super().__init__({"firmware": f"{active} active update(s) use this image."})
+        self.active = active

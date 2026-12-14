@@ -75,6 +75,16 @@ def firmware_deleted(
     )
 
 
+def firmware_restored(firmware: Any, *, actor: str | None = None) -> None:
+    log_audit(
+        "firmware.restored",
+        f"Restored firmware {firmware.version}",
+        outcome="success",
+        actor=actor,
+        **firmware_audit_metadata(firmware),
+    )
+
+
 def firmware_delete_blocked(
     firmware: Any, *, reason: str = "active_update_exists", actor: str | None = None
 ) -> None:

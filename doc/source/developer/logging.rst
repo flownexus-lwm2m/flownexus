@@ -107,7 +107,8 @@ flownexus emits ``category: "audit"`` events for four domains:
   ``fota.execute_confirmed``, ``fota.succeeded``, ``fota.failed``, and
   ``fota.cancelled``.
 - **Firmware management:** ``firmware.uploaded`` (version, filename, size, and
-  SHA-256), ``firmware.deleted``, and ``firmware.delete_blocked``.
+  SHA-256), ``firmware.deleted``, ``firmware.restored``, and
+  ``firmware.delete_blocked``.
 - **Device commands:** ``command.queued``, ``command.confirmed``,
   ``command.rejected``, ``command.ambiguous``, and ``command.failed``.
 - **Access and administration:** ``auth.login_succeeded``,

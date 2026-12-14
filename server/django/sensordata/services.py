@@ -21,7 +21,7 @@ from enum import StrEnum
 from typing import Any
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import (
     Case,
     Count,
@@ -47,7 +47,7 @@ from core import audit
 from core.logging import actor_from_user, log_context
 
 from .actors import Actor
-from .errors import InvalidRequest, NotFound, PermissionDenied, ServiceError
+from .errors import ImageInUse, InvalidRequest, NotFound, PermissionDenied, ServiceError
 from .fota import cancel_firmware_update, start_firmware_update
 from .models import (
     Endpoint,
@@ -63,7 +63,7 @@ from .models import (
 from .pagination import Listing, Ordering, SortKey
 from .versions import version_key
 
-__all__ = ["InvalidRequest", "NotFound", "PermissionDenied", "ServiceError"]
+__all__ = ["ImageInUse", "InvalidRequest", "NotFound", "PermissionDenied", "ServiceError"]
 
 # Queue-mode clients stay awake this long after they last talked to the server
 # (CoAP MAX_TRANSMIT_WAIT, the Leshan and Zephyr default).
@@ -736,16 +736,20 @@ def query_operations(
 
 def list_firmware(principal: Principal) -> list[Firmware]:
     """Firmware images that can be installed (not deleted), newest version first."""
-    images = Firmware.objects.filter(is_deleted=False)
+    return list_images(principal)
+
+
+def list_images(principal: Principal, *, deleted: bool = False) -> list[Firmware]:
+    """Firmware images, newest version first; deleted ones too if deleted is True.
+
+    Images are global: every principal reads all of them.
+    """
+    images = Firmware.objects.all() if deleted else Firmware.objects.filter(is_deleted=False)
     return sorted(images, key=lambda image: version_key(image.version), reverse=True)
 
 
-def list_updates(principal: Principal, name: str) -> QuerySet[FirmwareUpdate]:
-    """Return the firmware updates of an endpoint, newest first.
-
-    from_version is the newest 3/0/3 the endpoint reported before the update started.
-    """
-    endpoint = get_endpoint(principal, name)
+def _from_version() -> Subquery:
+    """The newest 3/0/3 the endpoint reported before the update started."""
     installed = Resource.objects.filter(
         endpoint=OuterRef("endpoint"),
         resource_type__object_id=3,
@@ -754,12 +758,106 @@ def list_updates(principal: Principal, name: str) -> QuerySet[FirmwareUpdate]:
         resource_instance_id=-1,
         timestamp_created__lte=OuterRef("timestamp_created"),
     ).order_by("-timestamp_created")
+    return Subquery(installed.values("str_value")[:1])
+
+
+def list_updates(principal: Principal, name: str) -> QuerySet[FirmwareUpdate]:
+    """Return the firmware updates of an endpoint, newest first, annotated with from_version."""
+    endpoint = get_endpoint(principal, name)
     return (
         FirmwareUpdate.objects.filter(endpoint=endpoint)
-        .annotate(from_version=Subquery(installed.values("str_value")[:1]))
+        .annotate(from_version=_from_version())
         .select_related("firmware", "created_by", "cancelled_by")
         .order_by("-timestamp_created", "-id")
     )
+
+
+# Status groups of the update filters.
+UPDATE_STATUS_GROUPS = {
+    "active": FirmwareUpdate.ACTIVE_STATUSES,
+    "succeeded": (FirmwareUpdate.Status.SUCCEEDED,),
+    "failed": (FirmwareUpdate.Status.FAILED,),
+    "cancelled": (FirmwareUpdate.Status.CANCELLED,),
+}
+UPDATE_SORTS = ("started", "-started")
+
+
+@dataclass(frozen=True)
+class UpdateQuery:
+    """Filters and sort of update lists; q matches the endpoint name or the target version."""
+
+    status: str = ""
+    fw: str = ""
+    q: str = ""
+    start: datetime | None = None
+    end: datetime | None = None
+    sort: str = "-started"
+
+    def __post_init__(self):
+        errors = {}
+        if self.status and self.status not in UPDATE_STATUS_GROUPS:
+            errors["status"] = f"Expected one of {', '.join(UPDATE_STATUS_GROUPS)}."
+        if self.sort not in UPDATE_SORTS:
+            errors["sort"] = f"Expected one of {', '.join(UPDATE_SORTS)}."
+        if errors:
+            raise InvalidRequest(errors)
+
+    def filter(self, updates: QuerySet[FirmwareUpdate]) -> QuerySet[FirmwareUpdate]:
+        if self.status:
+            updates = updates.filter(status__in=UPDATE_STATUS_GROUPS[self.status])
+        if self.fw:
+            updates = updates.filter(firmware__version=self.fw)
+        if self.q:
+            updates = updates.filter(
+                Q(endpoint__endpoint__icontains=self.q) | Q(firmware__version__icontains=self.q)
+            )
+        if self.start is not None:
+            updates = updates.filter(timestamp_created__gte=self.start)
+        if self.end is not None:
+            updates = updates.filter(timestamp_created__lte=self.end)
+        return updates
+
+    def ordering(self) -> Ordering:
+        descending = self.sort.startswith("-")
+        return Ordering(
+            f"updates:{self.sort}",
+            (
+                SortKey("timestamp_created", descending=descending),
+                SortKey("id", descending=descending),
+            ),
+        )
+
+
+def fleet_updates(
+    principal: Principal, *, endpoints: QuerySet[Endpoint] | None = None
+) -> QuerySet[FirmwareUpdate]:
+    """Return the firmware updates of the readable endpoints, narrowed to endpoints if given."""
+    readable = principal.endpoints(Capability.READ)
+    if endpoints is not None:
+        readable = readable.filter(pk__in=endpoints.values("pk"))
+    return FirmwareUpdate.objects.filter(endpoint__in=readable)
+
+
+def query_updates(
+    principal: Principal,
+    query: UpdateQuery,
+    *,
+    endpoints: QuerySet[Endpoint] | None = None,
+) -> Listing:
+    """Return the updates matching the query.
+
+    Rows carry from_version, newest_id (the newest update of their endpoint), and their
+    endpoint, site, firmware, and users.
+    """
+    newest = FirmwareUpdate.objects.filter(endpoint=OuterRef("endpoint")).order_by(
+        "-timestamp_created", "-id"
+    )
+    updates = (
+        fleet_updates(principal, endpoints=endpoints)
+        .annotate(from_version=_from_version(), newest_id=Subquery(newest.values("id")[:1]))
+        .select_related("endpoint__site", "firmware", "created_by", "cancelled_by")
+    )
+    return Listing(query.filter(updates), query.ordering())
 
 
 def start_update(principal: Principal, name: str, version: str) -> FirmwareUpdate:
@@ -802,3 +900,90 @@ def cancel_update(principal: Principal, name: str, update_id: int) -> FirmwareUp
     if update.status != FirmwareUpdate.Status.CANCELLED:
         raise InvalidRequest({"update": "The update is not active."})
     return update
+
+
+# --- Firmware images ---
+
+FIRMWARE_MAX_SIZE = 1024 * 1024
+
+
+def _manage_firmware(principal: Principal) -> None:
+    """Firmware images are global: only superusers upload, delete, and restore them."""
+    if principal.user is None or not principal.user.is_superuser:
+        raise PermissionDenied("Only superusers manage firmware images.")
+
+
+def _image(version: str) -> Firmware:
+    firmware = Firmware.objects.filter(version=version).first()
+    if firmware is None:
+        raise NotFound(f"Firmware image {version!r} not found.")
+    return firmware
+
+
+def upload_firmware(principal: Principal, version: str, binary) -> Firmware:
+    """Store a new firmware image; the version must be what the endpoint reports in 3/0/3.
+
+    InvalidRequest names "version" (empty, with whitespace, too long, or taken, also by a
+    deleted image) or "file" (missing, empty, or larger than 1 MB).
+    """
+    _manage_firmware(principal)
+    version = version.strip()
+    errors = {}
+    if not version:
+        errors["version"] = "Enter the version."
+    elif any(char.isspace() for char in version):
+        errors["version"] = "The version cannot contain whitespace."
+    elif len(version) > Firmware._meta.get_field("version").max_length:
+        errors["version"] = "The version is too long."
+    elif Firmware.objects.filter(version=version).exists():
+        errors["version"] = f"Version {version!r} already exists."
+    if binary is None:
+        errors["file"] = "Choose an image file."
+    elif not binary.size:
+        errors["file"] = "The file is empty."
+    elif binary.size > FIRMWARE_MAX_SIZE:
+        errors["file"] = "The file size must be under 1 MB."
+    if errors:
+        raise InvalidRequest(errors)
+    try:
+        with transaction.atomic():
+            firmware = Firmware.objects.create(version=version, binary=binary)
+    except IntegrityError as exc:
+        raise InvalidRequest({"version": f"Version {version!r} already exists."}) from exc
+    audit.firmware_uploaded(firmware, actor=principal.actor)
+    return firmware
+
+
+def delete_firmware(principal: Principal, version: str) -> Firmware:
+    """Soft-delete an image; new updates can no longer use it, the update history keeps it.
+
+    ImageInUse (an InvalidRequest naming "firmware") while active updates in any site use it.
+    """
+    _manage_firmware(principal)
+    with transaction.atomic():
+        firmware = Firmware.objects.select_for_update().filter(version=version).first()
+        if firmware is None:
+            raise NotFound(f"Firmware image {version!r} not found.")
+        if firmware.is_deleted:
+            return firmware
+        active = FirmwareUpdate.objects.filter(
+            firmware=firmware, status__in=FirmwareUpdate.ACTIVE_STATUSES
+        ).count()
+        if active:
+            audit.firmware_delete_blocked(firmware, actor=principal.actor)
+            raise ImageInUse(active)
+        firmware.is_deleted = True
+        firmware.save(update_fields=["is_deleted"])
+    audit.firmware_deleted(firmware, soft=True, actor=principal.actor)
+    return firmware
+
+
+def restore_firmware(principal: Principal, version: str) -> Firmware:
+    """Make a soft-deleted image usable for new updates again."""
+    _manage_firmware(principal)
+    firmware = _image(version)
+    if firmware.is_deleted:
+        firmware.is_deleted = False
+        firmware.save(update_fields=["is_deleted"])
+        audit.firmware_restored(firmware, actor=principal.actor)
+    return firmware

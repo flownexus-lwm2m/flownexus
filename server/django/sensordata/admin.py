@@ -161,6 +161,8 @@ class FirmwareAdmin(admin.ModelAdmin):
             audit.firmware_uploaded(obj, actor=actor)
         elif obj.is_deleted and not was_deleted:
             audit.firmware_deleted(obj, soft=True, actor=actor)
+        elif was_deleted and not obj.is_deleted:
+            audit.firmware_restored(obj, actor=actor)
 
     def delete_model(self, request, obj):
         meta = firmware_audit_metadata(obj)
