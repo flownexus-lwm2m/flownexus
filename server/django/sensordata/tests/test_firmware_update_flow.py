@@ -76,8 +76,8 @@ class TestFirmwareUpdateFlow:
 
     def _start_frontend_update(self, client, endpoint, firmware) -> FirmwareUpdate:
         response = client.post(
-            reverse("frontend:firmware_list"),
-            {"start_update": "1", "endpoint": endpoint.pk, "firmware": firmware.id},
+            reverse("fleet:update-start"),
+            {"endpoint": endpoint.endpoint, "firmware": firmware.version},
         )
         assert response.status_code == 302
         return FirmwareUpdate.objects.get(endpoint=endpoint, firmware=firmware)

@@ -50,7 +50,10 @@ def strict_csp(page):
         headers = {**response.headers, "content-security-policy": STRICT_CSP}
         route.fulfill(response=response, headers=headers)
 
-    page.route(re.compile(r".*/(apps/sample/|accounts/login/)(\?.*)?$"), with_strict_csp)
+    page.route(
+        re.compile(r".*/(apps/sample/|accounts/login/|admin/login/)(\?.*)?$"),
+        with_strict_csp,
+    )
 
 
 def _without_stream_end(errors):
@@ -86,6 +89,17 @@ def test_login_page_works_under_strict_csp(
     page.get_by_role("button", name="Log in").click()
 
     page.wait_for_url(f"{live_server.url}{SAMPLE_PATH}")
+    assert _without_stream_end(console_errors) == []
+
+
+def test_admin_login_works_under_strict_csp(
+    page, live_server, transactional_db, strict_csp, console_errors
+):
+    page.goto(f"{live_server.url}/admin/login/")
+    page.wait_for_load_state("load")
+
+    expect(page.get_by_label("Username:")).to_be_visible()
+    expect(page.get_by_label("Password:")).to_be_visible()
     assert _without_stream_end(console_errors) == []
 
 

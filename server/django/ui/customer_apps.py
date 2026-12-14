@@ -20,7 +20,7 @@ from django.urls import get_script_prefix, include, path
 from .app_discovery import discover
 
 SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-RESERVED_SLUGS = {"accounts", "admin", "api", "apps", "events", "fleet", "frontend", "ui"}
+RESERVED_SLUGS = {"accounts", "admin", "api", "apps", "events", "fleet", "ui"}
 
 
 class CustomerAppConfig(AppConfig):

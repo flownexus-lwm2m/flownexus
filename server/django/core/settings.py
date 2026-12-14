@@ -132,11 +132,6 @@ LOGGING = {
             "level": LOG_LEVEL,
             "propagate": False,
         },
-        "frontend": {
-            "handlers": ["console"],
-            "level": LOG_LEVEL,
-            "propagate": False,
-        },
         "flownexus.audit": {
             "handlers": ["console"],
             "level": "INFO",
@@ -203,7 +198,6 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "sensordata",
-    "frontend",
     "fleet",
     "api",
     *discover_customer_apps(),
@@ -258,8 +252,6 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "frontend.context_processors.version",
-                "frontend.context_processors.site_context",
                 "ui.context_processors.ui",
                 "fleet.context_processors.fleet",
             ],

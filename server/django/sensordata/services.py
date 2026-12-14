@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-"""Service layer shared by the public API and the frontend views.
+"""Service layer shared by the public API and the UI views.
 
 Every function takes a Principal and checks its capabilities, so permission
 logic exists once. Callers address endpoints by name and resources by LwM2M

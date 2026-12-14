@@ -14,9 +14,9 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from sensordata.factories import EndpointFactory, FirmwareFactory
+from sensordata.factories import EndpointFactory, FirmwareFactory, ResourceTypeFactory
 from sensordata.fota import start_firmware_update
-from sensordata.models import Endpoint, EndpointOperation, Event, Resource
+from sensordata.models import Endpoint, EndpointOperation, Event, Resource, ResourceType
 
 
 @pytest.mark.django_db
@@ -539,6 +539,29 @@ class TestRegistrationDeduplicationAndStaleCheck:
         assert ep.registered is True
         assert ep.last_registration_event_at == datetime(2026, 1, 1, 10, 0, 0, tzinfo=UTC)
         assert Resource.objects.filter(endpoint=ep, resource_type__object_id=10240).count() == 2
+
+    def test_serializer_ingests_opaque_hex_into_binary_value(self, leshan_client):
+        """POST of an OPAQUE resource with a hex-encoded value stores bytes in binary_value."""
+        ResourceTypeFactory(
+            object_id=19000, resource_id=0, name="raw_payload", data_type=ResourceType.OPAQUE
+        )
+        payload = {
+            "ep": "test-device",
+            "obj_id": 19000,
+            "val": {"kind": "singleResource", "id": 0, "type": "OPAQUE", "value": "deadbeef"},
+        }
+        response = leshan_client.post(
+            reverse("post-single-resource"),
+            payload,
+            content_type="application/json",
+        )
+        assert response.status_code == 201
+        resource = Resource.objects.get(
+            endpoint__endpoint="test-device",
+            resource_type__object_id=19000,
+            resource_type__resource_id=0,
+        )
+        assert resource.binary_value == b"\xde\xad\xbe\xef"
 
 
 def test_openapi_schema_generates_with_zero_warnings():

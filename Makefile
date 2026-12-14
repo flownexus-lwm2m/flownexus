@@ -49,7 +49,7 @@ test-db-up:
 test-db-down:
 	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/test-db down
 
-DJANGO_TESTS := sensordata/tests/ frontend/tests.py fleet/ ui/tests/ api/tests.py
+DJANGO_TESTS := sensordata/tests/ fleet/ ui/tests/ api/tests.py
 
 # Run Django tests using uv (uses POSTGRES_HOST if set, e.g. CI services, else local tmpfs DB)
 test-django:
@@ -67,7 +67,7 @@ test-django:
 # Without Chrome: uv run --group browser playwright install chromium, then
 # make test-browser BROWSER_ARGS=
 BROWSER_ARGS ?= --browser-channel chrome
-BROWSER_PYTEST := uv run --extra test --group browser pytest -n 0 frontend/browser_tests $(BROWSER_ARGS)
+BROWSER_PYTEST := uv run --extra test --group browser pytest -n 0 ui/browser_tests $(BROWSER_ARGS)
 test-browser:
 	@if [ -z "$${POSTGRES_HOST:-}" ]; then \
 		CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" TEST_DB_PORT="$(TEST_DB_PORT)" \

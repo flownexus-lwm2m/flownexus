@@ -39,7 +39,7 @@ class SiteMembership(models.Model):
 
     ROLE_ORDER = (Role.VIEWER, Role.OPERATOR, Role.ADMIN)
 
-    # Permission names of the legacy frontend, granted by role until the cut-over.
+    # Compatibility permission names mapped to roles for existing callers.
     LEGACY_PERMISSION_MIN_ROLE = {
         "can_view_overview": Role.VIEWER,
         "can_view_firmware": Role.VIEWER,
@@ -93,7 +93,7 @@ class SiteMembership(models.Model):
         return self.user.is_superuser
 
     def has_legacy_permission(self, permission_name: str) -> bool:
-        """Legacy frontend permission; the legacy pages are fleet pages."""
+        """Compatibility check mapping legacy permission names to fleet_access + role."""
         return self.fleet_access and self.role in self.roles_with_permission(permission_name)
 
     can_view_overview = property(lambda self: self.has_legacy_permission("can_view_overview"))

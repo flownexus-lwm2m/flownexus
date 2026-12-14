@@ -351,6 +351,23 @@ class TestSitesAndUsers:
             False,
         )
 
+    def test_create_user_without_site(self, client, superuser):
+        password = "strong-password-123"
+        response = client.post(
+            reverse("fleet:user-create"),
+            {
+                "username": "no-site-operator",
+                "email": "operator@example.com",
+                "password1": password,
+                "password2": password,
+                "site": "",
+            },
+        )
+        assert response.status_code == 302
+        user = User.objects.get(username="no-site-operator")
+        assert user.check_password(password)
+        assert not user.site_memberships.exists()
+
     def test_move_endpoints(self, client, superuser, site, django_capture_on_commit_callbacks):
         other = SiteFactory(name="Other")
         loose = EndpointFactory(site=None, endpoint="loose")
@@ -444,3 +461,12 @@ class TestProfile:
         user.refresh_from_db()
         assert user.check_password(new)
         assert client.get(PROFILE).status_code == 200
+
+    def test_profile_requires_login(self, client):
+        get_resp = client.get(PROFILE)
+        assert get_resp.status_code == 302
+        assert reverse("login") in get_resp.url
+
+        post_resp = client.post(PROFILE, {})
+        assert post_resp.status_code == 302
+        assert reverse("login") in post_resp.url

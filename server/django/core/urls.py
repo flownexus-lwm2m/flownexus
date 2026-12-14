@@ -58,10 +58,9 @@ urlpatterns = [
     path("events/", event_stream, name="events"),
     path("flownexus/ingest/", include("sensordata.urls")),
     path("fleet/", include("fleet.urls")),
-    path("ui/", include("ui.urls")),
     *customer_apps.urlpatterns(),
     path("", include("api.urls")),
-    path("", include("frontend.urls")),
+    path("", include("ui.urls")),
     path("accounts/", include("django.contrib.auth.urls")),
 ]
 

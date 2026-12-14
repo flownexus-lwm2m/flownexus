@@ -1,0 +1,19 @@
+{% load static %}<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Server Error - flownexus</title>
+    <link rel="stylesheet" href="{% static 'ui/error.css' %}"/>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Internal Server Error</h1>
+      <p>An unexpected error occurred while processing your request.</p>
+      {% if request_id %}
+      <p>Reference ID: <code>{{ request_id }}</code></p>
+      {% endif %}
+      <p><a href="/">Return to dashboard</a></p>
+    </main>
+  </body>
+</html>

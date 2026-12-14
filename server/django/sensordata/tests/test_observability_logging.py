@@ -321,8 +321,8 @@ class TestAuthAndAccessAuditEvents:
                 reverse("login"),
                 {"username": "alice", "password": "secret-password-123"},
             )
-            # 403 permission denied on the permissions page
-            resp = client.get(reverse("frontend:permissions"))
+            # 403 permission denied on the settings page
+            resp = client.get(reverse("fleet:settings"))
             assert resp.status_code == 403
             # Logout
             client.post(reverse("logout"))
@@ -342,7 +342,7 @@ class TestAuthAndAccessAuditEvents:
         assert len(denied) == 1
         assert denied[0]["actor"] == "user:alice"
         assert denied[0]["outcome"] == "denied"
-        assert denied[0]["path"] == reverse("frontend:permissions")
+        assert denied[0]["path"] == reverse("fleet:settings")
 
         logged_out = _events(caplog, "auth.logout", category="audit")
         assert len(logged_out) == 1
@@ -355,37 +355,37 @@ class TestAuthAndAccessAuditEvents:
         site_b = Site.objects.create(name="Plant B")
         ep = Endpoint.objects.create(endpoint="dev-transfer-1", site=None)
         client.force_login(admin)
+        client.post(reverse("ui:switch_site"), {"site": site_a.pk})
 
         with caplog.at_level(logging.INFO, logger="flownexus.audit"):
             client.post(
-                reverse("frontend:permissions"),
+                reverse("fleet:member-save"),
                 {
-                    "create_membership": "1",
-                    "create-membership-user": member.pk,
-                    "create-membership-site": site_a.pk,
-                    "create-membership-role": SiteMembership.Role.ADMIN,
+                    "user": member.pk,
+                    "role": SiteMembership.Role.ADMIN,
+                    "fleet_access": "on",
                 },
             )
             membership = SiteMembership.objects.get(user=member, site=site_a)
             client.post(
-                reverse("frontend:permissions"),
+                reverse("fleet:endpoints-move"),
                 {
-                    "assign_device": "1",
-                    "assign-device-endpoint": ep.pk,
-                    "assign-device-site": site_a.pk,
+                    "source": "",
+                    "target": site_a.pk,
+                    "endpoints": [ep.endpoint],
                 },
             )
             client.post(
-                reverse("frontend:permissions"),
+                reverse("fleet:endpoints-move"),
                 {
-                    "transfer_device": "1",
-                    "endpoint_id": ep.pk,
-                    f"transfer-{ep.pk}-site": site_b.pk,
+                    "source": site_a.pk,
+                    "target": site_b.pk,
+                    "endpoints": [ep.endpoint],
                 },
             )
             client.post(
-                reverse("frontend:permissions"),
-                {"revoke_membership": "1", "membership_id": membership.pk},
+                reverse("fleet:member-remove"),
+                {"membership": membership.pk},
             )
 
         assert len(_events(caplog, "access.membership_created", category="audit")) == 1
@@ -430,11 +430,10 @@ class TestFirmwareFotaAndCommandAuditEvents:
             django_capture_on_commit_callbacks(execute=True),
         ):
             resp = client.post(
-                reverse("frontend:firmware_list"),
+                reverse("fleet:firmware-upload"),
                 {
-                    "upload_fw": "1",
                     "version": "1.2.3",
-                    "binary": SimpleUploadedFile("app_v123.bin", payload),
+                    "file": SimpleUploadedFile("app_v123.bin", payload),
                 },
             )
             assert resp.status_code == 302
@@ -445,15 +444,15 @@ class TestFirmwareFotaAndCommandAuditEvents:
 
             # Delete while active -> blocked
             client.post(
-                reverse("frontend:firmware_list"),
-                {"delete_fw": "1", "firmware_id": str(fw.pk)},
+                reverse("fleet:firmware-delete"),
+                {"version": fw.version},
             )
             cancel_firmware_update(fw_update, reason="Cancelled by fwadmin")
 
             # Now delete succeeds
             client.post(
-                reverse("frontend:firmware_list"),
-                {"delete_fw": "1", "firmware_id": str(fw.pk)},
+                reverse("fleet:firmware-delete"),
+                {"version": fw.version},
             )
 
         uploaded = _events(caplog, "firmware.uploaded", category="audit")

@@ -11,7 +11,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from api.models import ApiToken
-from frontend.browser_tests.test_fleet import _with_strict_csp
 from sensordata.factories import (
     EndpointFactory,
     EndpointOperationFactory,
@@ -22,6 +21,7 @@ from sensordata.factories import (
     UserFactory,
 )
 from sensordata.models import EndpointOperation, ResourceType, SiteMembership
+from ui.browser_tests.test_fleet import _with_strict_csp
 
 expect = pytest.importorskip("playwright.sync_api").expect
 

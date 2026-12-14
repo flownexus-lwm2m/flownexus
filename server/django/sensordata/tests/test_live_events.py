@@ -464,7 +464,7 @@ class TestSiteTransferEvents:
 
     def _post(self, client, data, capture):
         with capture(execute=True):
-            response = client.post(reverse("frontend:permissions"), data)
+            response = client.post(reverse("fleet:endpoints-move"), data)
         assert response.status_code == 302
 
     def test_transfer_publishes_old_and_new_site(
@@ -473,9 +473,9 @@ class TestSiteTransferEvents:
         source, target = SiteFactory(), SiteFactory()
         endpoint = EndpointFactory(site=source)
         data = {
-            "transfer_device": "1",
-            "endpoint_id": endpoint.pk,
-            f"transfer-{endpoint.pk}-site": target.pk,
+            "source": source.pk,
+            "target": target.pk,
+            "endpoints": [endpoint.endpoint],
         }
         self._post(admin_client, data, django_capture_on_commit_callbacks)
         assert sorted(sent) == sorted(
@@ -493,9 +493,9 @@ class TestSiteTransferEvents:
         site = SiteFactory()
         endpoint = EndpointFactory(site=None)
         data = {
-            "assign_device": "1",
-            "assign-device-endpoint": endpoint.pk,
-            "assign-device-site": site.pk,
+            "source": "",
+            "target": site.pk,
+            "endpoints": [endpoint.endpoint],
         }
         self._post(admin_client, data, django_capture_on_commit_callbacks)
         assert sorted(sent) == sorted(
@@ -513,7 +513,11 @@ class TestSiteTransferEvents:
         site = SiteFactory()
         endpoints = [EndpointFactory(site=None), EndpointFactory(site=None)]
         ids = sorted(e.pk for e in endpoints)
-        data = {"bulk_assign": "1", "bulk-assign-endpoints": ids, "bulk-assign-site": site.pk}
+        data = {
+            "source": "",
+            "target": site.pk,
+            "endpoints": [e.endpoint for e in endpoints],
+        }
         self._post(admin_client, data, django_capture_on_commit_callbacks)
         assert sorted(sent) == sorted(
             [

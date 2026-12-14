@@ -10,6 +10,7 @@
   <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow fnx-user-menu">
     {% if request.user.email %}<h6 class="dropdown-header text-truncate">{{ request.user.email }}</h6>{% endif %}
     <a class="dropdown-item" href="{{ ui_profile_url }}">{% icon "user" "dropdown-item-icon" %}{% translate "Profile" %}</a>
+    {% if request.user.is_superuser %}<a class="dropdown-item" href="{% url 'admin:index' %}">{% icon "shield-lock" "dropdown-item-icon" %}{% translate "Django Admin" %}</a>{% endif %}
     <div class="dropdown-divider"></div>
     <div class="dropdown-header pb-1" id="ui-theme-label">{% translate "Theme" %}</div>
     <div class="fnx-theme-seg" role="group" aria-labelledby="ui-theme-label">

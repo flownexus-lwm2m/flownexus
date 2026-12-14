@@ -82,16 +82,31 @@ class TestSwitchSite:
 
         assert client.session["current_site_id"] == "unassigned"
 
-    def test_external_next_falls_back_to_root(self, client):
+    @pytest.mark.parametrize(
+        ("next_url", "secure", "expected"),
+        [
+            ("https://evil.example/phish", False, "/"),
+            ("http://evil.example/phish", False, "/"),
+            ("//evil.example/phish", False, "/"),
+            ("javascript:alert(1)", False, "/"),
+            ("http://testserver/fleet/", True, "/"),
+            ("/fleet/", False, "/fleet/"),
+            ("http://testserver/fleet/?selected=1", False, "http://testserver/fleet/?selected=1"),
+            ("https://testserver/fleet/", True, "https://testserver/fleet/"),
+        ],
+    )
+    def test_next_url_is_validated(self, client, next_url, secure, expected):
         membership = SiteMembershipFactory()
         client.force_login(membership.user)
 
         response = client.post(
             reverse("ui:switch_site"),
-            {"site": membership.site.id, "next": "https://evil.example/"},
+            {"site": membership.site.id, "next": next_url},
+            secure=secure,
         )
 
-        assert response.url == "/"
+        assert response.status_code == 302
+        assert response.url == expected
 
     def test_get_is_not_allowed(self, client):
         client.force_login(SiteMembershipFactory().user)
@@ -208,6 +223,25 @@ class TestUiContext:
         content = client.get(SAMPLE_URL).content.decode()
 
         assert '<script id="ui-strings" type="application/json">' in content
+
+    def test_non_superuser_does_not_see_django_admin_link(self, client):
+        client.force_login(SiteMembershipFactory(role=SiteMembership.Role.ADMIN).user)
+
+        response = client.get(SAMPLE_URL)
+
+        assert response.status_code == 200
+        assert reverse("admin:index") not in response.content.decode()
+        assert "Django Admin" not in response.content.decode()
+
+    def test_superuser_sees_django_admin_link(self, client):
+        client.force_login(UserFactory(is_superuser=True, is_staff=True))
+
+        response = client.get(SAMPLE_URL)
+
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert reverse("admin:index") in content
+        assert "Django Admin" in content
 
 
 class TestUiTimeTag:

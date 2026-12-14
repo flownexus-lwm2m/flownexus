@@ -11,6 +11,6 @@ from . import views
 app_name = "ui"
 
 urlpatterns = [
-    path("home/", views.home, name="home"),
+    path("", views.home, name="home"),
     path("switch-site/", views.switch_site, name="switch_site"),
 ]

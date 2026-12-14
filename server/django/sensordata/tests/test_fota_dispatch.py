@@ -379,12 +379,12 @@ class TestFotaDispatchAndReliability:
             assert exec_op.status == EndpointOperation.Status.AMBIGUOUS
             mock_proc.assert_not_called()
 
-    def test_frontend_creation_schedules_process_pending_operations_on_commit(
+    def test_fleet_creation_schedules_process_pending_operations_on_commit(
         self, client, django_capture_on_commit_callbacks
     ):
         site = SiteFactory(name="Dispatch Site")
-        _login_site_admin(client, site, "frontend_dispatch_user")
-        ep = EndpointFactory(endpoint="urn:fota:frontend-dispatch", site=site)
+        _login_site_admin(client, site, "fleet_dispatch_user")
+        ep = EndpointFactory(endpoint="urn:fota:fleet-dispatch", site=site)
         fw = FirmwareFactory(version="v9.1.0")
 
         with (
@@ -392,8 +392,8 @@ class TestFotaDispatchAndReliability:
             django_capture_on_commit_callbacks(execute=True),
         ):
             resp = client.post(
-                reverse("frontend:firmware_list"),
-                {"start_update": "1", "endpoint": ep.pk, "firmware": fw.id},
+                reverse("fleet:update-start"),
+                {"endpoint": ep.endpoint, "firmware": fw.version},
             )
             assert resp.status_code == 302
 
@@ -434,16 +434,20 @@ class TestFotaDispatchAndReliability:
         assert resp.status_code == 200
         assert any("already exists" in str(m) for m in resp.context["messages"])
 
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            {"cancel_update": "1", "update_id": "not-an-int"},
-            {"delete_fw": "1", "firmware_id": "not-an-int"},
-        ],
-    )
-    def test_frontend_cancel_and_delete_ignore_non_integer_ids(self, client, payload):
+    def test_fleet_cancel_and_delete_handle_invalid_inputs(self, client):
         site = SiteFactory(name="Bad ID Site")
-        _login_site_admin(client, site, "bad_id_user")
+        ep = EndpointFactory(endpoint="urn:fota:bad-id", site=site)
+        admin = UserFactory(username="bad_id_superuser", is_superuser=True, is_staff=True)
+        client.force_login(admin)
 
-        resp = client.post(reverse("frontend:firmware_list"), payload)
-        assert resp.status_code == 302
+        cancel_resp = client.post(
+            reverse("fleet:update-cancel"),
+            {"endpoint": ep.endpoint, "update": "not-an-int"},
+        )
+        assert cancel_resp.status_code == 404
+
+        delete_resp = client.post(
+            reverse("fleet:firmware-delete"),
+            {"version": "no-such-version"},
+        )
+        assert delete_resp.status_code == 302
