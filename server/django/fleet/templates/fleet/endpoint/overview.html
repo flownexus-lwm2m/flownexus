@@ -1,0 +1,79 @@
+{% extends "fleet/endpoint/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% for callout in callouts %}
+<div class="fnx-callout fnx-tone-{{ callout.tone }}">
+  {% icon callout.icon %}
+  <div class="fnx-callout-body"><div class="fnx-callout-title">{{ callout.title }}</div><div>{{ callout.text }}</div></div>
+  {% if callout.action_url %}<div class="fnx-callout-actions"><a class="btn btn-sm" href="{{ callout.action_url }}">{{ callout.action_label }}</a></div>{% endif %}
+</div>
+{% endfor %}
+{% translate "Never registered" as never_reason %}{% translate "Not reported by the device" as not_reported %}
+<div class="row row-cards">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header"><h2 class="card-title">{% translate "Registration" %}</h2></div>
+      <div class="card-body">
+        <div class="datagrid fnx-datagrid">
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Registered since" %}</div><div class="datagrid-content">{% if endpoint.last_registration_event_at %}{% ui_time endpoint.last_registration_event_at "event" %}{% else %}{% missing never_reason %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Lifetime" %} <span class="fnx-path">1/0/1</span></div><div class="datagrid-content">{% if lifetime %}<span class="fnx-num" title="{% blocktranslate count count=endpoint.lifetime %}{{ count }} second{% plural %}{{ count }} seconds{% endblocktranslate %}">{{ lifetime }}</span>{% elif never %}{% missing never_reason %}{% else %}{% missing not_reported %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Lifetime expires" %}</div><div class="datagrid-content">{% if expires %}{% ui_time expires "recent" as expires_at %}{% if expired %}{% blocktranslate with time=expires_at %}Expired {{ time }}{% endblocktranslate %}{% elif in_grace %}{% blocktranslate with time=expires_at %}{{ time }}, within the grace period{% endblocktranslate %}{% else %}{{ expires_at }}{% endif %}{% elif never %}{% missing never_reason %}{% else %}{% translate "Not registered, or no lifetime reported" as reason %}{% missing reason %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Binding" %} <span class="fnx-path">1/0/7</span></div><div class="datagrid-content">{% if endpoint.binding_mode %}<span class="fnx-code">{{ endpoint.binding_mode }}</span> <span class="fnx-muted">{{ binding_label }}</span>{% elif never %}{% missing never_reason %}{% else %}{% missing not_reported %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Last seen" %}</div><div class="datagrid-content">{% if endpoint.last_seen_at %}{% ui_time endpoint.last_seen_at "recent" %}{% else %}{% missing never_reason %}{% endif %}</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header"><h2 class="card-title">{% translate "Device" %}</h2></div>
+      <div class="card-body">
+        {% if never and not device_reported %}
+        <p class="fnx-muted mb-0">{% translate "No device information yet. The endpoint reports it when it registers." %}</p>
+        {% else %}
+        <div class="datagrid fnx-datagrid">
+          {% for field in device %}
+          <div class="datagrid-item"><div class="datagrid-title">{{ field.label }} <span class="fnx-path">{{ field.path }}</span></div><div class="datagrid-content">{% include "fleet/endpoint/value.html" with value=field.value %}</div></div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">{% translate "Latest values" %}</h2>
+          <p class="card-subtitle fnx-muted mb-0">{% blocktranslate with url=lwm2m_url %}Application objects. Device, connectivity and firmware objects are in <a href="{{ url }}">LwM2M</a>.{% endblocktranslate %}</p>
+        </div>
+        <div class="card-actions"><a class="btn btn-sm" href="{{ history_url }}">{% icon "history" %}{% translate "View history" %}</a></div>
+      </div>
+      {% if value_groups %}
+      <div class="table-responsive">
+        <table class="table table-vcenter card-table fnx-table">
+          <thead><tr><th>{% translate "Resource" %}</th><th>{% translate "Value" %}</th><th class="fnx-col-sm">{% translate "Path" %}</th><th>{% translate "Updated" %}</th></tr></thead>
+          <tbody>
+            {% for group in value_groups %}
+            <tr class="fnx-group-row"><th colspan="4">{% blocktranslate with id=group.object_id %}Object {{ id }}{% endblocktranslate %} <span class="fnx-path">{{ group.path }}</span></th></tr>
+            {% for row in group.rows %}
+            <tr>
+              <td><a href="{{ row.history_url }}" title="{% translate 'History' %}">{{ row.name }}</a></td>
+              <td>{% include "fleet/endpoint/value.html" with value=row.value %}</td>
+              <td class="fnx-col-sm"><span class="fnx-path">{{ row.path }}</span></td>
+              <td class="text-nowrap">{% ui_time row.updated "event" %}</td>
+            </tr>
+            {% endfor %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      {% translate "No application data yet" as title %}{% translate "Values appear here once the endpoint reports application objects, for example sensor readings." as text %}
+      <div class="card-body">{% empty_state "inbox" title text size="widget" %}</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "fleet/base.html" %}
+{% load i18n ui %}
+
+{% block title %}{% translate "Endpoints" %}{% endblock %}
+{% block page_title %}{% translate "Endpoints" %}{% endblock %}
+
+{% block content %}
+{% if not counts.total %}
+{% if ui_all_sites %}{% translate "No endpoints in your sites yet" as title %}{% elif ui_current_site_key == "unassigned" %}{% translate "No unassigned endpoints" as title %}{% else %}{% translate "No endpoints in this site yet" as title %}{% endif %}
+{% translate "Endpoints appear here after they register with the LwM2M server using this site's credentials. A superuser can assign existing endpoints." as text %}
+{% if request.user.is_superuser %}{% translate "Assign endpoints" as assign %}{% url "fleet:settings" as settings_url %}{% empty_state "inbox" title text action_url=settings_url action_label=assign action_primary=True %}{% else %}{% empty_state "inbox" title text %}{% endif %}
+{% else %}
+<div class="mb-3">{% include "fleet/partials/summary_tiles.html" %}</div>
+<div class="card">
+  <form class="fnx-filterbar" method="get" role="search" aria-label="{% translate 'Filter endpoints' %}" data-ui-autosubmit>
+    {% if query.state %}<input type="hidden" name="state" value="{{ query.state }}">{% endif %}
+    {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ query.sort }}">{% endif %}
+    {% if request.GET.limit %}<input type="hidden" name="limit" value="{{ page.limit }}">{% endif %}
+    <div class="input-icon">
+      <span class="input-icon-addon">{% icon "search" %}</span>
+      <input type="search" class="form-control" name="q" value="{{ query.q }}" placeholder="{% translate 'Filter by name' %}" aria-label="{% translate 'Filter by name' %}" autocomplete="off">
+    </div>
+    <select class="form-select fnx-filter-wide" name="fw" aria-label="{% translate 'Firmware' %}">
+      <option value="">{% translate "All firmware" %}</option>
+      {% for version in firmware_options %}<option value="{{ version }}"{% if version == query.fw %} selected{% endif %}>{% if version == "__none" %}{% translate "Not reported" %}{% else %}{{ version }}{% endif %}</option>{% endfor %}
+      {% if query.fw and query.fw not in firmware_options %}<option value="{{ query.fw }}" selected>{{ query.fw }}</option>{% endif %}
+    </select>
+    <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+    {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
+    <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=result_count count total=counts.total %}{{ shown }} of {{ total }} endpoint{% plural %}{{ shown }} of {{ total }} endpoints{% endblocktranslate %}{% else %}{% blocktranslate count total=counts.total %}{{ total }} endpoint{% plural %}{{ total }} endpoints{% endblocktranslate %}{% endif %}</span>
+    <a class="btn fnx-export" href="{{ export_url }}" download title="{% blocktranslate count total=result_count %}Export the {{ total }} endpoint in this list as CSV{% plural %}Export the {{ total }} endpoints in this list as CSV{% endblocktranslate %}">{% icon "download" %}{% translate "Export CSV" %}</a>
+  </form>
+  <div id="ep-list">{% include "fleet/partials/endpoint_list.html" %}</div>
+</div>
+{% endif %}
+{% endblock %}

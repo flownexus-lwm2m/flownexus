@@ -1,0 +1,12 @@
+{% extends "fleet/base.html" %}
+{% load i18n ui %}
+
+{% block title %}{% translate "Endpoint not found" %}{% endblock %}
+{% block page_title %}{% translate "Endpoint not found" %}{% endblock %}
+
+{% block content %}
+{% translate "Endpoint not found" as title %}
+{% translate "It does not exist, or it belongs to a site you cannot see." as text %}
+{% translate "Back to endpoints" as back %}{% url "fleet:endpoints" as endpoints_url %}
+{% empty_state "error-404" title text action_url=endpoints_url action_label=back action_icon="chevron-left" %}
+{% endblock %}

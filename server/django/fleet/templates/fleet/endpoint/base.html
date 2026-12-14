@@ -1,0 +1,77 @@
+{% extends "fleet/base.html" %}
+{% load i18n ui %}
+{# Endpoint detail: header and tab bar; each tab template fills the tab block. #}
+
+{% block title %}{{ endpoint.endpoint }}{% endblock %}
+
+{% block page_header %}
+<div class="page-header d-print-none">
+  <div class="container-fluid fnx-container">
+    <nav aria-label="{% translate 'Breadcrumb' %}">
+      <ol class="breadcrumb mb-1">
+        <li class="breadcrumb-item"><a href="{{ endpoints_url }}">{% translate "Endpoints" %}</a></li>
+        <li class="breadcrumb-item active text-truncate-name" aria-current="page" title="{{ endpoint.endpoint }}">{{ endpoint.endpoint }}</li>
+      </ol>
+    </nav>
+    <div class="fnx-ed-head">
+      <div class="fnx-ed-title">
+        <h1 class="page-title">{{ endpoint.endpoint }}</h1>
+        {% state_badge "reachability" endpoint.fleet_state %}
+        {% if fota %}{% state_badge "fota" fota.key target=fota.target reason=fota.reason %}{% endif %}
+      </div>
+      {% if can_write %}
+      <div class="fnx-ed-actions">
+        {% block endpoint_actions %}{# Step 3.3b adds "Start update…" here. #}{% endblock %}
+        <button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#ep-reboot-dialog">{% icon "power" %}{% translate "Reboot" %}</button>
+      </div>
+      {% endif %}
+    </div>
+    <dl class="fnx-meta">
+      <div><dt>{% translate "Site" %}</dt><dd>{% if endpoint.site %}{% icon "map-pin" %}<span class="text-truncate-name" title="{{ endpoint.site.name }}">{{ endpoint.site.name }}</span>{% else %}{% icon "inbox" %}<span class="fnx-muted">{% translate "No site" %}</span>{% endif %}</dd></div>
+      <div><dt>{% translate "Firmware" %}</dt><dd>{% if endpoint.firmware_version %}<span class="fnx-code">{{ endpoint.firmware_version }}</span>{% else %}{% translate "Not reported by the device (3/0/3 is empty)" as reason %}{% missing reason %}{% endif %}</dd></div>
+    </dl>
+    <nav class="fnx-tabs" aria-label="{% translate 'Endpoint sections' %}">
+      <ul class="nav nav-tabs">
+        {% for item in tabs %}
+        <li class="nav-item">
+          <a class="nav-link{% if item.active %} active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %} data-ui-tab="{{ item.tab.key }}">
+            <span class="fnx-tab-label" data-text="{{ item.tab.label }}">{{ item.tab.label }}</span>
+            {% if item.count %}<span class="fnx-tab-count" title="{% blocktranslate count count=item.count %}{{ count }} pending operation{% plural %}{{ count }} pending operations{% endblocktranslate %}">{{ item.count }}</span>{% endif %}
+            {% if item.tab.soon %}<span class="fnx-tab-soon" title="{% translate 'Placeholder: planned, no content yet' %}">{% translate "Soon" %}</span>{% endif %}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </nav>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}{% block tab %}{% endblock %}
+{% if can_write %}
+<div class="modal modal-blur fade" id="ep-reboot-dialog" tabindex="-1" aria-labelledby="ep-reboot-title" aria-hidden="true">
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ reboot_url }}">
+      {% csrf_token %}
+      <input type="hidden" name="tab" value="{{ tab.key }}">
+      <div class="modal-header">
+        <h2 class="modal-title" id="ep-reboot-title">{% translate "Reboot the endpoint?" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="datagrid fnx-datagrid">
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Endpoint" %}</div><div class="datagrid-content text-break">{{ endpoint.endpoint }}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Executes" %}</div><div class="datagrid-content"><span class="fnx-code">/3/0/4</span> <span class="fnx-muted">{% translate "Reboot" %}</span></div></div>
+        </div>
+        {% if wait == "wakeup" %}<p class="mt-3 mb-0">{% translate "Sent at the next wake-up." %}</p>{% elif wait == "registration" %}<p class="mt-3 mb-0">{% translate "Sent when the endpoint registers." %}</p>{% endif %}
+        {% if fota and fota.key != "failed" %}<div class="fnx-callout fnx-tone-warning mt-3 mb-0">{% icon "alert-triangle" %}<div class="fnx-callout-body">{% translate "A firmware update is in progress. A reboot can interrupt it." %}</div></div>{% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% icon "power" %}{% translate "Reboot" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

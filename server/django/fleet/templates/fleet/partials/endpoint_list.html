@@ -1,0 +1,41 @@
+{% load i18n ui %}{# Body of the endpoint list: selection bar, table, and pager; refreshed alone by live updates. #}
+<div{% if can_write %} data-ui-selection{% endif %}>
+{% if can_write %}
+<form method="post" action="{% url 'fleet:endpoints-export' %}" id="ep-export-selected">{% csrf_token %}<input type="hidden" name="sort" value="{{ query.sort }}"></form>
+<div class="fnx-selbar" data-ui-selbar hidden>
+  <strong data-ui-selcount="{% translate '%(count)s selected' %}"></strong>
+  <button type="submit" class="btn btn-sm" form="ep-export-selected">{% icon "download" %}{% translate "Export selected" %}</button>
+  <button type="button" class="btn btn-sm" disabled title="{% translate 'Placeholder: planned, no content yet' %}">{% icon "refresh" %}{% translate "Start update…" %}<span class="fnx-tab-soon">{% translate "Soon" %}</span></button>
+  <button type="button" class="btn btn-sm" disabled title="{% translate 'Placeholder: planned, no content yet' %}">{% icon "power" %}{% translate "Reboot" %}<span class="fnx-tab-soon">{% translate "Soon" %}</span></button>
+  <button type="button" class="btn btn-sm btn-ghost-secondary ms-auto" data-ui-selclear>{% translate "Clear selection" %}</button>
+</div>
+{% endif %}
+<div class="table-responsive">
+  <table class="table table-vcenter card-table fnx-table">
+    <thead>
+      <tr>
+        {% if can_write %}<th class="w-1 fnx-col-check"><input class="form-check-input m-0 align-middle" type="checkbox" aria-label="{% translate 'Select all endpoints on this page' %}" data-ui-select-all></th>{% endif %}
+        {% for header in headers %}<th{% if header.direction %} aria-sort="{{ header.direction }}"{% endif %}><a class="fnx-sort" href="{{ header.href }}">{{ header.label }}{% icon header.icon %}</a></th>{% endfor %}
+        <th class="w-1"><span class="visually-hidden">{% translate "Open" %}</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ep in page.items %}{% url "fleet:endpoint" ep.endpoint as url %}
+      <tr class="fnx-row-link"{% if url %} data-ui-href="{{ url }}"{% endif %}>
+        {% if can_write %}<td class="fnx-col-check"><input class="form-check-input m-0 align-middle" type="checkbox" name="endpoint" value="{{ ep.endpoint }}" form="ep-export-selected" aria-label="{% blocktranslate with name=ep.endpoint %}Select {{ name }}{% endblocktranslate %}" data-ui-select></td>{% endif %}
+        <td>{% state_badge "reachability" ep.fleet_state %}</td>
+        <td>{% if url %}<a class="fnx-ep-name text-truncate-name" href="{{ url }}" title="{{ ep.endpoint }}">{{ ep.endpoint }}</a>{% else %}<span class="fnx-ep-name text-truncate-name" title="{{ ep.endpoint }}">{{ ep.endpoint }}</span>{% endif %}</td>
+        {% if all_sites %}<td><span class="text-truncate-name fnx-site-cell" title="{{ ep.site.name }}">{{ ep.site.name }}</span></td>{% endif %}
+        <td><div class="d-flex align-items-center gap-2 flex-wrap">{% if ep.firmware_version %}<span class="fnx-code">{{ ep.firmware_version }}</span>{% else %}{% translate "Not reported by the device (3/0/3 is empty)" as reason %}{% missing reason %}{% endif %}{% if ep.fota %}{% state_badge "fota" ep.fota.key target=ep.fota.target reason=ep.fota.reason %}{% endif %}</div></td>
+        <td class="text-nowrap">{% if ep.last_seen_at %}{% ui_time ep.last_seen_at "recent" %}{% else %}{% translate "Never seen: the endpoint has not registered yet" as reason %}{% missing reason %}{% endif %}</td>
+        <td class="fnx-row-go" aria-hidden="true">{% icon "chevron-right" %}</td>
+      </tr>
+      {% empty %}
+      {% translate "No endpoints match these filters" as title %}{% translate "Try another search or filter, or reset the filters." as text %}{% translate "Reset filters" as reset %}
+      {% empty_state "filter-off" title text size="row" colspan=colspan action_url=reset_url action_label=reset %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if page.items %}{% include "ui/partials/list_pager.html" %}{% endif %}
+</div>

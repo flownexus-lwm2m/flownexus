@@ -223,6 +223,7 @@
     formatTimes(element);
     applyWidths(element);
     initPeriods(element);
+    within(element, "[data-ui-selection]").forEach(syncSelection);
   });
 
   // ---------- toasts and request errors ----------
@@ -457,6 +458,83 @@
     if (failingStreams.has(event.target)) {
       streamRecovered(event.target);
     }
+  });
+
+  // ---------- row links and selection ----------
+  // A row with data-ui-href opens its URL on a click outside its controls; the real link in the
+  // row keeps keyboard access and modifier clicks. A [data-ui-selection] container syncs its
+  // [data-ui-select] checkboxes with the select-all box, the selection bar, and its count.
+
+  document.addEventListener("click", (event) => {
+    const row = event.target.closest?.("tr[data-ui-href]");
+    if (
+      !row ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.target.closest("a, button, input, label, select, textarea, .fnx-col-check") ||
+      String(window.getSelection())
+    ) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      window.open(row.dataset.uiHref, "_blank", "noopener");
+    } else {
+      location.assign(row.dataset.uiHref);
+    }
+  });
+
+  function syncSelection(root) {
+    const boxes = [...root.querySelectorAll("input[data-ui-select]")];
+    const count = boxes.filter((box) => box.checked).length;
+    for (const box of boxes) {
+      box.closest("tr")?.classList.toggle("fnx-selected", box.checked);
+    }
+    const all = root.querySelector("input[data-ui-select-all]");
+    if (all) {
+      all.checked = boxes.length > 0 && count === boxes.length;
+      all.indeterminate = count > 0 && count < boxes.length;
+    }
+    const bar = root.querySelector("[data-ui-selbar]");
+    if (bar) {
+      bar.hidden = count === 0;
+    }
+    const label = root.querySelector("[data-ui-selcount]");
+    if (label) {
+      label.textContent = label.dataset.uiSelcount.replace("%(count)s", String(count));
+    }
+  }
+
+  function setSelection(root, checked) {
+    for (const box of root.querySelectorAll("input[data-ui-select]")) {
+      box.checked = checked;
+    }
+    syncSelection(root);
+  }
+
+  document.addEventListener("change", (event) => {
+    const root = event.target.closest?.("[data-ui-selection]");
+    if (!root) {
+      return;
+    }
+    if (event.target.matches("input[data-ui-select-all]")) {
+      setSelection(root, event.target.checked);
+    } else if (event.target.matches("input[data-ui-select]")) {
+      syncSelection(root);
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    const clear = event.target.closest?.("[data-ui-selclear]");
+    const root = clear?.closest("[data-ui-selection]");
+    if (root) {
+      setSelection(root, false);
+      root.querySelector("input[data-ui-select-all]")?.focus();
+    }
+  });
+
+  // Browsers restore checkboxes on back navigation.
+  window.addEventListener("pageshow", () => {
+    document.querySelectorAll("[data-ui-selection]").forEach(syncSelection);
   });
 
   // ---------- shared clicks ----------

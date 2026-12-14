@@ -285,6 +285,7 @@ a:not([class]):hover, .btn-link:hover { color: var(--fnx-link-hover-text); text-
   .fnx-filterbar .input-icon, .fnx-filterbar .fnx-filter-reset { grid-column: 1 / -1; max-width: none; }
   .fnx-filterbar .form-select { width: 100%; min-width: 0; padding-inline-end: 1.75rem; background-position: right .5rem center; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
   .fnx-filterbar .fnx-filter-reset { justify-self: start; }
+  .fnx-filterbar .fnx-filter-wide { grid-column: 1 / -1; }
   .fnx-filterbar .fnx-result-count { justify-self: start; align-self: center; }
   .fnx-filterbar .fnx-export { justify-self: end; }
 }
@@ -384,7 +385,11 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-callout-title { font-weight: 600; }
 .fnx-callout-actions { flex: none; display: flex; gap: .5rem; align-self: center; }
 .fnx-callout-actions[hidden] { display: none; }
-@media (max-width: 575.98px) { .fnx-callout { flex-wrap: wrap; } .fnx-callout-actions { margin-inline-start: 2rem; } }
+@media (max-width: 575.98px) {
+  .fnx-callout { flex-wrap: wrap; }
+  .fnx-callout-body { flex-basis: calc(100% - 2rem); }
+  .fnx-callout-actions { margin-inline-start: 2rem; }
+}
 
 /* Key/value grids (Tabler .datagrid): sentence-case titles, an optional LwM2M path in mono. */
 .fnx-datagrid { --tblr-datagrid-item-width: 11rem; }

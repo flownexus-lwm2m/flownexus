@@ -18,11 +18,6 @@ def _pending(request, title: str, icon: str):
 
 
 @fleet_access_required
-def endpoints(request):
-    return _pending(request, _("Endpoints"), "cpu")
-
-
-@fleet_access_required
 def firmware(request):
     return _pending(request, _("Firmware"), "package")
 

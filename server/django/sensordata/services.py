@@ -23,6 +23,7 @@ from typing import Any
 from django.db import transaction
 from django.db.models import (
     Case,
+    Count,
     DateTimeField,
     DurationField,
     ExpressionWrapper,
@@ -212,6 +213,13 @@ def get_endpoint(
     return endpoint
 
 
+def lifetime_expires(endpoint: Endpoint) -> datetime | None:
+    """Deadline of the current registration; the endpoint goes offline after REGISTRATION_GRACE."""
+    if not endpoint.lifetime or endpoint.last_registration_event_at is None:
+        return None
+    return endpoint.last_registration_event_at + timedelta(seconds=endpoint.lifetime)
+
+
 def reachability(endpoint: Endpoint, *, now: datetime | None = None) -> Reachability:
     """Derive online/sleeping/offline from registration, lifetime, and queue mode.
 
@@ -221,9 +229,9 @@ def reachability(endpoint: Endpoint, *, now: datetime | None = None) -> Reachabi
         return Reachability.OFFLINE
     now = now or timezone.now()
     registered_at = endpoint.last_registration_event_at
-    if endpoint.lifetime and registered_at is not None:
-        if now > registered_at + timedelta(seconds=endpoint.lifetime) + REGISTRATION_GRACE:
-            return Reachability.OFFLINE
+    expires = lifetime_expires(endpoint)
+    if expires is not None and now > expires + REGISTRATION_GRACE:
+        return Reachability.OFFLINE
     if endpoint.uses_queue_mode:
         seen = [t for t in (endpoint.last_seen_at, registered_at) if t is not None]
         if seen and now - max(seen) <= QUEUE_MODE_AWAKE:
@@ -283,11 +291,19 @@ def _state_rank(state_field: str) -> Case:
     )
 
 
-def _newest_update_status() -> Subquery:
+def newest_update(field: str) -> Subquery:
+    """A field of the newest FirmwareUpdate of each endpoint, for annotations."""
     newest = FirmwareUpdate.objects.filter(endpoint=OuterRef("pk")).order_by(
         "-timestamp_created", "-id"
     )
-    return Subquery(newest.values("status")[:1])
+    return Subquery(newest.values(field)[:1])
+
+
+def _state_filter(state: str) -> Q:
+    """The ?state= condition on fleet_endpoints(); shared by filters and counts."""
+    if state == ANOMALIES:
+        return Q(newest_update_status=FirmwareUpdate.Status.FAILED)
+    return Q(fleet_state=state)
 
 
 @dataclass(frozen=True)
@@ -324,10 +340,8 @@ class EndpointQuery:
             endpoints = endpoints.filter(
                 firmware_version="" if self.fw == NOT_REPORTED else self.fw
             )
-        if self.state == ANOMALIES:
-            endpoints = endpoints.filter(newest_update_status=FirmwareUpdate.Status.FAILED)
-        elif self.state:
-            endpoints = endpoints.filter(fleet_state=self.state)
+        if self.state:
+            endpoints = endpoints.filter(_state_filter(self.state))
         return endpoints
 
     def ordering(self) -> Ordering:
@@ -346,14 +360,67 @@ class EndpointQuery:
         return Ordering(f"endpoints:{self.sort}", keys)
 
 
+def fleet_endpoints(
+    principal: Principal,
+    *,
+    scope: QuerySet[Endpoint] | None = None,
+    now: datetime | None = None,
+) -> QuerySet[Endpoint]:
+    """Return the readable endpoints, annotated with fleet_state and newest_update_status.
+
+    scope narrows the result further, for example to the site context of the fleet UI;
+    it never widens what the principal may read.
+    """
+    endpoints = list_endpoints(principal)
+    if scope is not None:
+        endpoints = endpoints.filter(pk__in=scope.values("pk"))
+    return endpoints.annotate(
+        fleet_state=_fleet_state_expression(now or timezone.now()),
+        newest_update_status=newest_update("status"),
+    )
+
+
+def get_fleet_endpoint(
+    principal: Principal,
+    name: str,
+    *,
+    scope: QuerySet[Endpoint] | None = None,
+    now: datetime | None = None,
+) -> Endpoint:
+    """Return one endpoint of fleet_endpoints(); NotFound if it is unreadable or out of scope."""
+    endpoint = fleet_endpoints(principal, scope=scope, now=now).filter(endpoint=name).first()
+    if endpoint is None:
+        raise NotFound(f"Endpoint {name} not found.")
+    return endpoint
+
+
+def count_endpoints(
+    principal: Principal,
+    *,
+    scope: QuerySet[Endpoint] | None = None,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Count the endpoints in total, per fleet state, and with anomalies, in one query.
+
+    The counts use the same conditions as the state filter of query_endpoints(), so a
+    count always equals the result size of its filter.
+    """
+    endpoints = fleet_endpoints(principal, scope=scope, now=now).order_by()
+    return endpoints.aggregate(
+        total=Count("pk"),
+        **{state: Count("pk", filter=_state_filter(state)) for state in STATE_FILTERS},
+    )
+
+
 def query_endpoints(
-    principal: Principal, query: EndpointQuery, *, now: datetime | None = None
+    principal: Principal,
+    query: EndpointQuery,
+    *,
+    scope: QuerySet[Endpoint] | None = None,
+    now: datetime | None = None,
 ) -> Listing:
     """Return the endpoints matching the query, annotated with fleet_state."""
-    endpoints = list_endpoints(principal).annotate(
-        fleet_state=_fleet_state_expression(now or timezone.now()),
-        newest_update_status=_newest_update_status(),
-    )
+    endpoints = fleet_endpoints(principal, scope=scope, now=now)
     endpoints = query.filter(endpoints).annotate(
         state_rank=_state_rank("fleet_state"),
         site_sort=Coalesce("site__name", Value("")),

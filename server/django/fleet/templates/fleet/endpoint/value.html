@@ -1,0 +1,1 @@
+{% load i18n ui %}{# One resource value (fleet.views.endpoint.Value). #}{% if value.time %}{% ui_time value.time "event" %}{% elif value.text is None %}{% missing %}{% elif value.code %}<span class="fnx-code text-break">{{ value.text }}</span>{% else %}<span class="text-break">{{ value.text }}</span>{% endif %}

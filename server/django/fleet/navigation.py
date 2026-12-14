@@ -34,7 +34,13 @@ DIAGNOSTICS = _("Diagnostics")
 
 NAVIGATION = (
     NavItem("overview", _("Overview"), "layout-dashboard", "fleet:index"),
-    NavItem("endpoints", _("Endpoints"), "cpu", "fleet:endpoints"),
+    NavItem(
+        "endpoints",
+        _("Endpoints"),
+        "cpu",
+        "fleet:endpoints",
+        also_active=("fleet:endpoint", "fleet:endpoint-tab"),
+    ),
     NavItem("firmware", _("Firmware"), "package", "fleet:firmware"),
     NavItem("operations", _("Operations"), "arrow-bar-to-right", "fleet:operations"),
     NavItem("issues", _("Issues"), "bug", "fleet:issues", group=DIAGNOSTICS, soon=True),

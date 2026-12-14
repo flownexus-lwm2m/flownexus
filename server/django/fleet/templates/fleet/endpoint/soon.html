@@ -1,0 +1,7 @@
+{% extends "fleet/endpoint/base.html" %}
+{% load ui %}
+{# Planned tabs (Config, Logs & Metrics, Coredumps): an empty state with a "Soon" badge. #}
+
+{% block tab %}
+{% empty_state placeholder.icon placeholder.title placeholder.text items=placeholder.items soon=True %}
+{% endblock %}

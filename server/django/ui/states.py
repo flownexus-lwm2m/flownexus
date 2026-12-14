@@ -189,6 +189,6 @@ def resolve(kind: str, key: str, *, wait: str | None = None, **context) -> State
     """Return the displayed state; unknown keys raise KeyError."""
     table = STATES[kind]
     label, icon, tone, help_text = table.get(f"{key}:{wait}") or table[key]
-    context.setdefault("reason", _("no reason reported"))
-    context.setdefault("target", "—")
+    context["reason"] = context.get("reason") or _("no reason reported")
+    context["target"] = context.get("target") or "—"
     return State(str(label) % context, icon, tone, str(help_text) % context)
