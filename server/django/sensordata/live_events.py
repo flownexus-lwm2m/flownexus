@@ -4,6 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+from collections.abc import Mapping
+
 from django.db.models.signals import post_save
 
 from core import events
@@ -11,9 +13,15 @@ from core import events
 from .models import Endpoint, EndpointOperation, FirmwareUpdate
 
 
+def publish_summary(site_id: int | None) -> None:
+    """Notify the Overview of a site; Subscription coalesces summary per EVENTS_SUMMARY_SECONDS."""
+    events.publish(events.site_topic(site_id, "summary"), [])
+
+
 def publish_endpoint_change(kind: str, endpoint: Endpoint) -> None:
     """Publish a change event of the endpoint's site after the transaction commits."""
     events.publish(events.site_topic(endpoint.site_id, kind), [endpoint.pk])
+    publish_summary(endpoint.site_id)
 
 
 def publish_site_transfer(
@@ -24,6 +32,19 @@ def publish_site_transfer(
         return
     for site_id in {old_site_id, new_site_id}:
         events.publish(events.site_topic(site_id, "endpoints"), endpoint_ids)
+        publish_summary(site_id)
+
+
+def publish_reachability_changes(changes: Mapping[int | None, list[int]]) -> int:
+    """Publish endpoints events for endpoints whose derived reachability changed."""
+    count = 0
+    for site_id, endpoint_ids in changes.items():
+        if not endpoint_ids:
+            continue
+        events.publish(events.site_topic(site_id, "endpoints"), endpoint_ids)
+        publish_summary(site_id)
+        count += len(endpoint_ids)
+    return count
 
 
 def _operation_saved(sender, instance: EndpointOperation, **kwargs) -> None:

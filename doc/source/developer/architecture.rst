@@ -128,16 +128,23 @@ carries only a topic and endpoint IDs, never data.
 
 - **Publish:** Django publishes an event when the transaction of a change
   commits. Topics have the form ``site.<site id>.<kind>``, with the kinds
-  ``endpoints``, ``data``, ``operations`` and ``firmware``. Users can
-  subscribe only to topics of their sites.
+  ``endpoints``, ``data``, ``operations``, ``firmware``, and ``summary``.
+  Users can subscribe only to topics of their sites.
+- **Overview:** ``summary`` events are coalesced per site and stream (15 s by
+  default) and let the Overview refresh aggregates instead of refetching on
+  every data change. A Celery beat sweep publishes ``endpoints`` events for
+  online to sleeping/offline transitions that no device report triggers.
 - **Fan-out:** Each uvicorn worker keeps one Valkey subscription and sends at
-  most one message per topic per second to each open stream.
+  most one message per topic per second to each open stream (or once per
+  ``FLOWNEXUS_EVENTS_SUMMARY_SECONDS`` for ``summary`` topics).
 - **No replay:** Valkey keeps no event history. After a Valkey outage, each
   stream gets a ``resync`` event and the browser refetches all data.
 - **Limits:** Each open stream holds one thread in its worker, so a worker
   accepts at most 500 streams and nginx at most 30 per IP address. A stream
   ends after about 10 minutes, and the browser reconnects with a new
-  permission check.
+  permission check. At 1000 Overview clients on one site, the 15 s summary
+  throttle bounds refetches to about 67 page requests per second; other Fleet
+  pages receive at most one event per topic per second per stream.
 
 Move ``/events/`` to a separate async endpoint without the Django request
 handler only if a worker regularly has more than about 500 open streams.

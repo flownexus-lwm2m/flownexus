@@ -326,6 +326,17 @@ CELERY_TIMEZONE = "UTC"
 EVENTS_URL = os.getenv("FLOWNEXUS_EVENTS_URL", CELERY_BROKER_URL).strip()
 EVENTS_STREAM_MAX_SECONDS = float(os.getenv("FLOWNEXUS_EVENTS_STREAM_MAX_SECONDS", "600"))
 EVENTS_MAX_STREAMS_PER_WORKER = int(os.getenv("FLOWNEXUS_EVENTS_MAX_STREAMS_PER_WORKER", "500"))
+EVENTS_SUMMARY_SECONDS = float(os.getenv("FLOWNEXUS_EVENTS_SUMMARY_SECONDS", "15"))
+
+# Periodic reachability sweep: publishes endpoints events when an endpoint changes
+# from online to sleeping/offline without a report of its own.
+REACHABILITY_SWEEP_SECONDS = float(os.getenv("FLOWNEXUS_REACHABILITY_SWEEP_SECONDS", "30"))
+CELERY_BEAT_SCHEDULE = {
+    "sweep-reachability-changes": {
+        "task": "sensordata.tasks.sweep_reachability_changes",
+        "schedule": REACHABILITY_SWEEP_SECONDS,
+    }
+}
 
 # Password validation
 # https://docs.djangoproject.com/en/5.0/ref/settings/#auth-password-validators

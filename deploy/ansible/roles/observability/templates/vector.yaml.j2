@@ -16,6 +16,7 @@ sources:
         - flownexus-timescaledb.service
         - flownexus-django.service
         - flownexus-celery.service
+        - flownexus-celery-beat.service
         - flownexus-leshan.service
         - flownexus-valkey.service
         - flownexus-db-backup.service
@@ -29,6 +30,7 @@ sources:
         - flownexus-timescaledb.service
         - flownexus-django.service
         - flownexus-celery.service
+        - flownexus-celery-beat.service
         - flownexus-leshan.service
         - flownexus-valkey.service
         - flownexus-db-backup.service
@@ -65,6 +67,8 @@ transforms:
         "django"
       } else if unit == "flownexus-celery.service" {
         "celery"
+      } else if unit == "flownexus-celery-beat.service" {
+        "celery-beat"
       } else if unit == "flownexus-leshan.service" {
         "leshan"
       } else if unit == "flownexus-valkey.service" {
@@ -144,6 +148,8 @@ transforms:
         "django"
       } else if unit == "flownexus-celery.service" {
         "celery"
+      } else if unit == "flownexus-celery-beat.service" {
+        "celery-beat"
       } else if unit == "flownexus-leshan.service" {
         "leshan"
       } else if unit == "flownexus-valkey.service" {

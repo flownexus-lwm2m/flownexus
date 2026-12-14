@@ -82,12 +82,13 @@ assert_contains "$rendered/flownexus-timescaledb.container" "HealthCmd=pg_isread
 assert_contains "$rendered/flownexus-timescaledb.container" "HealthStartPeriod=60s"
 assert_contains "$rendered/flownexus-timescaledb.container" "HealthOnFailure=stop"
 
-for unit in django celery; do
+for unit in django celery celery-beat; do
     file="$rendered/flownexus-${unit}.container"
     assert_contains "$file" "flownexus-timescaledb.service"
     assert_contains "$file" "EnvironmentFile=/home/flownexus/.config/flownexus/db.env"
     assert_absent "$file" ":/data:z"
 done
+assert_absent "$rendered/flownexus-celery-beat.container" "/var/www/flownexus/binaries"
 
 assert_contains "$rendered/flownexus-db-backup.service" "Requires=flownexus-timescaledb.service"
 assert_contains "$rendered/flownexus-db-backup.service" "ExecStart=/home/flownexus/.local/bin/flownexus-db-backup daily"

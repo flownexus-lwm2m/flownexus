@@ -8,6 +8,7 @@
 #   migrate             Apply migrations and load initial data into an empty database
 #   web                 Run the ASGI server
 #   worker              Run the Celery worker
+#   beat                Run the Celery beat scheduler
 #   healthcheck         Check the local ASGI /healthz endpoint
 #   worker-healthcheck  Ping the local Celery worker
 # Commands run in order; the last one replaces the shell.
@@ -72,6 +73,10 @@ run() {
             ;;
         worker-healthcheck)
             exec celery -A core inspect ping -d "celery@$(uname -n)" --timeout=5
+            ;;
+        beat)
+            wait_for_db
+            exec celery -A core -q beat -s /tmp/flownexus-celerybeat-schedule
             ;;
         *)
             echo "Unknown command: $1" >&2

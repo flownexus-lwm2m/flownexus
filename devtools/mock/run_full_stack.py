@@ -474,6 +474,25 @@ def main():
         quiet=quiet,
         log_path=celery_log_path,
     )
+    start_process(
+        [
+            "uv",
+            "run",
+            "--no-dev",
+            "celery",
+            "-A",
+            "core",
+            "-q",
+            "beat",
+            "-s",
+            str(temp_dir / f"celerybeat-schedule-{args.scenario}"),
+        ],
+        env,
+        "Celery beat",
+        cwd=ROOT_DIR / "server/django",
+        quiet=quiet,
+        log_path=celery_log_path,
+    )
 
     print("--- Starting Simulation ---")
     start_process(

@@ -165,6 +165,37 @@ services:
       django:
         condition: service_started
 
+  celery-beat:
+    container_name: flownexus-celery-beat
+    image: localhost/flownexus-django:latest
+    command: ["beat"]
+    stop_grace_period: 5s
+    networks:
+      - flownexus-network
+    environment:
+      - CELERY_BROKER_URL=redis://valkey:6379/0
+      - CELERY_RESULT_BACKEND=redis://valkey:6379/0
+      - C_FORCE_ROOT=true
+      - DJANGO_SETTINGS_MODULE=core.settings
+      - POSTGRES_HOST=timescaledb
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-flownexus}
+      - POSTGRES_USER=${POSTGRES_USER:-flownexus}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-flownexus}
+      - DJANGO_DB_POOL_MIN_SIZE=${DJANGO_DB_POOL_MIN_SIZE:-1}
+      - DJANGO_DB_POOL_MAX_SIZE=${DJANGO_DB_POOL_MAX_SIZE:-6}
+      - DJANGO_DB_POOL_TIMEOUT=${DJANGO_DB_POOL_TIMEOUT:-30}
+      - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    restart: unless-stopped
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      valkey:
+        condition: service_started
+      django:
+        condition: service_started
+
   valkey:
     container_name: flownexus-valkey
     image: localhost/flownexus-valkey:latest

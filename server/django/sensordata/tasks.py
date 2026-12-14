@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 import requests
 from celery import shared_task
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from requests import RequestException
@@ -24,7 +25,7 @@ from .fota import (
     on_operation_failed,
     reconcile_object5_from_read,
 )
-from .live_events import publish_endpoint_change
+from .live_events import publish_endpoint_change, publish_reachability_changes
 from .models import Endpoint, EndpointOperation, FirmwareUpdate
 
 # Check if we run in a container or locally
@@ -260,6 +261,26 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
 
     if should_reconcile_object5:
         read_firmware_object.delay(ep)
+
+
+REACHABILITY_SWEEP_OVERLAP_SECONDS = 5.0
+
+
+def publish_reachability_transitions(*, now=None) -> int:
+    """Publish the endpoints whose derived state changed in the last sweep interval."""
+    from .services import reachability_transitions
+
+    now = now or timezone.now()
+    window = timedelta(
+        seconds=float(settings.REACHABILITY_SWEEP_SECONDS) + REACHABILITY_SWEEP_OVERLAP_SECONDS
+    )
+    return publish_reachability_changes(reachability_transitions(now=now, window=window))
+
+
+@shared_task
+def sweep_reachability_changes() -> int:
+    """Periodic Celery beat task for online -> sleeping/offline transitions."""
+    return publish_reachability_transitions()
 
 
 @shared_task

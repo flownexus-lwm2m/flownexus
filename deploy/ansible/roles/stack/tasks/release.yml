@@ -7,7 +7,7 @@
     name: flownexus-{{ item }}
     scope: user
     state: stopped
-  loop: [celery, django]
+  loop: [celery, celery-beat, django]
 
 - name: Inspect existing TimescaleDB container
   ansible.builtin.command:

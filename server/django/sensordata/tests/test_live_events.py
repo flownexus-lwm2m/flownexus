@@ -140,6 +140,26 @@ class TestSubscriptionCoalescing:
 
         async_to_sync(run)()
 
+    def test_summary_topic_coalesces_trailing_event_at_summary_interval(
+        self, monkeypatch, settings
+    ):
+        monkeypatch.setattr(events, "COALESCE_SECONDS", 0.05)
+        settings.EVENTS_SUMMARY_SECONDS = 0.3
+
+        async def run():
+            async with events.subscribe(["site.1.summary", "site.1.data"]) as subscription:
+                events.send("site.1.summary", [])
+                assert await subscription.get(1) == [events.Event("site.1.summary", [])]
+                events.send("site.1.summary", [])
+                events.send("site.1.summary", [])
+                events.send("site.1.data", [5])
+                assert await subscription.get(1) == [events.Event("site.1.data", [5])]
+                assert await subscription.get(0.1) == []
+                assert await subscription.get(1) == [events.Event("site.1.summary", [])]
+                assert await subscription.get(0.05) == []
+
+        async_to_sync(run)()
+
     def test_resync_replaces_pending_events(self):
         async def run():
             async with events.subscribe(["site.1.data"]) as subscription:
@@ -354,7 +374,10 @@ class TestPublishHooks:
             )
 
         assert resp.status_code == 201
-        assert sent == [(f"site.{site.pk}.endpoints", [endpoint.pk])]
+        assert sent == [
+            (f"site.{site.pk}.endpoints", [endpoint.pk]),
+            (f"site.{site.pk}.summary", []),
+        ]
 
     def test_timestamped_ingest_publishes_data(
         self, leshan_client, sent, django_capture_on_commit_callbacks
@@ -374,7 +397,10 @@ class TestPublishHooks:
             )
 
         assert resp.status_code == 201
-        assert sent == [("site.unassigned.data", [endpoint.pk])]
+        assert sent == [
+            ("site.unassigned.data", [endpoint.pk]),
+            ("site.unassigned.summary", []),
+        ]
 
     def test_operation_status_changes_publish(self, sent, django_capture_on_commit_callbacks):
         site = SiteFactory()
@@ -384,7 +410,10 @@ class TestPublishHooks:
             op = EndpointOperation.objects.create(
                 endpoint=endpoint, resource_type=rt, str_value="+02:00", operation_type="write"
             )
-        assert sent == [(f"site.{site.pk}.operations", [endpoint.pk])]
+        assert sent == [
+            (f"site.{site.pk}.operations", [endpoint.pk]),
+            (f"site.{site.pk}.summary", []),
+        ]
 
         sent.clear()
         with (
@@ -395,7 +424,14 @@ class TestPublishHooks:
 
         op.refresh_from_db()
         assert op.status == EndpointOperation.Status.CONFIRMED
-        assert sent == [(f"site.{site.pk}.operations", [endpoint.pk])] * 2
+        assert (
+            sent
+            == [
+                (f"site.{site.pk}.operations", [endpoint.pk]),
+                (f"site.{site.pk}.summary", []),
+            ]
+            * 2
+        )
 
     def test_firmware_update_state_changes_publish(self, sent, django_capture_on_commit_callbacks):
         site = SiteFactory()
@@ -406,7 +442,11 @@ class TestPublishHooks:
         ):
             fw_update = start_firmware_update(endpoint, FirmwareFactory())
         topics = {topic for topic, _ in sent}
-        assert topics == {f"site.{site.pk}.operations", f"site.{site.pk}.firmware"}
+        assert topics == {
+            f"site.{site.pk}.operations",
+            f"site.{site.pk}.firmware",
+            f"site.{site.pk}.summary",
+        }
 
         sent.clear()
         with django_capture_on_commit_callbacks(execute=True):
@@ -441,7 +481,9 @@ class TestSiteTransferEvents:
         assert sorted(sent) == sorted(
             [
                 (f"site.{source.pk}.endpoints", [endpoint.pk]),
+                (f"site.{source.pk}.summary", []),
                 (f"site.{target.pk}.endpoints", [endpoint.pk]),
+                (f"site.{target.pk}.summary", []),
             ]
         )
 
@@ -459,7 +501,9 @@ class TestSiteTransferEvents:
         assert sorted(sent) == sorted(
             [
                 ("site.unassigned.endpoints", [endpoint.pk]),
+                ("site.unassigned.summary", []),
                 (f"site.{site.pk}.endpoints", [endpoint.pk]),
+                (f"site.{site.pk}.summary", []),
             ]
         )
 
@@ -472,7 +516,12 @@ class TestSiteTransferEvents:
         data = {"bulk_assign": "1", "bulk-assign-endpoints": ids, "bulk-assign-site": site.pk}
         self._post(admin_client, data, django_capture_on_commit_callbacks)
         assert sorted(sent) == sorted(
-            [("site.unassigned.endpoints", ids), (f"site.{site.pk}.endpoints", ids)]
+            [
+                ("site.unassigned.endpoints", ids),
+                ("site.unassigned.summary", []),
+                (f"site.{site.pk}.endpoints", ids),
+                (f"site.{site.pk}.summary", []),
+            ]
         )
 
 

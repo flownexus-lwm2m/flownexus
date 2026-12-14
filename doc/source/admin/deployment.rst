@@ -186,7 +186,7 @@ To restore a custom-format dump on the server:
 
 .. code-block:: console
 
-   vserver:~$ systemctl --user stop flownexus-celery flownexus-django
+   vserver:~$ systemctl --user stop flownexus-celery flownexus-celery-beat flownexus-django
    vserver:~$ podman exec flownexus-timescaledb sh -c \
        'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 \
        -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\";" \
@@ -201,7 +201,7 @@ To restore a custom-format dump on the server:
    vserver:~$ podman exec flownexus-timescaledb sh -c \
        'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
        -c "SELECT timescaledb_post_restore();"'
-   vserver:~$ systemctl --user start flownexus-django flownexus-celery
+   vserver:~$ systemctl --user start flownexus-django flownexus-celery flownexus-celery-beat
 
 .. _admin-sqlite-migration:
 

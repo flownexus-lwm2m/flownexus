@@ -88,8 +88,9 @@ Verify these credentials and secret files on a production host (see
   ``flownexus_db_password`` is set) and writes ``POSTGRES_DB``,
   ``POSTGRES_USER``, and ``POSTGRES_PASSWORD`` to
   ``~flownexus/.config/flownexus/db.env`` (mode ``0600``). Only
-  ``flownexus-timescaledb``, ``flownexus-django``, ``flownexus-celery``, and
-  the one-off migration container receive this file. Changing
+  ``flownexus-timescaledb``, ``flownexus-django``, ``flownexus-celery``,
+  ``flownexus-celery-beat``, and the one-off migration container receive this
+  file. Changing
   ``flownexus_db_password`` updates ``db.env``, restarts
   ``flownexus-timescaledb``, and updates the PostgreSQL role password via
   ``ALTER ROLE``; if you edit ``db.env`` manually on the host, run

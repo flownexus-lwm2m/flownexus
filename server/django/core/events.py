@@ -32,7 +32,7 @@ from core.logging import get_logger
 log = get_logger(__name__)
 
 CHANNEL_PREFIX = "flownexus:events:"
-KINDS = ("endpoints", "data", "operations", "firmware")
+KINDS = ("endpoints", "data", "operations", "firmware", "summary")
 UNASSIGNED = "unassigned"
 RESYNC = "resync"
 COALESCE_SECONDS = 1.0
@@ -69,6 +69,13 @@ def publish(topic: str, ids: Iterable[int]) -> None:
     """Send an event once the current transaction commits; nothing on rollback."""
     ids = sorted(set(ids))
     transaction.on_commit(lambda: send(topic, ids))
+
+
+def _coalesce_seconds(topic: str) -> float:
+    parsed = parse_topic(topic)
+    if parsed is not None and parsed[1] == "summary":
+        return max(0.0, float(settings.EVENTS_SUMMARY_SECONDS))
+    return COALESCE_SECONDS
 
 
 _sync_clients: dict[str, redis.Redis] = {}
@@ -172,7 +179,7 @@ class Subscription:
                 pass
 
     def _next_send(self, topic: str) -> float:
-        return self._last_sent.get(topic, -math.inf) + COALESCE_SECONDS
+        return self._last_sent.get(topic, -math.inf) + _coalesce_seconds(topic)
 
     def _deliver(self, event: Event) -> None:
         self._call_soon(self._add, event)

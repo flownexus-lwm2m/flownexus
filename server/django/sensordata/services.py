@@ -399,6 +399,30 @@ def get_fleet_endpoint(
     return endpoint
 
 
+def reachability_transitions(
+    *, now: datetime | None = None, window: timedelta = timedelta(seconds=30)
+) -> dict[int | None, list[int]]:
+    """Return endpoint IDs whose derived reachability changed within the last window.
+
+    Reachability is computed on read, so a periodic sweep compares the state at now
+    with the state one window earlier. Endpoints that never registered do not change.
+    """
+    now = now or timezone.now()
+    before = now - window
+    changed = (
+        Endpoint.objects.annotate(
+            state_now=_fleet_state_expression(now),
+            state_before=_fleet_state_expression(before),
+        )
+        .exclude(state_now=F("state_before"))
+        .order_by("site_id", "pk")
+    )
+    by_site: dict[int | None, list[int]] = {}
+    for endpoint_id, site_id in changed.values_list("pk", "site_id"):
+        by_site.setdefault(site_id, []).append(endpoint_id)
+    return by_site
+
+
 def count_endpoints(
     principal: Principal,
     *,

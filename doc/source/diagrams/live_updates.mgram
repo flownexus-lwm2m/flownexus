@@ -12,5 +12,6 @@ send pub -> valkey : publish topic, IDs
 reply pub -> leshan : 200
 send valkey -> sse : topic, IDs
 send sse -> browser : SSE event | max. 1/s per topic
+note over=sse,browser : summary topic at most every 15 s
 call browser -> sse : GET partial
 reply sse -> browser : HTML

@@ -115,6 +115,15 @@ Django and Celery
      - ``500``
      - Maximum number of open live update streams per uvicorn worker. Requests
        above it get ``503``, and the browser falls back to polling.
+   * - ``FLOWNEXUS_EVENTS_SUMMARY_SECONDS``
+     - ``15``
+     - Minimum interval between ``site.<id>.summary`` events. The Overview
+       refreshes its aggregates on this topic instead of on every data change.
+   * - ``FLOWNEXUS_REACHABILITY_SWEEP_SECONDS``
+     - ``30``
+     - Interval of the Celery beat reachability sweep. Each sweep checks a
+       slightly wider comparison window (interval + 5 s overlap) so minor
+       scheduler jitter does not miss online to sleeping/offline transitions.
    * - ``LOG_LEVEL``
      - ``INFO``
      - Log level for flownexus loggers (``core``, ``sensordata``, ``frontend``,
@@ -332,7 +341,7 @@ TimescaleDB with ``NO_TS_TUNE=1``, ``TIMESCALEDB_TELEMETRY=off``, and
 Production Systemd Quadlets and Timers
 ......................................
 
-The playbook installs seven rootless Podman Quadlets in
+The playbook installs eight rootless Podman Quadlets in
 ``~flownexus/.config/containers/systemd/``, the ``flownexus-db-backup``
 systemd user service and timer in ``~flownexus/.config/systemd/user/``, and the
 host ``vector`` systemd service:
@@ -345,6 +354,8 @@ host ``vector`` systemd service:
   ``5683/udp``.
 - ``flownexus-django``: Web application (``web`` command of the Django image).
 - ``flownexus-celery``: Celery worker (``worker`` command of the Django image).
+- ``flownexus-celery-beat``: Celery beat scheduler (``beat`` command of the
+  Django image), running the reachability sweep.
 - ``flownexus-victorialogs-ops``: Operational log store on ``127.0.0.1:9428``
   (90-day retention, 2 GiB cap).
 - ``flownexus-victorialogs-audit``: Security audit log store on

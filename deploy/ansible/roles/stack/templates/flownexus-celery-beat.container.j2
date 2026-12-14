@@ -1,0 +1,28 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+{{ ansible_managed | comment }}
+[Unit]
+Description=flownexus Celery beat scheduler
+After=flownexus-timescaledb.service flownexus-valkey.service network-online.target
+Requires=flownexus-timescaledb.service flownexus-valkey.service
+
+[Container]
+ContainerName=flownexus-celery-beat
+Image={{ stack_images.django }}
+Exec=beat
+LogDriver=journald
+Network=podman-flownexus-network
+EnvironmentFile={{ flownexus_config_dir }}/django.env
+EnvironmentFile={{ flownexus_config_dir }}/env
+EnvironmentFile={{ flownexus_config_dir }}/leshan.env
+EnvironmentFile={{ flownexus_config_dir }}/db.env
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
