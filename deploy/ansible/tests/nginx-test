@@ -46,6 +46,30 @@ expect() {
     printf 'ok   %s -> %s\n' "$url" "$code"
 }
 
+check_strict_csp() {
+    host="$1"
+    csp=$(curl -sS -D - -o /dev/null --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
+        --resolve "$host:$https_port:127.0.0.1" "https://$host:$https_port/" \
+        | grep -i '^content-security-policy:' | tr -d '\r')
+    if [ -z "$csp" ]; then
+        printf 'FAIL strict CSP on %s: header missing\n' "$host" >&2
+        exit 1
+    fi
+    for required in "script-src 'self';" "style-src 'self';"; do
+        if ! printf '%s\n' "$csp" | grep -qF "$required"; then
+            printf 'FAIL strict CSP on %s: missing %s in %s\n' "$host" "$required" "$csp" >&2
+            exit 1
+        fi
+    done
+    for forbidden in unsafe-inline unsafe-eval unpkg.com cdn.jsdelivr.net; do
+        if printf '%s\n' "$csp" | grep -qiF "$forbidden"; then
+            printf 'FAIL strict CSP on %s: forbidden token %s in %s\n' "$host" "$forbidden" "$csp" >&2
+            exit 1
+        fi
+    done
+    printf 'ok   strict CSP on %s\n' "$host"
+}
+
 check_ingest_blocked() {
     host="$1"
     expect "https://$host:$https_port/flownexus/ingest" "$host" "$https_port" 403
@@ -196,6 +220,7 @@ if grep -q 'root /var/www/flownexus/landing\|root /var/www/flownexus/docs' "$wor
     exit 1
 fi
 expect "https://dashboard.customer.test:$https_port/admin/login/" dashboard.customer.test "$https_port" 502
+check_strict_csp dashboard.customer.test
 check_ingest_blocked dashboard.customer.test
 check_events_route dashboard.customer.test "$work/customer.conf"
 check_login_rate_limit dashboard.customer.test
@@ -213,6 +238,7 @@ run_case all-sites \
 expect "https://example.test:$https_port/" example.test "$https_port" 200
 expect "https://docs.example.test:$https_port/guide" docs.example.test "$https_port" 200
 expect "https://dashboard.example.test:$https_port/admin/login/" dashboard.example.test "$https_port" 502
+check_strict_csp dashboard.example.test
 check_ingest_blocked dashboard.example.test
 check_login_rate_limit dashboard.example.test
 check_api_rate_limit dashboard.example.test
