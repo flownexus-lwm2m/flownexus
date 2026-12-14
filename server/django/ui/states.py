@@ -6,10 +6,10 @@
 """One table of displayed states: label, icon, tone, and help text are defined together.
 
 Kinds: ``reachability`` (fleet state of an endpoint), ``fota`` (active firmware
-update of an endpoint), ``operation`` (EndpointOperation.status), and ``update``
-(FirmwareUpdate.status). Labels and help texts may contain named placeholders
-(``%(target)s``, ``%(reason)s``); a ``wait`` context selects the variant of a request
-that waits for the endpoint's next wake-up or registration.
+update of an endpoint), ``operation`` (EndpointOperation.status), ``update``
+(FirmwareUpdate.status), and ``token`` (API token). Labels and help texts may contain
+named placeholders (``%(target)s``, ``%(reason)s``); a ``wait`` context selects the variant of
+a request that waits for the endpoint's next wake-up or registration.
 """
 
 from __future__ import annotations
@@ -172,6 +172,25 @@ STATES: dict[str, dict[str, tuple]] = {
         ),
         "FAILED": (_("Failed"), "alert-triangle", Tone.ERROR, _("Failed: %(reason)s")),
         "CANCELLED": (_("Cancelled"), "ban", Tone.UNKNOWN, _("Cancelled by a user")),
+    },
+    "token": {
+        "active": (_("Active"), "circle-check", Tone.OK, _("The API accepts this token")),
+        "expiring": (
+            _("Expires in %(left)s"),
+            "alert-triangle",
+            Tone.WARNING,
+            _(
+                "Expires on %(on)s. Create a new token and switch the integration to it "
+                "before then."
+            ),
+        ),
+        "expired": (
+            _("Expired"),
+            "hourglass",
+            Tone.UNKNOWN,
+            _("Expired on %(on)s; the API rejects it"),
+        ),
+        "revoked": (_("Revoked"), "ban", Tone.UNKNOWN, _("Revoked on %(on)s; the API rejects it")),
     },
 }
 

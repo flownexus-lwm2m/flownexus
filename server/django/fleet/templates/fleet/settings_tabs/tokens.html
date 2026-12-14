@@ -1,0 +1,149 @@
+{% extends "fleet/settings_tabs/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% if has_site or all_sites %}<p class="fnx-muted fnx-panel-note">{% if all_sites %}{% translate "API tokens of all sites you administer (read-only)." %} {% else %}{% blocktranslate with scope=scope_name %}Each token can use the API (/api/v1/) for {{ scope }} only.{% endblocktranslate %} {% endif %}{% translate 'Scripts send it as "Authorization: Bearer <token>".' %}</p>{% endif %}
+{% if not has_site and not all_sites %}
+{% translate "API tokens belong to a site" as title %}{% translate "Select a site to manage its API tokens." as text %}
+{% empty_state "key" title text %}
+{% elif not total %}
+<div class="card">
+  <div class="empty">
+    <div class="fnx-empty-icon">{% icon "key" %}</div>
+    <p class="empty-title">{% translate "No API tokens yet" %}</p>
+    <p class="empty-subtitle text-secondary">{% translate "A token lets a script or an integration use the API of this site, for example to read values or write resources." %}</p>
+    {% if writable %}<div class="empty-action"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#st-token-dialog">{% icon "key" %}{% translate "Create token…" %}</button></div>{% endif %}
+  </div>
+</div>
+{% else %}
+<div class="card">
+  <form class="fnx-filterbar" method="get" action="{% url 'fleet:settings-tokens' %}" role="search" aria-label="{% translate 'Filter API tokens' %}" data-ui-autosubmit>
+    <div class="input-icon">
+      <span class="input-icon-addon">{% icon "search" %}</span>
+      <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="{% translate 'Filter by name or prefix' %}" aria-label="{% translate 'Filter by name or prefix' %}" autocomplete="off">
+    </div>
+    <label class="form-check form-switch fnx-switch"><input class="form-check-input" type="checkbox" name="inactive" value="1"{% if inactive %} checked{% endif %}><span class="form-check-label">{% translate "Show revoked and expired" %}</span></label>
+    <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+    {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
+    <span class="fnx-result-count" aria-live="polite">{% if inactive %}{% if filtered %}{% blocktranslate with shown=rows|length count total=shown_total %}{{ shown }} of {{ total }} token{% plural %}{{ shown }} of {{ total }} tokens{% endblocktranslate %}{% else %}{% blocktranslate count total=shown_total %}{{ total }} token{% plural %}{{ total }} tokens{% endblocktranslate %}{% endif %}{% else %}{% if filtered %}{% blocktranslate with shown=rows|length count total=shown_total %}{{ shown }} of {{ total }} active token{% plural %}{{ shown }} of {{ total }} active tokens{% endblocktranslate %}{% else %}{% blocktranslate count total=shown_total %}{{ total }} active token{% plural %}{{ total }} active tokens{% endblocktranslate %}{% endif %}{% endif %}</span>
+    {% if writable %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#st-token-dialog">{% icon "key" %}{% translate "Create token…" %}</button>{% endif %}
+  </form>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table fnx-table">
+      <thead>
+        <tr>
+          <th>{% translate "Name" %}</th>
+          {% if all_sites %}<th>{% translate "Site" %}</th>{% endif %}
+          <th><span class="fnx-th-info">{% translate "Scope" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Read: lists endpoints, values, history and operations. Read and write: also writes, executes and reads operation results.' %}" aria-label="{% translate 'About scopes' %}">{% icon "info-circle" %}</button></span></th>
+          <th>{% translate "Status" %}</th>
+          <th>{% translate "Last used" %}</th>
+          <th>{% translate "Expires" %}</th>
+          <th>{% translate "Created" %}</th>
+          {% if writable %}<th class="w-1"><span class="visually-hidden">{% translate "Actions" %}</span></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}{% with token=row.token %}
+        <tr{% if not row.usable %} class="fnx-row-deleted"{% endif %}>
+          <td><div class="fnx-token-name"><span class="text-truncate-name fw-medium" title="{{ token.name }}">{{ token.name }}</span><span class="fnx-code fnx-muted" title="{% translate 'Token prefix: the first characters of the token' %}">{{ token.prefix }}…</span></div></td>
+          {% if all_sites %}<td><span class="text-truncate-name fnx-site-cell" title="{{ token.site.name }}">{{ token.site.name }}</span></td>{% endif %}
+          <td><span class="badge fnx-chip">{{ token.get_scope_display }}</span></td>
+          <td class="text-nowrap">{% state_badge "token" row.state left=row.left on=row.on|date:"Y-m-d" %}</td>
+          <td class="text-nowrap">{% if token.last_used_at %}{% ui_time token.last_used_at "recent" %}{% else %}<span class="fnx-muted" title="{% translate 'The API has not seen this token yet' %}">{% translate "Never" %}</span>{% endif %}</td>
+          <td class="text-nowrap">{% if token.expires_at %}{% ui_time token.expires_at "date" %}{% else %}<span class="fnx-muted" title="{% translate 'No expiry date. Revoke it when the integration is retired.' %}">{% translate "Never" %}</span>{% endif %}</td>
+          <td class="text-nowrap">{% ui_time token.created_at "date" %}<span class="fnx-muted d-block small">{% if token.created_by %}{% blocktranslate with user=token.created_by.get_username %}by {{ user }}{% endblocktranslate %}{% else %}{% translate "via CLI" %}{% endif %}</span></td>
+          {% if writable %}<td class="fnx-row-actions">{% if row.usable %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#st-revoke-dialog" data-token="{{ token.pk }}" data-name="{{ token.name }}" data-prefix="{{ token.prefix }}" aria-label="{% blocktranslate with name=token.name %}Revoke token {{ name }}{% endblocktranslate %}">{% icon "ban" %}{% translate "Revoke…" %}</button>{% endif %}</td>{% endif %}
+        </tr>
+        {% endwith %}{% empty %}
+        {% if filtered %}{% translate "No tokens match this filter" as title %}{% translate "Try another name or prefix, or reset the filter." as text %}{% translate "Reset filters" as reset %}
+        {% empty_state "filter-off" title text size="row" colspan=8 action_url=reset_url action_label=reset %}
+        {% else %}{% translate "No active API tokens" as title %}{% blocktranslate count count=total asvar text %}{{ count }} token is revoked or expired. Create a new token, or show the old ones.{% plural %}{{ count }} tokens are revoked or expired. Create a new token, or show the old ones.{% endblocktranslate %}{% translate "Show revoked and expired" as show %}
+        {% empty_state "key" title text size="row" colspan=8 action_url=show_inactive_url action_label=show %}
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block dialogs %}
+{% if writable %}
+<div class="modal modal-blur fade" id="st-token-dialog" tabindex="-1" aria-labelledby="st-token-title" aria-hidden="true" data-bs-backdrop="static"{% if token_form or created %} data-ui-open data-st-url="{% url 'fleet:settings-tokens' %}"{% endif %} data-st-token>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:token-create' %}" novalidate>
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-token-title"><span data-st-when="form"{% if created %} hidden{% endif %}>{% blocktranslate with scope=scope_name %}Create API token for {{ scope }}{% endblocktranslate %}</span><span data-st-when="done"{% if not created %} hidden{% endif %}>{% translate "Token created" %}</span></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body" data-st-when="form"{% if created %} hidden{% endif %}>
+        <div class="mb-3">
+          <label class="form-label" for="st-token-name">{% translate "Name" %}</label>
+          <input class="form-control{% if token_form.name.errors %} is-invalid{% endif %}" id="st-token-name" name="name" value="{{ token_form.name.value|default:'' }}" maxlength="100" autocomplete="off" required placeholder="{% translate 'CI pipeline' %}" aria-describedby="st-token-name-hint"{% if token_form.name.errors %} aria-invalid="true"{% endif %}>
+          <div class="invalid-feedback">{% for error in token_form.name.errors %}{{ error }} {% endfor %}</div>
+          <div class="form-hint" id="st-token-name-hint">{% translate "What the token is used for. Shown in this list and in the audit log." %}</div>
+        </div>
+        <fieldset class="mb-3">
+          <legend class="form-label">{% translate "Scope" %}</legend>
+          {% with chosen=token_form.scope.value|default:"read" %}
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="scope" value="read"{% if chosen == "read" %} checked{% endif %}><span class="form-check-label">{% translate "Read" %}<span class="fnx-choice-hint">{% translate "Lists endpoints, values, history and operations." %}</span></span></label>
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="scope" value="read+write"{% if chosen == "read+write" %} checked{% endif %}><span class="form-check-label">{% translate "Read and write" %}<span class="fnx-choice-hint">{% translate "Also writes and executes resources on endpoints of this site." %}</span></span></label>
+          {% endwith %}
+        </fieldset>
+        <label class="form-label" for="st-token-expires">{% translate "Expires" %}</label>
+        {% with chosen=token_form.expires.value|default_if_none:default_expiry %}
+        <select class="form-select" id="st-token-expires" name="expires" aria-describedby="st-token-expires-hint">
+          <option value="30"{% if chosen == "30" %} selected{% endif %}>{% translate "In 30 days" %}</option>
+          <option value="90"{% if chosen == "90" %} selected{% endif %}>{% translate "In 90 days" %}</option>
+          <option value="365"{% if chosen == "365" %} selected{% endif %}>{% translate "In 1 year" %}</option>
+          <option value=""{% if chosen == "" %} selected{% endif %}>{% translate "Never" %}</option>
+        </select>
+        {% endwith %}
+        <div class="form-hint" id="st-token-expires-hint"><span data-st-expiry="days">{% translate "Rotate the token before it expires." %}</span><span data-st-expiry="never" hidden>{% translate "The token works until someone revokes it. Prefer an expiry date for integrations." %}</span></div>
+      </div>
+      <div class="modal-body" data-st-when="done"{% if not created %} hidden{% endif %}>
+        <div class="fnx-callout fnx-tone-warning">
+          {% icon "alert-triangle" %}
+          <div class="fnx-callout-body"><div class="fnx-callout-title">{% translate "Copy the token now" %}</div><div>{% translate "It is shown only once. flownexus stores only a hash and cannot show it again." %}</div></div>
+        </div>
+        <label class="form-label" for="st-token-value">{% blocktranslate with name=created.token.name %}Token for <span class="text-break">{{ name }}</span>{% endblocktranslate %}</label>
+        <div class="input-group">
+          <input class="form-control fnx-code" id="st-token-value" value="{{ created.raw }}" readonly data-st-secret>
+          <button type="button" class="btn" data-st-copy="#st-token-value" data-st-copied="{% translate 'Copied to the clipboard.' %}" data-st-selected="{% translate 'Selected. Press Ctrl+C (Cmd+C) to copy.' %}">{% icon "copy" %}{% translate "Copy" %}</button>
+        </div>
+        <div class="form-hint mb-3" aria-live="polite" data-st-copy-status></div>
+        <div class="form-label">{% translate "Example" %}</div>
+        <pre class="fnx-snippet mb-0"><code data-st-secret>{% if created %}curl -H "Authorization: Bearer {{ created.raw }}" \
+  {{ api_url }}{% endif %}</code></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal" data-st-when="form"{% if created %} hidden{% endif %}>{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary" data-st-when="form" data-st-submit{% if created %} hidden disabled{% endif %}>{% translate "Create token" %}</button>
+        <button type="button" class="btn btn-primary" data-bs-dismiss="modal" data-st-when="done"{% if not created %} hidden{% endif %}>{% translate "Done" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal modal-blur fade" id="st-revoke-dialog" tabindex="-1" aria-labelledby="st-revoke-title" aria-hidden="true" data-fleet-fill>
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:token-revoke' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <input type="hidden" name="token" value="" data-fleet-field="token">
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-revoke-title">{% translate "Revoke token?" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body"><p class="mb-0">{% blocktranslate %}Requests with <strong class="text-break" data-fleet-text="name"></strong> (<span class="fnx-code" data-fleet-text="prefix"></span>…) fail at once. You cannot undo this; create a new token instead.{% endblocktranslate %}</p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Keep token" %}</button>
+        <button type="submit" class="btn btn-danger">{% icon "ban" %}{% translate "Revoke token" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

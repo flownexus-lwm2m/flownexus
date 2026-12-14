@@ -1,0 +1,133 @@
+{% extends "fleet/settings_tabs/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% if has_site or all_sites %}<p class="fnx-muted fnx-panel-note">{% if all_sites %}{% translate "Members of all sites you administer (read-only). Select a site to add or change members." %}{% else %}{% blocktranslate with scope=scope_name %}Members of {{ scope }} and their roles. Superusers can access every site and are listed only with a membership.{% endblocktranslate %}{% endif %}</p>{% endif %}
+{% if not has_site and not all_sites %}
+{% translate "Members belong to a site" as title %}{% translate "Endpoints without a site have no members. Select a site to manage its members." as text %}
+{% empty_state "users" title text %}
+{% elif not total %}
+<div class="card">
+  <div class="empty">
+    <div class="fnx-empty-icon">{% icon "users" %}</div>
+    <p class="empty-title">{% translate "No members yet" %}</p>
+    <p class="empty-subtitle text-secondary">{% translate "Add existing users to this site and give them a role. Superusers can access every site without a membership." %}</p>
+    {% if writable %}<div class="empty-action"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#st-member-dialog">{% icon "user-plus" %}{% translate "Add member…" %}</button></div>{% endif %}
+  </div>
+</div>
+{% else %}
+<div class="card">
+  <form class="fnx-filterbar" method="get" action="{% url 'fleet:settings' %}" role="search" aria-label="{% translate 'Filter members' %}" data-ui-autosubmit>
+    <div class="input-icon">
+      <span class="input-icon-addon">{% icon "search" %}</span>
+      <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="{% translate 'Filter by name or email' %}" aria-label="{% translate 'Filter by name or email' %}" autocomplete="off">
+    </div>
+    <select class="form-select" name="role" aria-label="{% translate 'Role' %}">
+      <option value="">{% translate "All roles" %}</option>
+      {% for value, label in roles %}<option value="{{ value }}"{% if value == role %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+    {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{% url 'fleet:settings' %}">{% translate "Reset filters" %}</a>{% endif %}
+    <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=rows|length count total=total %}{{ shown }} of {{ total }} member{% plural %}{{ shown }} of {{ total }} members{% endblocktranslate %}{% else %}{% blocktranslate count total=total %}{{ total }} member{% plural %}{{ total }} members{% endblocktranslate %}{% endif %}</span>
+    {% if writable %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#st-member-dialog">{% icon "user-plus" %}{% translate "Add member…" %}</button>{% endif %}
+  </form>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table fnx-table">
+      <thead>
+        <tr>
+          <th>{% translate "User" %}</th>
+          {% if all_sites %}<th>{% translate "Site" %}</th>{% endif %}
+          <th><span class="fnx-th-info">{% translate "Role" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Viewer: reads everything and exports CSV. Operator: also writes, executes, reboots and starts firmware updates. Admin: also manages members and API tokens of the site.' %}" aria-label="{% translate 'About roles' %}">{% icon "info-circle" %}</button></span></th>
+          <th><span class="fnx-th-info">{% translate "Access" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Fleet: the fleet UI and the customer apps of the site. Apps only: customer apps only, without the fleet UI.' %}" aria-label="{% translate 'About access' %}">{% icon "info-circle" %}</button></span></th>
+          <th>{% translate "Member since" %}</th>
+          {% if writable %}<th class="w-1"><span class="visually-hidden">{% translate "Actions" %}</span></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for membership in rows %}
+        <tr>
+          <td>{% include "fleet/partials/user_cell.html" with u=membership.user %}</td>
+          {% if all_sites %}<td><span class="text-truncate-name fnx-site-cell" title="{{ membership.site.name }}">{{ membership.site.name }}</span></td>{% endif %}
+          <td><span class="badge fnx-chip">{{ membership.get_role_display }}</span></td>
+          <td class="text-nowrap">{% include "fleet/partials/access_cell.html" %}</td>
+          <td class="text-nowrap">{% ui_time membership.joined_at "date" %}</td>
+          {% if writable %}<td class="fnx-row-actions">
+            {% if membership.user == request.user %}{% translate "Another admin or a superuser changes your own membership" as reason %}{% missing reason %}{% else %}
+            <button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#st-member-dialog" data-membership="{{ membership.pk }}" data-member="{{ membership.user.get_username }}" data-role="{{ membership.role }}" data-fleet="{{ membership.fleet_access|yesno:'1,' }}" aria-label="{% blocktranslate with user=membership.user.get_username %}Change role of {{ user }}{% endblocktranslate %}">{% icon "pencil" %}{% translate "Edit…" %}</button>
+            <button type="button" class="btn btn-sm btn-ghost-secondary btn-icon" data-bs-toggle="modal" data-bs-target="#st-remove-dialog" data-membership="{{ membership.pk }}" data-member="{{ membership.user.get_username }}" title="{% translate 'Remove from site' %}" aria-label="{% blocktranslate with user=membership.user.get_username site=membership.site.name %}Remove {{ user }} from {{ site }}{% endblocktranslate %}">{% icon "user-minus" %}</button>
+            {% endif %}
+          </td>{% endif %}
+        </tr>
+        {% empty %}
+        {% translate "No members match these filters" as title %}{% translate "Try another name or role, or reset the filters." as text %}{% url "fleet:settings" as reset_url %}{% translate "Reset filters" as reset %}
+        {% empty_state "filter-off" title text size="row" colspan=6 action_url=reset_url action_label=reset %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block dialogs %}
+{% if writable %}
+<div class="modal modal-blur fade" id="st-member-dialog" tabindex="-1" aria-labelledby="st-member-title" aria-hidden="true"{% if member_form %} data-ui-open data-st-url="{% url 'fleet:settings' %}"{% endif %} data-st-member>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:member-save' %}" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <input type="hidden" name="membership" value="">
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-member-title"><span data-st-when="add">{% blocktranslate with scope=scope_name %}Add member to {{ scope }}{% endblocktranslate %}</span><span data-st-when="edit" hidden>{% translate "Change membership" %}</span></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3" data-st-when="add">
+          <label class="form-label" for="st-member-user">{% translate "User" %}</label>
+          <select class="form-select{% if member_form.user.errors %} is-invalid{% endif %}" id="st-member-user" name="user" required aria-describedby="st-member-user-hint"{% if not candidates %} disabled{% endif %}>
+            <option value="">{% if candidates %}{% translate "Choose a user" %}{% else %}{% translate "Every user is a member already" %}{% endif %}</option>
+            {% for candidate in candidates %}<option value="{{ candidate.pk }}"{% if member_form.user.value|stringformat:"s" == candidate.pk|stringformat:"s" %} selected{% endif %}>{{ candidate.get_username }}{% if candidate.email %} · {{ candidate.email }}{% endif %}</option>{% endfor %}
+          </select>
+          <div class="invalid-feedback">{% for error in member_form.user.errors %}{{ error }} {% endfor %}</div>
+          <div class="form-hint" id="st-member-user-hint">{% translate "Existing accounts without a membership in this site." %} {% if request.user.is_superuser %}{% translate "Create new accounts in Sites & Users." %}{% else %}{% translate "A superuser creates new accounts." %}{% endif %}</div>
+        </div>
+        <div class="mb-3" data-st-when="edit" hidden><div class="form-label">{% translate "User" %}</div><strong class="text-break" data-st-text="member"></strong></div>
+        <fieldset class="mb-3">
+          <legend class="form-label">{% translate "Role" %}</legend>
+          {% with chosen=member_form.role.value|default:"VIEWER" %}
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="role" value="VIEWER"{% if chosen == "VIEWER" %} checked{% endif %}><span class="form-check-label">{% translate "Viewer" %}<span class="fnx-choice-hint">{% translate "Reads everything and exports CSV." %}</span></span></label>
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="role" value="OPERATOR"{% if chosen == "OPERATOR" %} checked{% endif %}><span class="form-check-label">{% translate "Operator" %}<span class="fnx-choice-hint">{% translate "Also writes and executes resources, reboots, and starts and cancels firmware updates." %}</span></span></label>
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="role" value="ADMIN"{% if chosen == "ADMIN" %} checked{% endif %}><span class="form-check-label">{% translate "Admin" %}<span class="fnx-choice-hint">{% translate "Also manages the members and API tokens of this site." %}</span></span></label>
+          {% endwith %}
+        </fieldset>
+        <label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="fleet_access"{% if not member_form or member_form.fleet_access.value %} checked{% endif %}><span class="form-check-label">{% translate "Fleet UI access" %}</span></label>
+        <div class="form-hint">{% translate "Off: the user sees only the customer apps of this site." %}</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary" data-st-submit{% if not candidates %} disabled{% endif %}><span data-st-when="add">{% translate "Add member" %}</span><span data-st-when="edit" hidden>{% translate "Save" %}</span></button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal modal-blur fade" id="st-remove-dialog" tabindex="-1" aria-labelledby="st-remove-title" aria-hidden="true" data-fleet-fill>
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:member-remove' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <input type="hidden" name="membership" value="" data-fleet-field="membership">
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-remove-title">{% blocktranslate %}Remove <span data-fleet-text="member"></span>?{% endblocktranslate %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body"><p class="mb-0">{% blocktranslate with scope=scope_name %}<strong class="text-break" data-fleet-text="member"></strong> loses access to {{ scope }} at once. The account and memberships in other sites stay.{% endblocktranslate %}</p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-danger">{% translate "Remove" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

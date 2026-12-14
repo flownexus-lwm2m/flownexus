@@ -581,8 +581,8 @@ html[data-fnx-scope] .fnx-table .fnx-u-ep { max-width: 14rem; }
 .fnx-user-cell .avatar { flex: none; background: var(--fnx-surface-muted); color: var(--tblr-secondary-color); box-shadow: inset 0 0 0 1px var(--fnx-border); }
 .fnx-user-text { min-width: 0; }
 .fnx-user-name { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; font-weight: 500; }
-a.fnx-chip-link { text-decoration: none; }
-a.fnx-chip-link:hover { border-color: var(--fnx-control-border); text-decoration: underline; text-underline-offset: .15em; }
+:is(a, button).fnx-chip-link { text-decoration: none; cursor: pointer; }
+:is(a, button).fnx-chip-link:hover { border-color: var(--fnx-control-border); text-decoration: underline; text-underline-offset: .15em; }
 .fnx-chip-site { display: inline-block; max-width: 10rem; vertical-align: bottom; }
 .fnx-site-wide { display: block; max-width: 24rem; }
 .fnx-token-name { display: flex; flex-direction: column; min-width: 0; }

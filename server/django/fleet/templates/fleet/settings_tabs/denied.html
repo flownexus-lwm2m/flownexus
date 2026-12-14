@@ -1,0 +1,12 @@
+{% extends "fleet/base.html" %}
+{% load i18n ui %}
+
+{% block title %}{% translate "Settings" %}{% endblock %}
+{% block page_title %}{% translate "Settings" %}{% endblock %}
+
+{% block content %}
+{% translate "Settings need the Admin role" as title %}
+{% blocktranslate with scope=scope_name asvar text %}Admins manage the members and API tokens of a site. Ask an admin of {{ scope }} for access.{% endblocktranslate %}
+{% url "fleet:index" as overview %}{% translate "Back to overview" as back %}
+{% empty_state "shield-lock" title text action_url=overview action_label=back action_icon="chevron-left" %}
+{% endblock %}

@@ -19,7 +19,7 @@
 {% if not counts.total %}
 {% if ui_all_sites %}{% translate "No endpoints in your sites yet" as title %}{% elif ui_current_site_key == "unassigned" %}{% translate "No unassigned endpoints" as title %}{% else %}{% translate "No endpoints in this site yet" as title %}{% endif %}
 {% translate "Endpoints appear here after they register with the LwM2M server using this site's credentials. A superuser can assign existing endpoints." as text %}
-{% if request.user.is_superuser %}{% translate "Assign endpoints" as assign %}{% url "fleet:settings" as settings_url %}{% empty_state "inbox" title text action_url=settings_url|add:"?tab=sites" action_label=assign action_primary=True %}{% else %}{% empty_state "inbox" title text %}{% endif %}
+{% if request.user.is_superuser %}{% translate "Assign endpoints" as assign %}{% url "fleet:settings-sites" as sites_url %}{% empty_state "inbox" title text action_url=sites_url action_label=assign action_primary=True %}{% else %}{% empty_state "inbox" title text %}{% endif %}
 {% else %}
 <div id="ov-data">
   <div class="mb-3">{% include "fleet/partials/summary_tiles.html" with tiles=tiles %}</div>

@@ -1,0 +1,7 @@
+{% load i18n %}{# A person: initial avatar, username, "You"/"Superuser" chips, email. Expects u. #}<div class="fnx-user-cell">
+  <span class="avatar avatar-sm" aria-hidden="true">{{ u.get_username|slice:":1"|upper }}</span>
+  <div class="fnx-user-text">
+    <div class="fnx-user-name"><span class="text-truncate-name" title="{{ u.get_username }}">{{ u.get_username }}</span>{% if u == request.user %}<span class="badge fnx-chip">{% translate "You" %}</span>{% endif %}{% if u.is_superuser %}<span class="badge fnx-chip" title="{% translate 'Access to every site, including Sites & Users' %}">{% translate "Superuser" %}</span>{% endif %}</div>
+    {% if u.email %}<div class="fnx-muted small text-truncate-name" title="{{ u.email }}">{{ u.email }}</div>{% endif %}
+  </div>
+</div>

@@ -18,7 +18,20 @@ from .firmware import (
 )
 from .operations import operations
 from .overview import index
-from .pending import profile, settings
+from .profile import profile
+from .settings_page import (
+    endpoints_move,
+    member_remove,
+    member_save,
+    settings,
+    settings_audit,
+    settings_sites,
+    settings_tokens,
+    site_create,
+    token_create,
+    token_revoke,
+    user_create,
+)
 from .updates import update_cancel, update_start
 
 __all__ = [
@@ -28,6 +41,7 @@ __all__ = [
     "endpoint_write",
     "endpoints",
     "endpoints_export",
+    "endpoints_move",
     "firmware",
     "firmware_delete",
     "firmware_restore",
@@ -37,9 +51,18 @@ __all__ = [
     "index",
     "issues",
     "logs",
+    "member_remove",
+    "member_save",
     "operations",
     "profile",
     "settings",
+    "settings_audit",
+    "settings_sites",
+    "settings_tokens",
+    "site_create",
+    "token_create",
+    "token_revoke",
     "update_cancel",
     "update_start",
+    "user_create",
 ]

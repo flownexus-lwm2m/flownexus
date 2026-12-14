@@ -1,0 +1,92 @@
+{% extends "fleet/base.html" %}
+{% load i18n static ui %}
+
+{% block title %}{% translate "Profile" %}{% endblock %}
+{% block head %}<script src="{% static 'fleet/settings.js' %}" defer></script>{% endblock %}
+{% block page_title %}{% translate "Profile" %}{% endblock %}
+
+{% block content %}
+{% with user=request.user %}
+<div class="row row-cards">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header"><h2 class="card-title">{% translate "Account" %}</h2></div>
+      <div class="card-body">
+        <div class="datagrid fnx-datagrid">
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Username" %}</div><div class="datagrid-content text-break">{{ user.get_username }}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Email" %}</div><div class="datagrid-content text-break">{% if user.email %}{{ user.email }}{% else %}{% translate "No email address" as reason %}{% missing reason %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Account" %}</div><div class="datagrid-content">{% if user.is_superuser %}<span class="badge fnx-chip" title="{% translate 'Access to every site, including Sites & Users' %}">{% translate "Superuser" %}</span>{% else %}{% translate "User" %}{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Member since" %}</div><div class="datagrid-content">{% ui_time user.date_joined "date" %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Time zone" %}</div><div class="datagrid-content"><span data-st-tz>UTC</span><span class="fnx-muted d-block small">{% translate "From your browser. All times use it; UTC is in the tooltips." %}</span></div></div>
+        </div>
+        <p class="fnx-muted small mt-3 mb-0">{% translate "A superuser changes the username and email address." %}</p>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <form class="card h-100" method="post" action="{% url 'fleet:profile' %}" novalidate>
+      {% csrf_token %}
+      <div class="card-header"><h2 class="card-title">{% translate "Change password" %}</h2></div>
+      <div class="card-body">
+        {% for error in form.non_field_errors %}<div class="fnx-callout fnx-tone-error">{% icon "alert-triangle" %}<div class="fnx-callout-body">{{ error }}</div></div>{% endfor %}
+        <div class="mb-3">
+          <label class="form-label" for="pf-old">{% translate "Current password" %}</label>
+          <input class="form-control{% if form.old_password.errors %} is-invalid{% endif %}" type="password" id="pf-old" name="old_password" autocomplete="current-password" required{% if form.old_password.errors %} aria-invalid="true" autofocus{% endif %}>
+          <div class="invalid-feedback">{% for error in form.old_password.errors %}{{ error }} {% endfor %}</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="pf-new1">{% translate "New password" %}</label>
+          <input class="form-control{% if form.new_password1.errors %} is-invalid{% endif %}" type="password" id="pf-new1" name="new_password1" autocomplete="new-password" required aria-describedby="pf-rules"{% if form.new_password1.errors %} aria-invalid="true"{% if not form.old_password.errors %} autofocus{% endif %}{% endif %}>
+          <div class="invalid-feedback">{% for error in form.new_password1.errors %}{{ error }} {% endfor %}</div>
+          <div class="form-hint" id="pf-rules">{% translate "At least 8 characters, not only digits, not a common password, not similar to your username." %}</div>
+        </div>
+        <div>
+          <label class="form-label" for="pf-new2">{% translate "Repeat new password" %}</label>
+          <input class="form-control{% if form.new_password2.errors %} is-invalid{% endif %}" type="password" id="pf-new2" name="new_password2" autocomplete="new-password" required{% if form.new_password2.errors %} aria-invalid="true"{% if not form.old_password.errors and not form.new_password1.errors %} autofocus{% endif %}{% endif %}>
+          <div class="invalid-feedback">{% for error in form.new_password2.errors %}{{ error }} {% endfor %}</div>
+        </div>
+      </div>
+      <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+        <button type="submit" class="btn btn-primary">{% translate "Change password" %}</button>
+        <span class="fnx-muted small">{% translate "You stay signed in here; other sessions end." %}</span>
+      </div>
+    </form>
+  </div>
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">{% translate "Sites and roles" %}</h2></div>
+      {% if user.is_superuser %}
+      <div class="card-body pb-0">
+        <div class="fnx-callout fnx-tone-unknown">{% icon "info-circle" %}<div class="fnx-callout-body">{% translate "As a superuser you can open every site, also without a membership, and manage sites, users and firmware images." %}</div></div>
+      </div>
+      {% endif %}
+      {% if memberships %}
+      <div class="table-responsive">
+        <table class="table table-vcenter card-table fnx-table">
+          <thead><tr><th>{% translate "Site" %}</th><th>{% translate "Role" %}</th><th>{% translate "Access" %}</th><th>{% translate "Member since" %}</th></tr></thead>
+          <tbody>
+            {% url "fleet:index" as overview_url %}
+            {% for membership in memberships %}
+            <tr>
+              <td>{% if membership.fleet_access or user.is_superuser %}{% blocktranslate with site=membership.site.name asvar title %}Open {{ site }}{% endblocktranslate %}{% include "fleet/partials/site_link.html" with site_id=membership.site_id next=overview_url label=membership.site.name title=title %}{% else %}<span class="text-truncate-name">{{ membership.site.name }}</span>{% endif %}</td>
+              <td><span class="badge fnx-chip">{{ membership.get_role_display }}</span></td>
+              <td class="text-nowrap">{% include "fleet/partials/access_cell.html" %}</td>
+              <td class="text-nowrap">{% ui_time membership.joined_at "date" %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% elif not user.is_superuser %}
+      <div class="empty py-5">
+        <div class="fnx-empty-icon">{% icon "map-pin" %}</div>
+        <p class="empty-title">{% translate "You are not a member of any site yet" %}</p>
+        <p class="empty-subtitle text-secondary">{% translate "Ask an admin of the site you work with to add you." %}</p>
+      </div>
+      {% endif %}
+      <div class="card-footer fnx-muted small">{% translate "The admins of each site assign the roles. Viewer reads, Operator also changes endpoints, Admin also manages members and API tokens." %}</div>
+    </div>
+  </div>
+</div>
+{% endwith %}
+{% endblock %}

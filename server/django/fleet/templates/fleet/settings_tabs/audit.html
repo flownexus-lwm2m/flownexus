@@ -1,0 +1,8 @@
+{% extends "fleet/settings_tabs/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% translate "The audit log is not available here yet" as title %}
+{% translate "flownexus already records sign-ins, role changes, API tokens, firmware uploads and operations. This tab will list them for the site." as text %}
+{% empty_state "clipboard-list" title text items=audit_items soon=True %}
+{% endblock %}

@@ -58,6 +58,15 @@ NAVIGATION = (
         "fleet:settings",
         permission="can_view_settings",
         bottom=True,
+        also_active=(
+            "fleet:settings-tokens",
+            "fleet:settings-sites",
+            "fleet:settings-audit",
+            "fleet:member-save",
+            "fleet:token-create",
+            "fleet:site-create",
+            "fleet:user-create",
+        ),
     ),
 )
 

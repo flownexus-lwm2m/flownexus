@@ -1,0 +1,142 @@
+{% load i18n ui %}{# Create site, Create user, and Move endpoints dialogs of Sites & Users (superusers). #}
+<div class="modal modal-blur fade" id="st-site-dialog" tabindex="-1" aria-labelledby="st-site-title" aria-hidden="true"{% if site_form %} data-ui-open data-st-url="{% url 'fleet:settings-sites' %}"{% endif %} data-st-reset>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:site-create' %}" novalidate>
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-site-title">{% translate "Create site" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="st-site-name">{% translate "Name" %}</label>
+          <input class="form-control{% if site_form.name.errors %} is-invalid{% endif %}" id="st-site-name" name="name" value="{{ site_form.name.value|default:'' }}" maxlength="255" autocomplete="off" required placeholder="{% translate 'Hamburg Depot' %}" aria-describedby="st-site-name-hint"{% if site_form.name.errors %} aria-invalid="true"{% endif %}>
+          <div class="invalid-feedback">{% for error in site_form.name.errors %}{{ error }} {% endfor %}</div>
+          <div class="form-hint" id="st-site-name-hint">{% translate "A location or organizational unit, for example a plant or depot." %}</div>
+        </div>
+        <label class="form-label" for="st-site-desc">{% translate "Description" %} <span class="fnx-muted fw-normal">{% translate "(optional)" %}</span></label>
+        <textarea class="form-control" id="st-site-desc" name="description" rows="2">{{ site_form.description.value|default:'' }}</textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% translate "Create site" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal modal-blur fade" id="st-user-dialog" tabindex="-1" aria-labelledby="st-user-title" aria-hidden="true"{% if user_form %} data-ui-open data-st-url="{% url 'fleet:settings-sites' %}"{% endif %} data-st-reset>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:user-create' %}" novalidate>
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-user-title">{% translate "Create user" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        {% for error in user_form.non_field_errors %}<div class="fnx-callout fnx-tone-error">{% icon "alert-triangle" %}<div class="fnx-callout-body">{{ error }}</div></div>{% endfor %}
+        <div class="row g-3 mb-3">
+          <div class="col-sm-6">
+            <label class="form-label" for="st-user-name">{% translate "Username" %}</label>
+            <input class="form-control{% if user_form.username.errors %} is-invalid{% endif %}" id="st-user-name" name="username" value="{{ user_form.username.value|default:'' }}" maxlength="150" autocomplete="off" required{% if user_form.username.errors %} aria-invalid="true"{% endif %}>
+            <div class="invalid-feedback">{% for error in user_form.username.errors %}{{ error }} {% endfor %}</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="st-user-email">{% translate "Email" %} <span class="fnx-muted fw-normal">{% translate "(optional)" %}</span></label>
+            <input class="form-control{% if user_form.email.errors %} is-invalid{% endif %}" type="email" id="st-user-email" name="email" value="{{ user_form.email.value|default:'' }}" autocomplete="off"{% if user_form.email.errors %} aria-invalid="true"{% endif %}>
+            <div class="invalid-feedback">{% for error in user_form.email.errors %}{{ error }} {% endfor %}</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="st-user-pw1">{% translate "Password" %}</label>
+            <input class="form-control{% if user_form.password1.errors %} is-invalid{% endif %}" type="password" id="st-user-pw1" name="password1" autocomplete="new-password" required{% if user_form.password1.errors %} aria-invalid="true"{% endif %}>
+            <div class="invalid-feedback">{% for error in user_form.password1.errors %}{{ error }} {% endfor %}</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="st-user-pw2">{% translate "Repeat password" %}</label>
+            <input class="form-control{% if user_form.password2.errors %} is-invalid{% endif %}" type="password" id="st-user-pw2" name="password2" autocomplete="new-password" required{% if user_form.password2.errors %} aria-invalid="true"{% endif %}>
+            <div class="invalid-feedback">{% for error in user_form.password2.errors %}{{ error }} {% endfor %}</div>
+          </div>
+          <div class="col-12 form-hint mt-1">{% translate "At least 8 characters, not only digits, not a common password. Share it with the user on a separate channel; they change it in their profile." %}</div>
+        </div>
+        <fieldset>
+          <legend class="form-label">{% translate "First membership" %} <span class="fnx-muted fw-normal">{% translate "(optional)" %}</span></legend>
+          <div class="row g-2">
+            <div class="col-sm-7">
+              <select class="form-select" id="st-user-site" name="site" aria-label="{% translate 'Site' %}" data-st-user-site>
+                <option value="">{% translate "No site yet" %}</option>
+                {% for site in sites %}<option value="{{ site.pk }}"{% if user_form.site.value|stringformat:"s" == site.pk|stringformat:"s" %} selected{% endif %}>{{ site.name }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-5">
+              <select class="form-select" id="st-user-role" name="role" aria-label="{% translate 'Role' %}" data-st-membership{% if not user_form.site.value %} disabled{% endif %}>
+                {% for value, label in roles %}<option value="{{ value }}"{% if value == user_form.role.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <label class="form-check form-switch mt-2 mb-0"><input class="form-check-input" type="checkbox" name="fleet_access" id="st-user-fleet" data-st-membership{% if not user_form or not user_form.site.value or user_form.fleet_access.value %} checked{% endif %}{% if not user_form.site.value %} disabled{% endif %}><span class="form-check-label">{% translate "Fleet UI access" %}</span></label>
+          <div class="form-hint">{% translate "Site admins can add the user to their sites later. Superuser rights are set in the Django admin only." %}</div>
+        </fieldset>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% translate "Create user" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if sites %}
+<div class="modal modal-blur fade" id="st-move-dialog" tabindex="-1" aria-labelledby="st-move-title" aria-hidden="true" data-st-move>
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form class="modal-content" method="post" action="{% url 'fleet:endpoints-move' %}" novalidate>
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-move-title"><span data-st-when="assign">{% translate "Assign endpoints to a site" %}</span><span data-st-when="move" hidden>{% translate "Move endpoints" %}</span></h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-3">
+          <div class="col-sm-6">
+            <label class="form-label" for="st-move-from">{% translate "From" %}</label>
+            <select class="form-select" id="st-move-from" name="source" data-st-move-from>
+              {% if unassigned %}<option value="" data-name="{% translate 'No site' %}">{% blocktranslate with count=unassigned %}No site ({{ count }}){% endblocktranslate %}</option>{% endif %}
+              {% if sites|length > 1 %}{% for site in sites %}{% if site.endpoint_count %}<option value="{{ site.pk }}" data-name="{{ site.name }}">{{ site.name }} ({{ site.endpoint_count }})</option>{% endif %}{% endfor %}{% endif %}
+            </select>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="st-move-to">{% translate "To" %}</label>
+            <select class="form-select" id="st-move-to" name="target" required data-st-move-to>
+              <option value="">{% translate "Choose a site" %}</option>
+              {% for site in sites %}<option value="{{ site.pk }}" data-name="{{ site.name }}">{{ site.name }}</option>{% endfor %}
+            </select>
+            <div class="invalid-feedback">{% translate "Choose the destination site." %}</div>
+          </div>
+        </div>
+        <fieldset>
+          <legend class="form-label d-flex align-items-center gap-2">{% translate "Endpoints" %} <span class="fnx-muted fw-normal fnx-num" data-st-move-count></span></legend>
+          <div class="input-icon mb-2">
+            <span class="input-icon-addon">{% icon "search" %}</span>
+            <input type="search" class="form-control" id="st-move-q" placeholder="{% translate 'Filter by name' %}" aria-label="{% translate 'Filter endpoints by name' %}" autocomplete="off" data-st-move-q>
+          </div>
+          <label class="form-check mb-1"><input class="form-check-input" type="checkbox" data-st-move-all><span class="form-check-label">{% translate "Select all shown" %}</span></label>
+          <div class="fnx-checklist" data-st-move-list>
+            {% for endpoint in move_endpoints %}<label class="form-check mb-0" data-from="{{ endpoint.site_id|default_if_none:'' }}"><input class="form-check-input" type="checkbox" name="endpoints" value="{{ endpoint.endpoint }}"><span class="form-check-label text-break">{{ endpoint.endpoint }}</span></label>{% endfor %}
+          </div>
+          <div class="invalid-feedback" data-st-move-error>{% translate "Choose at least one endpoint." %}</div>
+        </fieldset>
+        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">
+          {% icon "info-circle" %}
+          <div class="fnx-callout-body">
+            <span data-st-when="assign">{% blocktranslate %}Members of <strong data-st-move-text="to"></strong> get access to the endpoints and their stored data.{% endblocktranslate %}</span>
+            <span data-st-when="move" hidden>{% blocktranslate %}Members of <strong data-st-move-text="to"></strong> get access to the endpoints and their stored data; members of <strong data-st-move-text="from"></strong> lose it. Running firmware updates continue.{% endblocktranslate %}</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% icon "arrows-exchange" %}<span data-st-when="assign">{% translate "Assign endpoints" %}</span><span data-st-when="move" hidden>{% translate "Move endpoints" %}</span></button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
