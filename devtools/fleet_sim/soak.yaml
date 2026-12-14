@@ -1,0 +1,53 @@
+# flownexus simulated fleet — multi-day soak test preset
+#
+# WARNING: Never point a synthetic fleet or HTTP ingest load generator at a
+# live customer production database. Target only a local stack or a dedicated
+# staging/demo VPS.
+#
+# Prerequisites:
+#   make build-sim
+#   make build-sim-queue
+#   make build-renode
+#
+# Run:
+#   make run-fleet-sim SIM_CONFIG=devtools/fleet_sim/soak.yaml
+
+server_uri: "coap://127.0.0.1:5683"
+http_port: 8000
+
+# Example for targeting a remote staging or demo VPS over plain CoAP:
+# server_uri: "coap://demo.example.com:5683"
+# fota_http_host: "demo.example.com"
+
+log_dir: "devtools/fleet_sim/logs"
+log_max_bytes: 10485760 # 10 MiB per log file
+log_backup_count: 2
+status_interval_seconds: 60
+
+native_sim:
+  online_count: 20
+  queue_count: 10
+  endpoint_prefix: "soak-node"
+  stagger_seconds: 0.5
+  churn:
+    enabled: true
+    count: 4
+    interval_seconds: 180
+    down_seconds: 45
+
+renode:
+  count: 2
+  endpoint_prefix: "soak-renode"
+  initial_firmware: "v1"
+  # For a remote VPS serving FOTA binaries over HTTP/HTTPS, use [80, 443]:
+  fota_tcp_ports:
+    - 8000
+
+# Optional high-volume HTTP ingest stress generator (devtools/mock/run.py).
+# WARNING: Never enable against a production database.
+mock:
+  enabled: false
+  # base_url: "http://127.0.0.1:8000"
+  # gateway_token_env: "FLOWNEXUS_LESHAN_TOKEN"
+  # device_count: 50
+  # interval: 2.0

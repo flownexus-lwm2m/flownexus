@@ -15,7 +15,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from queue import Empty, Queue
+from queue import Empty, Full, Queue
+from typing import Any
 
 from .harness import HarnessError, ManagedProcess, ProcessSupervisor, free_tcp_port
 
@@ -162,10 +163,23 @@ while True:
 class RenodeUart:
     """Line-oriented TCP UART client connected to Renode's ServerSocketTerminal."""
 
-    def __init__(self, port: int, log_path: Path, timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        port: int,
+        log_path: Path,
+        timeout: float = 30.0,
+        *,
+        log_file: Any | None = None,
+        max_lines_queue: int = 0,
+    ) -> None:
         self._sock = self._connect(port, timeout)
-        self._log_file = log_path.open("w", encoding="utf-8", errors="replace")
-        self._lines: Queue[str] = Queue()
+        self._log_file = (
+            log_file
+            if log_file is not None
+            else log_path.open("w", encoding="utf-8", errors="replace")
+        )
+        self._max_lines_queue = max_lines_queue
+        self._lines: Queue[str] = Queue(maxsize=max_lines_queue)
         self._stop = False
         self._thread = threading.Thread(target=self._reader, daemon=True)
         self._thread.start()
@@ -199,7 +213,25 @@ class RenodeUart:
             buf += text
             while "\n" in buf:
                 line, buf = buf.split("\n", 1)
-                self._lines.put(line.rstrip("\r"))
+                stripped = line.rstrip("\r")
+                if self._max_lines_queue > 0:
+                    while True:
+                        try:
+                            self._lines.put_nowait(stripped)
+                            break
+                        except Full:
+                            try:
+                                self._lines.get_nowait()
+                            except Empty:
+                                break
+                else:
+                    self._lines.put(stripped)
+
+    def readline(self, *, timeout: float = 0.2) -> str | None:
+        try:
+            return self._lines.get(timeout=timeout)
+        except Empty:
+            return None
 
     def wait_for(self, pattern: str, *, timeout: float = 60.0) -> re.Match[str]:
         compiled = re.compile(pattern)
@@ -251,6 +283,13 @@ class RenodeDevice:
         udp_forwards: tuple[int, ...] = (),
         name: str = "renode",
         timeout: float = 60.0,
+        cleanup_stale: bool = True,
+        upstream_host: str | None = None,
+        process_log_name: str | None = None,
+        uart_log_path: Path | None = None,
+        uart_log_file: Any | None = None,
+        stage_root: Path | None = None,
+        max_uart_queue: int = 0,
     ) -> None:
         self.runtime = runtime
         run_id = uuid.uuid4().hex[:8]
@@ -259,12 +298,13 @@ class RenodeDevice:
         self.monitor_port = free_tcp_port()
         self.tap_name = f"tapfn{run_id[:5]}"
 
-        self._cleanup_stale_containers(self.runtime)
+        if cleanup_stale:
+            self._cleanup_stale_containers(self.runtime)
         repo_root = Path(__file__).resolve().parents[3]
-        self._stage_dir = repo_root / ".pytest_cache" / f"renode-stage-{run_id}"
+        base_stage = stage_root if stage_root is not None else repo_root / ".pytest_cache"
+        self._stage_dir = base_stage / f"renode-stage-{run_id}"
         self._stage_files(mcuboot_hex, app_signed_hex)
 
-        add_host, host_alias = _host_gateway(self.runtime)
         tcp_arg = ",".join(str(p) for p in tcp_forwards)
         udp_arg = ",".join(str(p) for p in udp_forwards)
         cmd = [
@@ -277,33 +317,46 @@ class RenodeDevice:
             "0",
             "--cap-add=NET_ADMIN",
             "--device=/dev/net/tun",
-            "--add-host",
-            add_host,
-            "-p",
-            f"127.0.0.1:{self.uart_port}:{self.uart_port}",
-            "-p",
-            f"127.0.0.1:{self.monitor_port}:{self.monitor_port}",
-            "-v",
-            f"{self._stage_dir}:/stage:ro",
-            "--entrypoint",
-            "sh",
-            RENODE_IMAGE,
-            "-c",
-            (
-                f"python3 /stage/setup_tap.py {self.tap_name} {RENODE_HOST_IP} "
-                f"{host_alias} '{tcp_arg}' '{udp_arg}' & "
-                f"exec renode --disable-xwt --port {self.monitor_port} /stage/run.resc"
-            ),
         ]
+        if upstream_host is None:
+            add_host, target_host = _host_gateway(self.runtime)
+            cmd.extend(["--add-host", add_host])
+        else:
+            target_host = upstream_host
+        cmd.extend(
+            [
+                "-p",
+                f"127.0.0.1:{self.uart_port}:{self.uart_port}",
+                "-p",
+                f"127.0.0.1:{self.monitor_port}:{self.monitor_port}",
+                "-v",
+                f"{self._stage_dir}:/stage:ro",
+                "--entrypoint",
+                "sh",
+                RENODE_IMAGE,
+                "-c",
+                (
+                    f"python3 /stage/setup_tap.py {self.tap_name} {RENODE_HOST_IP} "
+                    f"{target_host} '{tcp_arg}' '{udp_arg}' & "
+                    f"exec renode --disable-xwt --port {self.monitor_port} /stage/run.resc"
+                ),
+            ]
+        )
         self.process: ManagedProcess = supervisor.start(
-            name, cmd, cwd=artifact_dir, env=os.environ.copy()
+            process_log_name or name, cmd, cwd=artifact_dir, env=os.environ.copy()
         )
         try:
             self._wait_for_tap(timeout=timeout)
             self.uart = RenodeUart(
-                self.uart_port, artifact_dir / f"{name}-uart.log", timeout=timeout
+                self.uart_port,
+                uart_log_path or (artifact_dir / f"{name}-uart.log"),
+                timeout=timeout,
+                log_file=uart_log_file,
+                max_lines_queue=max_uart_queue,
             )
         except BaseException:
+            if not hasattr(self, "uart") and uart_log_file is not None:
+                uart_log_file.close()
             self.close()
             raise
 

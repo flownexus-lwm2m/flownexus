@@ -1,0 +1,38 @@
+# flownexus simulated fleet — interactive demo preset
+#
+# Prerequisites:
+#   make build-sim
+#   make build-sim-queue
+#   make build-renode
+#
+# Run against a local server stack (make server-run):
+#   make run-fleet-sim
+
+server_uri: "coap://127.0.0.1:5683"
+http_port: 8000
+
+log_dir: "devtools/fleet_sim/logs"
+log_max_bytes: 10485760 # 10 MiB per log file
+log_backup_count: 2
+status_interval_seconds: 60
+
+native_sim:
+  online_count: 6
+  queue_count: 4
+  endpoint_prefix: "sim-node"
+  stagger_seconds: 0.5
+  churn:
+    enabled: true
+    count: 2
+    interval_seconds: 120
+    down_seconds: 30
+
+renode:
+  count: 2
+  endpoint_prefix: "renode-fota"
+  initial_firmware: "v1"
+  fota_tcp_ports:
+    - 8000
+
+mock:
+  enabled: false

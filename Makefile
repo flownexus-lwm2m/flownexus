@@ -19,9 +19,9 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
 
 .PHONY: test-all checks system-test \
 	test-django test-browser test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
-	checkpatch build-sim test-sim build-renode leshan-image django-image valkey-image \
+	checkpatch build-sim build-sim-queue test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
-	doc run-mock run-mock-multi-site vendor-frontend server-build server-run \
+	doc run-mock run-mock-multi-site run-fleet-sim vendor-frontend server-build server-run \
 	deploy release
 
 # --- CI workflows ---
@@ -92,8 +92,9 @@ test-leshan:
 
 # Run all tests that need only the source checkout and a container runtime
 test-unit: test-django test-leshan
-	PYTHONPATH=.:server/django uv run --extra test pytest \
-		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release -n 0
+	PYTHONPATH=.:server/django uv run --extra test --group mock pytest \
+		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release \
+		devtools.fleet_sim.test_fleet_sim -n 0
 
 # Run compliance checks (linting, formatting, git history)
 compliance:
@@ -133,6 +134,14 @@ build-sim:
 		-b native_sim/native/64 \
 		devtools/zephyr/client \
 		-d devtools/zephyr/client/build
+
+# Build the native_sim binary with LwM2M Queue Mode (UQ) enabled
+build-sim-queue:
+	$(ZEPHYR_UV) west build -c \
+		-b native_sim/native/64 \
+		devtools/zephyr/client \
+		-d devtools/zephyr/client/build-queue -- \
+		-DEXTRA_CONF_FILE=overlay-queue.conf
 
 # Run the native_sim twister tests
 test-sim:
@@ -209,6 +218,11 @@ run-mock:
 # Start mock environment with multi-site scenario for RBAC testing
 run-mock-multi-site:
 	uv run --group mock python devtools/mock/run_full_stack.py --scenario multi-site --fresh
+
+# Run a long-lived simulated LwM2M fleet (native_sim + Renode MCUboot)
+SIM_CONFIG ?= devtools/fleet_sim/demo.yaml
+run-fleet-sim:
+	PYTHONPATH=. uv run --group mock python -m devtools.fleet_sim --config $(SIM_CONFIG)
 
 # Download the pinned browser libraries into server/django/staticfiles/vendor
 vendor-frontend:
