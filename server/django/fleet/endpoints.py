@@ -16,6 +16,7 @@ from django.urls import reverse
 
 from sensordata import services
 from sensordata.models import Endpoint, FirmwareUpdate
+from sensordata.services import Principal
 from ui import states
 
 # The list opens sorted by state (online first), like the approved sketch; /api/v1/ sorts by name.
@@ -92,3 +93,12 @@ def firmware_options(scope: QuerySet[Endpoint]) -> list[str]:
     if any(not version for version, _ in rows):
         options.append(services.NOT_REPORTED)
     return options
+
+
+def fleet_states(principal: Principal, endpoint_ids) -> dict[int, str]:
+    """The fleet state of each endpoint, by primary key, in one query."""
+    ids = set(endpoint_ids)
+    if not ids:
+        return {}
+    scope = Endpoint.objects.filter(pk__in=ids)
+    return dict(services.fleet_endpoints(principal, scope=scope).values_list("pk", "fleet_state"))

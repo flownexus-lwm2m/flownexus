@@ -1,4 +1,4 @@
-{% load i18n ui %}{# Body of an operation list: table and pager; expects ops (fleet.operations.OperationList). ops.show_endpoint adds the Endpoint column of the fleet page. #}
+{% load i18n ui %}{# Body of an operation list: table and pager; expects ops (fleet.operations.OperationList). ops.show_endpoint adds the Endpoint column of the fleet page, ops.show_site the site below the name. #}
 {% if ops.rows %}
 <div class="table-responsive">
   <table class="table table-vcenter card-table fnx-table fnx-raw-table fnx-ops-table">
@@ -20,7 +20,7 @@
       {% for row in ops.rows %}{% with op=row.operation %}
       <tr>
         <td>{% state_badge "operation" op.status "icon" wait=row.wait %}</td>
-        {% if ops.show_endpoint %}<td>{% url "fleet:endpoint" op.endpoint.endpoint as ep_url %}<a class="fnx-ep-name text-truncate-name" href="{{ ep_url }}" title="{{ op.endpoint.endpoint }}">{{ op.endpoint.endpoint }}</a></td>{% endif %}
+        {% if ops.show_endpoint %}<td>{% url "fleet:endpoint-tab" op.endpoint.endpoint "operations" as ep_url %}<a class="fnx-ep-name text-truncate-name" href="{{ ep_url }}" title="{{ op.endpoint.endpoint }}">{{ op.endpoint.endpoint }}</a>{% if ops.show_site %}<span class="fnx-muted d-block small text-truncate-name fnx-site-cell" title="{{ op.endpoint.site.name }}">{{ op.endpoint.site.name }}</span>{% endif %}</td>{% endif %}
         <td><span class="fnx-code">{{ row.path }}</span></td>
         <td><span title="{{ op.resource_type.data_type|lower }}">{{ op.resource_type.name }}</span></td>
         <td>{% if row.value %}{% include "fleet/endpoint/value.html" with value=row.value %}{% else %}<span class="fnx-muted">{% translate "Execute" %}</span>{% endif %}</td>
@@ -33,7 +33,7 @@
   </table>
 </div>
 {% include "ui/partials/list_pager.html" with page=ops.page %}
-{% elif ops.filtered %}{% translate "No operations match these filters" as title %}{% translate "Try another status, type, period, or actor, or reset the filters." as text %}{% translate "Reset filters" as reset %}
+{% elif ops.filtered %}{% translate "No operations match these filters" as title %}{% if ops.show_endpoint %}{% translate "Try another status, type, endpoint, period, or actor, or reset the filters." as text %}{% else %}{% translate "Try another status, type, period, or actor, or reset the filters." as text %}{% endif %}{% translate "Reset filters" as reset %}
 <div class="card-body">{% empty_state "filter-off" title text size="widget" action_url=ops.reset_url action_label=reset %}</div>
 {% else %}{% translate "No operations yet" as title %}{% translate "Writes, executes, and firmware update steps appear here once they are queued." as text %}
 <div class="card-body">{% empty_state "inbox" title text size="widget" %}</div>

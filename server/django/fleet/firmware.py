@@ -3,25 +3,37 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-"""Firmware update display helpers and the shared Start update dialog.
+"""Firmware update display helpers, the shared Start update dialog, and the Firmware pages.
 
 fleet/partials/start_update_dialog.html renders a StartDialog. The endpoint detail passes
-one endpoint; the Firmware pages of step 3.4 pass endpoint choices (busy ones disabled).
-The dialog posts endpoint, firmware (version), and next to fleet:update-start.
+one endpoint; the Firmware pages pass endpoint choices (busy ones disabled). The dialog
+posts endpoint, firmware (version), and next to fleet:update-start.
+
+image_rows() builds the Images tab and update_list() the Updates tab. Query parameters of
+Updates: q (endpoint or target), status, fw (target version), period/from/to, sort
+(started, -started), cursor, limit.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
+from django.db.models import Count, QuerySet
 from django.urls import reverse
+from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 
 from sensordata import services
-from sensordata.models import FirmwareUpdate
-from sensordata.services import Principal
-from sensordata.versions import normalize_version
+from sensordata.models import Endpoint, Firmware, FirmwareUpdate
+from sensordata.services import Capability, Principal, UpdateQuery
+from sensordata.versions import normalize_version, version_key
+from ui import states
+from ui.listing import CursorList, Period, cursor_list, query_url
 from ui.states import Wait
+
+from .endpoints import fleet_states
 
 # Object 5 reports no download progress, so the active update shows steps only.
 STEPS = (
@@ -84,21 +96,204 @@ class UpdateRow:
     update: FirmwareUpdate
     result: Code | None
     retry: bool
+    wait: Wait | None = None
+    cancel: bool = False
+
+
+def _result(update: FirmwareUpdate) -> Code | None:
+    if update.status == FirmwareUpdate.Status.CANCELLED:
+        return None
+    return result_code(update.result)
 
 
 def update_rows(updates, retry_id: int | None = None) -> list[UpdateRow]:
     return [
-        UpdateRow(
-            update=update,
-            result=(
-                None
-                if update.status == FirmwareUpdate.Status.CANCELLED
-                else result_code(update.result)
-            ),
-            retry=update.pk == retry_id,
-        )
+        UpdateRow(update=update, result=_result(update), retry=update.pk == retry_id)
         for update in updates
     ]
+
+
+# --- Images tab ---
+
+IMAGE_SORTS = ("-version", "version", "-uploaded", "uploaded")
+DEFAULT_IMAGE_SORT = "-version"
+
+
+@dataclass(frozen=True)
+class ImageRow:
+    """An image with its use in the current scope; active_all counts every site."""
+
+    image: Firmware
+    size: int | None
+    installed: int
+    installed_url: str
+    updating: int
+    updating_url: str
+    active_all: int
+
+
+def _size(image: Firmware) -> int | None:
+    try:
+        return image.binary.size if image.binary else None
+    except OSError:
+        return None
+
+
+def image_rows(
+    principal: Principal, scope: QuerySet[Endpoint], *, deleted: bool, q: str, sort: str
+) -> list[ImageRow]:
+    """The images of the Images tab; counts of installs and active updates are per scope.
+
+    Installed counts compare versions with normalize_version(), like the update check; the
+    link filters the Endpoints list by the version string the endpoints report.
+    """
+    images = services.list_images(principal, deleted=deleted)
+    if q:
+        images = [image for image in images if q.lower() in image.version.lower()]
+    if sort.removeprefix("-") == "uploaded":
+        images.sort(key=lambda image: (image.created_at, image.pk), reverse=sort[0] == "-")
+    elif sort == "version":
+        images.sort(key=lambda image: version_key(image.version))
+    reported: dict[str, list[tuple[int, str]]] = {}
+    rows = scope.order_by().values("firmware_version").annotate(n=Count("pk"))
+    for row in rows:
+        if row["firmware_version"]:
+            key = normalize_version(row["firmware_version"])
+            reported.setdefault(key, []).append((row["n"], row["firmware_version"]))
+    active = FirmwareUpdate.objects.filter(status__in=FirmwareUpdate.ACTIVE_STATUSES)
+    active_all = dict(
+        active.order_by()
+        .values("firmware_id")
+        .annotate(n=Count("pk"))
+        .values_list("firmware_id", "n")
+    )
+    active_scope = dict(
+        services.fleet_updates(principal, endpoints=scope)
+        .filter(status__in=FirmwareUpdate.ACTIVE_STATUSES)
+        .order_by()
+        .values("firmware_id")
+        .annotate(n=Count("pk"))
+        .values_list("firmware_id", "n")
+    )
+    endpoints_url = reverse("fleet:endpoints")
+    updates_url = reverse("fleet:firmware-updates")
+    result = []
+    for image in images:
+        variants = reported.get(normalize_version(image.version), [])
+        exact = [version for _, version in variants if version == image.version]
+        linked = exact[0] if exact else max(variants)[1] if variants else image.version
+        result.append(
+            ImageRow(
+                image=image,
+                size=_size(image),
+                installed=sum(n for n, _ in variants),
+                installed_url=f"{endpoints_url}?{urlencode({'fw': linked})}",
+                updating=active_scope.get(image.pk, 0),
+                updating_url=(
+                    f"{updates_url}?{urlencode({'status': 'active', 'fw': image.version})}"
+                ),
+                active_all=active_all.get(image.pk, 0),
+            )
+        )
+    return result
+
+
+# --- Updates tab ---
+
+STATUS_OPTIONS = (
+    ("active", _("Active")),
+    ("succeeded", _("Succeeded")),
+    ("failed", _("Failed")),
+    ("cancelled", _("Cancelled")),
+)
+DEFAULT_UPDATE_SORT = "-started"
+UPDATE_FILTER_KEYS = ("q", "status", "fw", "period", "from", "to")
+
+
+def update_query(params: Mapping[str, Any], period: Period) -> UpdateQuery:
+    """Parse the filters leniently: unknown status or sort values are ignored."""
+    status = (params.get("status") or "").strip()
+    sort = (params.get("sort") or "").strip()
+    return UpdateQuery(
+        status=status if status in services.UPDATE_STATUS_GROUPS else "",
+        fw=(params.get("fw") or "").strip(),
+        q=(params.get("q") or "").strip(),
+        start=period.start,
+        end=period.end if not period.error else None,
+        sort=sort if sort in services.UPDATE_SORTS else DEFAULT_UPDATE_SORT,
+    )
+
+
+@dataclass(frozen=True)
+class SortHeader:
+    href: str
+    direction: str
+    icon: str
+
+
+@dataclass(frozen=True)
+class UpdateList:
+    page: CursorList
+    rows: list[UpdateRow]
+    query: UpdateQuery
+    period: Period
+    filtered: bool
+    count: int
+    reset_url: str
+    sort: SortHeader
+    targets: list[str]
+    status_options: tuple = STATUS_OPTIONS
+
+
+def update_list(
+    request, principal: Principal, *, endpoints: QuerySet[Endpoint], can_write: bool
+) -> UpdateList:
+    """One page of the updates of endpoints, filtered and sorted by the request query.
+
+    Retry is offered on the newest update of an endpoint when it failed and its image is
+    not deleted; Cancel on active updates. Both need can_write.
+    """
+    period = Period.from_params(request.GET)
+    query = update_query(request.GET, period)
+    listing = services.query_updates(principal, query, endpoints=endpoints)
+    page = cursor_list(request, listing)
+    pending = [u.endpoint_id for u in page.items if u.status == FirmwareUpdate.Status.PENDING]
+    fleet_state = fleet_states(principal, pending)
+    rows = [
+        UpdateRow(
+            update=update,
+            result=_result(update),
+            retry=can_write
+            and update.status == FirmwareUpdate.Status.FAILED
+            and update.pk == update.newest_id
+            and not update.firmware.is_deleted,
+            wait=states.wait_for(fleet_state.get(update.endpoint_id)),
+            cancel=can_write and update.is_active,
+        )
+        for update in page.items
+    ]
+    targets = (
+        services.fleet_updates(principal, endpoints=endpoints)
+        .order_by()
+        .values_list("firmware__version", flat=True)
+        .distinct()
+    )
+    ascending = query.sort == "started"
+    return UpdateList(
+        page=page,
+        rows=rows,
+        query=query,
+        period=period,
+        filtered=bool(query.status or query.fw or query.q or period.key),
+        count=listing.queryset.count(),
+        reset_url=query_url(request, **dict.fromkeys(UPDATE_FILTER_KEYS)),
+        sort=SortHeader(
+            href=query_url(request, sort=None if ascending else "started"),
+            direction="ascending" if ascending else "descending",
+            icon="chevron-up" if ascending else "chevron-down",
+        ),
+        targets=sorted(targets, key=version_key, reverse=True),
+    )
 
 
 @dataclass(frozen=True)
@@ -111,6 +306,9 @@ class ImageOption:
 class EndpointChoice:
     name: str
     busy: bool
+    wait: Wait | None = None
+    state: str = ""
+    installed: str = ""
 
 
 @dataclass(frozen=True)
@@ -156,3 +354,25 @@ def start_dialog(
         busy=busy,
         endpoints=endpoints or [],
     )
+
+
+def endpoint_choices(principal: Principal, scope: QuerySet[Endpoint]) -> list[EndpointChoice]:
+    """The endpoints of the scope the principal may update, by name; installed names the
+    image whose version the endpoint reports, so the dialog can disable it."""
+    images = {
+        normalize_version(image.version): image.version for image in services.list_images(principal)
+    }
+    operable = principal.endpoints(Capability.OPERATE).filter(pk__in=scope.values("pk"))
+    rows = services.fleet_endpoints(principal, scope=operable).order_by("endpoint")
+    return [
+        EndpointChoice(
+            name=endpoint.endpoint,
+            busy=endpoint.newest_update_status in FirmwareUpdate.ACTIVE_STATUSES,
+            wait=states.wait_for(endpoint.fleet_state),
+            state=str(states.resolve("reachability", endpoint.fleet_state).label),
+            installed=images.get(normalize_version(endpoint.firmware_version), "")
+            if endpoint.firmware_version
+            else "",
+        )
+        for endpoint in rows
+    ]

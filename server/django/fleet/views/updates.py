@@ -27,14 +27,19 @@ from ..access import capabilities, fleet_role_required, scoped_endpoints
 from ..endpoints import endpoint_url
 
 
-def _next_url(request, name: str) -> str:
+def fleet_next(request, fallback: str) -> str:
+    """The posted next URL if it is a fleet URL on this host, else fallback."""
     url = request.POST.get("next", "")
     safe = url_has_allowed_host_and_scheme(
         url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
     )
-    if safe and url.startswith(reverse("fleet:index")):
-        return url
-    return endpoint_url(name, "firmware") if name else reverse("fleet:firmware")
+    return url if safe and url.startswith(reverse("fleet:index")) else fallback
+
+
+def _next_url(request, name: str) -> str:
+    return fleet_next(
+        request, endpoint_url(name, "firmware") if name else reverse("fleet:firmware-updates")
+    )
 
 
 def _operate(request, name: str):

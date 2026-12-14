@@ -1,0 +1,67 @@
+{% extends "fleet/firmware_tabs/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+<p class="fnx-muted fnx-panel-note">{% blocktranslate with scope=scope_name %}Images are shared by all sites. "Installed on" counts endpoints in {{ scope }}.{% endblocktranslate %}</p>
+{% if not has_images %}
+{% translate "No firmware images yet" as title %}{% translate "Upload a signed image to update endpoints over the air. Images are shared by all sites." as text %}
+<div class="card">
+  <div class="empty">
+    <div class="fnx-empty-icon">{% icon "package" %}</div>
+    <p class="empty-title">{{ title }}</p>
+    <p class="empty-subtitle text-secondary">{{ text }}</p>
+    {% if manage %}<div class="empty-action"><button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#fleet-upload-dialog">{% icon "cloud-upload" %}{% translate "Upload image…" %}</button></div>{% endif %}
+  </div>
+</div>
+{% else %}
+<div class="card">
+  <form class="fnx-filterbar" method="get" action="{% url 'fleet:firmware' %}" role="search" aria-label="{% translate 'Filter images' %}" data-ui-autosubmit>
+    {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    <div class="input-icon">
+      <span class="input-icon-addon">{% icon "search" %}</span>
+      <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="{% translate 'Filter by version' %}" aria-label="{% translate 'Filter by version' %}" autocomplete="off">
+    </div>
+    <label class="form-check form-switch fnx-switch"><input class="form-check-input" type="checkbox" name="deleted" value="1"{% if deleted %} checked{% endif %}><span class="form-check-label">{% translate "Show deleted" %}</span></label>
+    <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+    {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
+    <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=rows|length count total=total %}{{ shown }} of {{ total }} image{% plural %}{{ shown }} of {{ total }} images{% endblocktranslate %}{% else %}{% blocktranslate count total=total %}{{ total }} image{% plural %}{{ total }} images{% endblocktranslate %}{% endif %}</span>
+    {% if manage %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#fleet-upload-dialog">{% icon "cloud-upload" %}{% translate "Upload image…" %}</button>{% endif %}
+  </form>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table fnx-table">
+      <thead>
+        <tr>
+          <th{% if headers.version.direction %} aria-sort="{{ headers.version.direction }}"{% endif %}><a class="fnx-sort" href="{{ headers.version.href }}">{% translate "Version" %}{% icon headers.version.icon %}</a></th>
+          <th title="{% blocktranslate with scope=scope_name %}Endpoints in {{ scope }} that report the version (3/0/3){% endblocktranslate %}">{% translate "Installed on" %}</th>
+          <th>{% translate "Size" %}</th>
+          <th{% if headers.uploaded.direction %} aria-sort="{{ headers.uploaded.direction }}"{% endif %}><a class="fnx-sort" href="{{ headers.uploaded.href }}">{% translate "Uploaded" %}{% icon headers.uploaded.icon %}</a></th>
+          <th class="w-1"><span class="visually-hidden">{% translate "Actions" %}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}{% with image=row.image %}
+        <tr{% if image.is_deleted %} class="fnx-row-deleted"{% endif %}>
+          <td><div class="fnx-img-ver"><span class="fnx-code">{{ image.version }}</span>{% if image.is_deleted %}<span class="badge fnx-tone-unknown" title="{% translate 'Deleted: hidden from new updates; the update history keeps it' %}">{% icon "trash" %}{% translate "Deleted" %}</span>{% endif %}</div></td>
+          <td class="fnx-installed">{% if row.installed %}<a href="{{ row.installed_url }}">{% blocktranslate count count=row.installed %}{{ count }} endpoint{% plural %}{{ count }} endpoints{% endblocktranslate %}</a>{% else %}<span class="fnx-muted" title="{% blocktranslate with scope=scope_name %}No endpoint in {{ scope }} reports this version{% endblocktranslate %}">0</span>{% endif %}{% if row.updating %}<a class="status fnx-tone-progress fnx-badge-link" href="{{ row.updating_url }}">{% icon "refresh" %}{% blocktranslate count count=row.updating %}{{ count }} updating{% plural %}{{ count }} updating{% endblocktranslate %}</a>{% endif %}</td>
+          <td class="text-nowrap">{% if row.size is not None %}<span class="fnx-num" title="{% blocktranslate count count=row.size %}{{ count }} byte{% plural %}{{ count }} bytes{% endblocktranslate %}">{{ row.size|filesizeformat }}</span>{% else %}{% translate "The image file is missing" as reason %}{% missing reason %}{% endif %}</td>
+          <td class="text-nowrap">{% ui_time image.created_at "event" %}</td>
+          <td class="fnx-row-actions">
+            {% if not image.is_deleted and start.endpoints %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog" data-fleet-image="{{ image.version }}" aria-label="{% blocktranslate with version=image.version %}Start update to {{ version }}{% endblocktranslate %}">{% icon "refresh" %}{% translate "Start update…" %}</button>{% endif %}
+            {% if manage and not image.is_deleted %}<button type="button" class="btn btn-sm btn-ghost-secondary btn-icon" data-bs-toggle="modal" data-bs-target="#fleet-delete-dialog" data-version="{{ image.version }}" data-active="{{ row.active_all }}" title="{% translate 'Delete image' %}" aria-label="{% blocktranslate with version=image.version %}Delete image {{ version }}{% endblocktranslate %}">{% icon "trash" %}</button>{% endif %}
+            {% if manage and image.is_deleted %}<form method="post" action="{% url 'fleet:firmware-restore' %}">{% csrf_token %}<input type="hidden" name="version" value="{{ image.version }}"><input type="hidden" name="next" value="{{ next }}"><button type="submit" class="btn btn-sm btn-ghost-secondary" aria-label="{% blocktranslate with version=image.version %}Restore image {{ version }}{% endblocktranslate %}">{% icon "restore" %}{% translate "Restore" %}</button></form>{% endif %}
+          </td>
+        </tr>
+        {% endwith %}{% empty %}
+        {% if filtered %}{% translate "No images match this filter" as title %}{% translate "Try another version, or reset the filter." as text %}{% translate "Reset filters" as reset %}
+        {% empty_state "filter-off" title text size="row" colspan=5 action_url=reset_url action_label=reset %}
+        {% else %}{% translate "No usable firmware images" as title %}{% blocktranslate count count=deleted_count asvar text %}{{ count }} image is deleted. Upload a new image, or show the deleted ones to restore one.{% plural %}{{ count }} images are deleted. Upload a new image, or show the deleted ones to restore one.{% endblocktranslate %}{% translate "Show deleted" as show %}
+        {% empty_state "package" title text size="row" colspan=5 action_url=show_deleted_url action_label=show %}
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% if manage %}{% include "fleet/partials/firmware_dialogs.html" %}{% endif %}
+{% endblock %}

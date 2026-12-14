@@ -1,0 +1,49 @@
+{% extends "fleet/firmware_tabs/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% if failed %}
+<div class="fnx-callout fnx-tone-error">
+  {% icon "alert-triangle" %}
+  <div class="fnx-callout-body">
+    <div class="fnx-callout-title">{% blocktranslate count count=failed.updates %}{{ count }} update failed in the last 7 days{% plural %}{{ count }} updates failed in the last 7 days{% endblocktranslate %}</div>
+    <div>{% blocktranslate count count=failed.endpoints %}The endpoint still runs its previous firmware and counts as an anomaly on the Endpoints page.{% plural %}These {{ count }} endpoints still run their previous firmware and count as anomalies on the Endpoints page.{% endblocktranslate %}</div>
+  </div>
+  <div class="fnx-callout-actions"><a class="btn btn-sm" href="{{ failed_url }}">{% translate "Show failed" %}</a></div>
+</div>
+{% endif %}
+<div class="card">
+  <form class="fnx-filterbar" method="get" role="search" aria-label="{% translate 'Filter updates' %}" data-ui-autosubmit>
+    {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ updates.query.sort }}">{% endif %}
+    {% if request.GET.limit %}<input type="hidden" name="limit" value="{{ updates.page.limit }}">{% endif %}
+    <div class="input-icon">
+      <span class="input-icon-addon">{% icon "search" %}</span>
+      <input type="search" class="form-control" name="q" value="{{ updates.query.q }}" placeholder="{% translate 'Filter by endpoint or version' %}" aria-label="{% translate 'Filter by endpoint or version' %}" autocomplete="off">
+    </div>
+    <select class="form-select" name="status" aria-label="{% translate 'Status' %}">
+      <option value="">{% translate "All statuses" %}</option>
+      {% for key, label in updates.status_options %}<option value="{{ key }}"{% if key == updates.query.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select class="form-select" name="fw" aria-label="{% translate 'Target image' %}">
+      <option value="">{% translate "All targets" %}</option>
+      {% for version in updates.targets %}<option value="{{ version }}"{% if version == updates.query.fw %} selected{% endif %}>{{ version }}</option>{% endfor %}
+      {% if updates.query.fw and updates.query.fw not in updates.targets %}<option value="{{ updates.query.fw }}" selected>{{ updates.query.fw }}</option>{% endif %}
+    </select>
+    {% include "ui/partials/period_filter.html" with period=updates.period %}
+    <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
+    {% if updates.filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ updates.reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
+    <span class="fnx-result-count" aria-live="polite">{% blocktranslate count total=updates.count %}{{ total }} update{% plural %}{{ total }} updates{% endblocktranslate %}</span>
+    {% if start and has_endpoints %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog">{% icon "refresh" %}{% translate "Start update…" %}</button>{% endif %}
+  </form>
+  <div id="update-list">
+    {% if updates.rows or updates.filtered %}
+    {% include "fleet/partials/update_list.html" with page=updates.page update_rows=updates.rows show_endpoint=True show_site=all_sites update_sort=updates.sort colspan=8 filtered=updates.filtered reset_url=updates.reset_url %}
+    {% elif has_endpoints %}{% translate "No firmware updates yet" as title %}{% blocktranslate asvar text with scope=scope_name %}Updates started for endpoints in {{ scope }} are listed here, with their progress and result.{% endblocktranslate %}
+    <div class="card-body">{% empty_state "refresh" title text size="widget" %}</div>
+    {% else %}{% translate "No firmware updates yet" as title %}{% translate "There are no endpoints here yet. Updates appear once endpoints have registered and an update was started." as text %}
+    <div class="card-body">{% empty_state "refresh" title text size="widget" %}</div>
+    {% endif %}
+  </div>
+</div>
+{% if start %}{% include "fleet/partials/cancel_update_dialog.html" %}{% endif %}
+{% endblock %}

@@ -19,12 +19,14 @@ from sensordata.factories import (
     FirmwareFactory,
     ResourceFactory,
     ResourceTypeFactory,
+    SiteFactory,
     SiteMembershipFactory,
     UserFactory,
 )
 from sensordata.models import (
     Endpoint,
     EndpointOperation,
+    Firmware,
     FirmwareUpdate,
     ResourceType,
     SiteMembership,
@@ -288,6 +290,7 @@ def test_start_update_dialog_under_strict_csp(
 
     expect(page).to_have_url(url)
     expect(page.locator("#ui-toasts")).to_contain_text("Update of alpha to v1.2.0 started.")
+    page.wait_for_load_state("load")
     header = page.locator(".page-header")
     expect(header.get_by_role("button", name="Start update…")).to_have_count(0)
     update = FirmwareUpdate.objects.get()
@@ -337,4 +340,168 @@ def test_custom_period_apply_under_strict_csp(page, console_errors, live_server,
         expect(page).to_have_url(re.compile(r"period=custom&from=[^&]+"))
         expect(page.locator(rows)).to_have_count(1)
         expect(page.get_by_label("From")).to_have_value(since)
+    assert console_errors == []
+
+
+@pytest.fixture
+def firmware_admin(transactional_db, login):
+    call_command("load_initial_resource_types")
+    membership = SiteMembershipFactory(
+        user=UserFactory(is_superuser=True, is_staff=True), fleet_access=True
+    )
+    login(membership.user)
+    return membership
+
+
+def test_firmware_image_dialogs_under_strict_csp(
+    page, console_errors, live_server, firmware_admin, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    busy = FirmwareFactory(version="v1.0.0")
+    FirmwareFactory(version="v0.9.0")
+    FirmwareUpdate.objects.create(
+        endpoint=EndpointFactory(endpoint="busy", site=SiteFactory(name="Yard")),
+        firmware=busy,
+        status=FirmwareUpdate.Status.DOWNLOADING,
+    )
+    url = f"{live_server.url}{reverse('fleet:firmware')}"
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    page.goto(url)
+
+    page.locator(".fnx-filterbar").get_by_role("button", name="Upload image…").click()
+    upload = page.get_by_role("dialog", name="Upload firmware image")
+    expect(upload.get_by_label("Version")).to_be_focused()
+    upload.get_by_label("Version").fill("v2.0.0")
+    upload.get_by_label("File").set_input_files(
+        files=[
+            {
+                "name": "big.bin",
+                "mimeType": "application/octet-stream",
+                "buffer": b"x" * (1024 * 1024 + 1),
+            }
+        ]
+    )
+    expect(upload).to_contain_text("The file is larger than 1 MB.")
+    upload.get_by_role("button", name="Upload").click()
+    expect(upload).to_be_visible()
+    upload.get_by_role("button", name="Cancel").click()
+    expect(upload).to_be_hidden()
+    page.locator(".fnx-filterbar").get_by_role("button", name="Upload image…").click()
+    expect(upload.get_by_label("Version")).to_have_value("")
+    expect(upload.locator(".is-invalid")).to_have_count(0)
+    upload.get_by_label("Version").fill("v2.0.0")
+    upload.get_by_label("File").set_input_files(
+        files=[{"name": "app.bin", "mimeType": "application/octet-stream", "buffer": b"x" * 8}]
+    )
+    upload.get_by_role("button", name="Upload").click()
+    expect(page.locator("#ui-toasts")).to_contain_text("Image v2.0.0 uploaded.")
+    page.wait_for_load_state("load")
+
+    page.get_by_role("button", name="Delete image v1.0.0").click()
+    delete = page.get_by_role("dialog", name="Delete image v1.0.0?")
+    expect(delete).to_contain_text("An active update uses v1.0.0")
+    expect(delete.locator(".modal-footer").get_by_role("button", name="Close")).to_be_visible()
+    expect(delete.get_by_role("button", name="View active updates in all sites")).to_be_visible()
+    expect(delete.get_by_role("button", name="Delete image")).to_be_hidden()
+    delete.get_by_role("button", name="View active updates in all sites").click()
+    expect(page).to_have_url(re.compile(r"/fleet/firmware/updates/\?status=active&fw=v1\.0\.0$"))
+    expect(page.locator(".fnx-table tbody tr")).to_contain_text("busy")
+    page.goto(url)
+    page.wait_for_load_state("load")
+
+    page.get_by_role("button", name="Delete image v0.9.0").click()
+    delete = page.get_by_role("dialog", name="Delete image v0.9.0?")
+    delete.get_by_role("button", name="Delete image").click()
+    expect(page.locator("#ui-toasts")).to_contain_text("Image v0.9.0 deleted.")
+    expect(page.get_by_role("button", name="Delete image v0.9.0")).to_have_count(0)
+    page.wait_for_load_state("load")
+
+    page.get_by_label("Show deleted").check()
+    expect(page).to_have_url(re.compile(r"deleted=1"))
+    page.wait_for_load_state("load")
+    page.get_by_role("button", name="Restore image v0.9.0").click()
+    expect(page.locator("#ui-toasts")).to_contain_text("Image v0.9.0 restored.")
+    assert console_errors == []
+
+
+def test_firmware_updates_start_and_cancel_under_strict_csp(
+    page, console_errors, live_server, operator_fleet, monkeypatch
+):
+    monkeypatch.setattr("sensordata.tasks.process_pending_operations.delay", lambda *a, **k: None)
+    for version in ("v1.2.0", "v1.10.0"):
+        FirmwareFactory(version=version)
+    Endpoint.objects.filter(endpoint="alpha").update(firmware_version="v1.10.0")
+    url = f"{live_server.url}{reverse('fleet:firmware-updates')}"
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    page.goto(url)
+
+    page.locator(".fnx-filterbar").get_by_role("button", name="Start update…").click()
+    dialog = page.get_by_role("dialog", name="Start firmware update")
+    endpoint = dialog.get_by_label("Endpoint")
+    expect(endpoint).to_be_focused()
+    dialog.get_by_role("button", name="Start update").click()
+    expect(dialog).to_be_visible()
+    endpoint.select_option("alpha")
+    image = dialog.get_by_label("Firmware image")
+    expect(image.locator("option[value='v1.10.0']")).to_be_disabled()
+    expect(image).to_have_value("v1.2.0")
+    dialog.get_by_role("button", name="Start update").click()
+
+    expect(page).to_have_url(url)
+    expect(page.locator("#ui-toasts")).to_contain_text("Update of alpha to v1.2.0 started.")
+    page.get_by_role("button", name="Cancel update of alpha to v1.2.0").click()
+    cancel = page.get_by_role("dialog", name="Cancel the update?")
+    expect(cancel).to_contain_text("alpha")
+    cancel.get_by_role("button", name="Cancel update").click()
+    expect(page.locator("#ui-toasts")).to_contain_text("Update of alpha to v1.2.0 cancelled.")
+    assert FirmwareUpdate.objects.get().status == FirmwareUpdate.Status.CANCELLED
+
+    Firmware.objects.filter(version="v1.2.0").update(is_deleted=True)
+    page.goto(url)
+    page.wait_for_load_state("load")
+    page.locator(".fnx-filterbar").get_by_role("button", name="Start update…").click()
+    endpoint.select_option("alpha")
+    expect(image.locator("option")).to_have_text(["v1.10.0 (installed)"])
+    expect(dialog).to_contain_text("Every image is already installed on this endpoint.")
+    expect(dialog.get_by_role("button", name="Start update")).to_be_disabled()
+    endpoint.select_option("bravo")
+    expect(image).to_have_value("v1.10.0")
+    expect(dialog.get_by_role("button", name="Start update")).to_be_enabled()
+    assert console_errors == []
+
+
+def test_fleet_operations_tiles_and_filters_under_strict_csp(
+    page, console_errors, live_server, operator_fleet
+):
+    battery = ResourceType.objects.get(object_id=3, resource_id=9)
+    for name, status in (
+        ("alpha", EndpointOperation.Status.QUEUED),
+        ("bravo", EndpointOperation.Status.FAILED),
+        ("charlie", EndpointOperation.Status.CONFIRMED),
+    ):
+        EndpointOperationFactory(
+            endpoint=Endpoint.objects.get(endpoint=name),
+            resource_type=battery,
+            int_value=1,
+            status=status,
+        )
+    url = f"{live_server.url}{reverse('fleet:operations')}"
+    page.route(f"{url}*", _with_strict_csp)
+    page.goto(url)
+    rows = page.locator("#ops-list tbody tr")
+    expect(rows).to_have_count(3)
+
+    page.get_by_role("link", name=re.compile("Pending")).click()
+    expect(page).to_have_url(re.compile(r"status=pending"))
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("alpha")
+    page.get_by_role("link", name=re.compile("Pending")).click()
+    expect(page).to_have_url(url)
+    expect(rows).to_have_count(3)
+    page.wait_for_load_state("load")
+
+    page.get_by_label("Endpoint").select_option("bravo")
+    expect(page).to_have_url(re.compile(r"endpoint=bravo"))
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("bravo")
     assert console_errors == []

@@ -1,0 +1,9 @@
+{% extends "fleet/firmware_tabs/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+{% translate "Staged rollouts are not available yet" as title %}
+{% translate "A rollout will update many endpoints in waves and stop on its own when updates start to fail. Until then, start updates per endpoint in Updates." as text %}
+{% translate "Go to Updates" as go %}{% url "fleet:firmware-updates" as updates_url %}
+{% empty_state "rocket" title text items=rollout_items soon=True action_url=updates_url action_label=go action_icon="refresh" %}
+{% endblock %}

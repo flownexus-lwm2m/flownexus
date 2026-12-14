@@ -8,8 +8,17 @@
 from .diagnostics import issues, logs
 from .endpoint import endpoint, endpoint_execute, endpoint_reboot, endpoint_write
 from .endpoints import endpoints, endpoints_export
+from .firmware import (
+    firmware,
+    firmware_delete,
+    firmware_restore,
+    firmware_rollouts,
+    firmware_updates,
+    firmware_upload,
+)
+from .operations import operations
 from .overview import index
-from .pending import firmware, operations, profile, settings
+from .pending import profile, settings
 from .updates import update_cancel, update_start
 
 __all__ = [
@@ -20,6 +29,11 @@ __all__ = [
     "endpoints",
     "endpoints_export",
     "firmware",
+    "firmware_delete",
+    "firmware_restore",
+    "firmware_rollouts",
+    "firmware_updates",
+    "firmware_upload",
     "index",
     "issues",
     "logs",

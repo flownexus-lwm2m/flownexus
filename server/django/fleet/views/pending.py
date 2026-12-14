@@ -18,16 +18,6 @@ def _pending(request, title: str, icon: str):
 
 
 @fleet_access_required
-def firmware(request):
-    return _pending(request, _("Firmware"), "package")
-
-
-@fleet_access_required
-def operations(request):
-    return _pending(request, _("Operations"), "arrow-bar-to-right")
-
-
-@fleet_access_required
 def settings(request):
     if not capabilities(request).can_view_settings:
         raise PermissionDenied

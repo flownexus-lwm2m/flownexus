@@ -1,0 +1,67 @@
+{% load i18n ui %}{# Upload and Delete dialogs of the Images tab (superusers); expects upload (fleet.forms.FirmwareUploadForm). A delete trigger carries data-version and data-active (active updates in every site). #}
+<div class="modal modal-blur fade" id="fleet-upload-dialog" tabindex="-1" aria-labelledby="fleet-upload-title" aria-hidden="true"{% if upload_open %} data-ui-open{% endif %}>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:firmware-upload' %}" enctype="multipart/form-data" data-fleet-upload novalidate>
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title" id="fleet-upload-title">{% translate "Upload firmware image" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        {% for error in upload.non_field_errors %}<div class="fnx-callout fnx-tone-error">{% icon "alert-triangle" %}<div class="fnx-callout-body">{{ error }}</div></div>{% endfor %}
+        <div class="mb-3">
+          <label class="form-label" for="fleet-upload-version">{% translate "Version" %}</label>
+          <input class="form-control fnx-code{% if upload.version.errors %} is-invalid{% endif %}" id="fleet-upload-version" name="version" value="{{ upload.version.value|default:'' }}" autocomplete="off" required maxlength="{{ upload.fields.version.max_length }}" aria-describedby="fleet-upload-version-hint"{% if upload.version.errors %} aria-invalid="true"{% endif %}>
+          <div class="invalid-feedback">{% for error in upload.version.errors %}{{ error }} {% endfor %}</div>
+          <div class="form-hint" id="fleet-upload-version-hint">{% translate "Exactly the version the endpoint reports in 3/0/3 after the update. flownexus compares both to confirm the update." %}</div>
+        </div>
+        <div>
+          <label class="form-label" for="fleet-upload-file">{% translate "Image file" %}</label>
+          <input class="form-control{% if upload.file.errors %} is-invalid{% endif %}" type="file" id="fleet-upload-file" name="file" required data-fleet-max-size="1048576" data-fleet-size-error="{% translate 'The file is larger than 1 MB.' %}" data-fleet-empty-error="{% translate 'The file is empty.' %}" aria-describedby="fleet-upload-file-hint"{% if upload.file.errors %} aria-invalid="true"{% endif %}>
+          <div class="invalid-feedback" data-fleet-file-error>{% for error in upload.file.errors %}{{ error }} {% endfor %}</div>
+          <div class="form-hint" id="fleet-upload-file-hint">{% translate "Signed image, at most 1 MB. Endpoints download it through the package URI (5/0/1)." %}</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% icon "cloud-upload" %}{% translate "Upload" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal modal-blur fade" id="fleet-delete-dialog" tabindex="-1" aria-labelledby="fleet-delete-title" aria-hidden="true" data-fleet-delete>
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <div class="modal-content">
+      <form id="fleet-delete-form" method="post" action="{% url 'fleet:firmware-delete' %}">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="" data-fleet-field="version">
+        <input type="hidden" name="next" value="{{ next }}">
+      </form>
+      <div class="modal-header">
+        <h2 class="modal-title" id="fleet-delete-title">{% blocktranslate %}Delete image <span data-fleet-text="version"></span>?{% endblocktranslate %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0" data-fleet-when="ok">{% blocktranslate %}New updates can no longer use <span class="fnx-code" data-fleet-text="version"></span>. Its update history stays, and a superuser can restore it with "Show deleted".{% endblocktranslate %}</p>
+        <div class="fnx-callout fnx-tone-warning mb-0" data-fleet-when="blocked" hidden>
+          {% icon "alert-triangle" %}
+          <div class="fnx-callout-body">
+            <div class="fnx-callout-title" data-fleet-plural="one">{% blocktranslate %}An active update uses <span class="fnx-code" data-fleet-text="version"></span>{% endblocktranslate %}</div>
+            <div class="fnx-callout-title" data-fleet-plural="other" hidden>{% blocktranslate %}<span data-fleet-text="active"></span> active updates use <span class="fnx-code" data-fleet-text="version"></span>{% endblocktranslate %}</div>
+            <div>{% translate "Delete it when they have finished or are cancelled. Images are shared, so updates in every site count." %}</div>
+            {% url "fleet:firmware-updates" as updates_url %}
+            {% if all_sites %}<a href="{{ updates_url }}?status=active" data-fleet-fw-url="{{ updates_url }}?status=active">{% translate "View active updates" %}</a>
+            {% elif can_switch_all %}<form method="post" action="{% url 'ui:switch_site' %}">{% csrf_token %}<input type="hidden" name="site" value="all"><input type="hidden" name="next" value="{{ updates_url }}?status=active" data-fleet-fw-url="{{ updates_url }}?status=active"><button type="submit" class="btn btn-link p-0">{% translate "View active updates in all sites" %}</button></form>
+            {% else %}<a href="{{ updates_url }}?status=active" data-fleet-fw-url="{{ updates_url }}?status=active">{% translate "View active updates" %}</a>{% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal" data-fleet-when="ok">{% translate "Cancel" %}</button>
+        <button type="button" class="btn" data-bs-dismiss="modal" data-fleet-when="blocked" hidden>{% translate "Close" %}</button>
+        <button type="submit" class="btn btn-danger" form="fleet-delete-form" data-fleet-when="ok">{% icon "trash" %}{% translate "Delete image" %}</button>
+      </div>
+    </div>
+  </div>
+</div>

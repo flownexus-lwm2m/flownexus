@@ -1,0 +1,16 @@
+{% extends "fleet/base.html" %}
+{% load i18n ui %}
+
+{% block title %}{% translate "Operations" %}{% endblock %}
+{% block page_title %}{% translate "Operations" %}{% endblock %}
+
+{% block content %}
+<p class="fnx-muted fnx-panel-note">{% blocktranslate with scope=scope_name %}Writes, executes, and firmware update steps sent to endpoints in {{ scope }}, with who created them.{% endblocktranslate %}</p>
+<div class="fnx-op-tiles mb-3" role="group" aria-label="{% translate 'Operation summary' %}">
+  {% for tile in tiles.items %}{% include "fleet/partials/summary_tile.html" %}{% endfor %}
+</div>
+<div class="card">
+  {% include "fleet/partials/operation_filters.html" %}
+  <div id="ops-list">{% include "fleet/partials/operation_list.html" %}</div>
+</div>
+{% endblock %}

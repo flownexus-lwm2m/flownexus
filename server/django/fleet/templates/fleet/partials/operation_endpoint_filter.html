@@ -1,0 +1,5 @@
+{% load i18n %}{# Endpoint filter of the fleet Operations page; expects ops (fleet.operations.OperationList). #}
+<select class="form-select fnx-filter-wide" name="endpoint" aria-label="{% translate 'Endpoint' %}">
+  <option value="">{% translate "All endpoints" %}</option>
+  {% for name in ops.endpoint_options %}<option value="{{ name }}"{% if name == ops.endpoint %} selected{% endif %}>{{ name }}</option>{% endfor %}
+</select>
