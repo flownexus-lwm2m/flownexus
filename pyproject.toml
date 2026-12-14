@@ -6,7 +6,7 @@
 
 [project]
 name = "flownexus"
-version = "0.1.0"
+version = "0.6.0"
 description = "Local-first IoT framework using LwM2M protocol"
 readme = "README.rst"
 requires-python = ">=3.14"

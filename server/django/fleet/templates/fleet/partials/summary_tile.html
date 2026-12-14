@@ -1,0 +1,18 @@
+{% load ui %}{% if tiles.mode == "link" %}
+<a class="card fnx-stat fnx-stat-{{ tile.key }} card-link" href="{{ tile.href }}" title="{{ tile.title }}">
+  <span class="fnx-stat-label">{% if tile.icon %}{% icon tile.icon "fnx-tone-"|add:tile.tone %}{% endif %}<span class="fnx-stat-label-text">{{ tile.label }}</span></span>
+  <span class="fnx-stat-go" aria-hidden="true">{% icon tile.go_icon %}</span>
+  <span class="fnx-stat-figure"><span class="fnx-stat-value">{{ tile.value }}</span>{% if tile.sub %}<span class="fnx-stat-sub">{{ tile.sub }}</span>{% endif %}</span>
+  {% if tile.share is not None %}<span class="progress card-progress" aria-hidden="true"><span class="progress-bar fnx-tone-{{ tile.tone }}" data-ui-width="{{ tile.share|stringformat:'.2f' }}"></span></span>{% endif %}
+</a>
+{% else %}
+<div class="card fnx-stat fnx-stat-{{ tile.key }} fnx-stat-filter{% if tile.pressed %} fnx-stat-pressed{% endif %}" title="{{ tile.title }}">
+  <span class="fnx-stat-label">{% if tile.icon %}{% icon tile.icon "fnx-tone-"|add:tile.tone %}{% endif %}<a class="fnx-stat-label-text fnx-stat-main stretched-link" href="{{ tile.href }}"{% if tile.pressed %} aria-current="true"{% endif %}>{{ tile.label }}</a></span>
+  <span class="fnx-stat-go" aria-hidden="true">{% if tile.go_icon %}{% icon tile.go_icon %}{% endif %}</span>
+  <span class="fnx-stat-figure">
+    <span class="fnx-stat-value">{{ tile.value }}</span>
+    {% if tile.sub_link %}<a class="fnx-stat-sub fnx-stat-subbtn" href="{{ tile.sub_link.href }}" title="{{ tile.sub_link.title }}"{% if tile.sub_link.pressed %} aria-current="true"{% endif %}><span class="fnx-stat-subbtn-text">{{ tile.sub }}</span>{% icon tile.sub_link.icon %}</a>{% elif tile.sub %}<span class="fnx-stat-sub">{{ tile.sub }}</span>{% endif %}
+  </span>
+  {% if tile.share is not None %}<span class="progress card-progress" aria-hidden="true"><span class="progress-bar fnx-tone-{{ tile.tone }}" data-ui-width="{{ tile.share|stringformat:'.2f' }}"></span></span>{% endif %}
+</div>
+{% endif %}

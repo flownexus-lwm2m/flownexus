@@ -13,4 +13,4 @@ class SampleAppConfig(CustomerAppConfig):
     verbose_name = "Sample App"
     slug = "sample"
     default = True
-    theme_primary = "teal"
+    theme_css = "sample_app/theme.css"

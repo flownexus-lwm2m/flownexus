@@ -1,15 +1,19 @@
-{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
-<html lang="{{ LANGUAGE_CODE }}" data-bs-theme="auto"{% block theme_attrs %}{% if ui_app.theme_primary %} data-bs-theme-primary="{{ ui_app.theme_primary }}"{% endif %}{% if ui_app.theme_base %} data-bs-theme-base="{{ ui_app.theme_base }}"{% endif %}{% endblock %}>
+{% load static i18n ui %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}" data-bs-theme="light"{% if ui_all_sites %} data-fnx-scope="all"{% endif %}>
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <meta name="ui-login-url" content="{% url 'login' %}">
+    <meta name="ui-icons" content="{% static 'vendor/tabler-icons/tabler-sprite.svg' %}">
     <title>{% block title %}{% endblock %} - {% block brand_name %}{% firstof ui_app.verbose_name "flownexus" %}{% endblock %}</title>
-    <link rel="icon" href="{% block favicon %}{% static 'img/flownexus_favicon.svg' %}{% endblock %}" type="image/svg+xml">
+    <link rel="icon" href="{% block favicon %}{% static 'ui/flownexus-mark.svg' %}{% endblock %}" type="image/svg+xml">
     <link rel="stylesheet" href="{% static 'vendor/tabler/tabler.min.css' %}">
+    <link rel="stylesheet" href="{% static 'ui/tokens.css' %}">
     <link rel="stylesheet" href="{% static 'ui/ui.css' %}">
-    <script src="{% static 'vendor/tabler/tabler-theme.min.js' %}"></script>
+    {% if ui_app.theme_css %}<link rel="stylesheet" href="{% static ui_app.theme_css %}">{% endif %}
+    {% block styles %}{% endblock %}
+    <script src="{% static 'ui/theme.js' %}"></script>
     <script src="{% static 'vendor/htmx/htmx.min.js' %}" defer></script>
     <script src="{% static 'vendor/htmx-ext-sse/sse.min.js' %}" defer></script>
     <script src="{% static 'vendor/tabler/tabler.min.js' %}" defer></script>
@@ -21,45 +25,61 @@
     <a class="visually-hidden-focusable" href="#main">{% translate "Skip to content" %}</a>
     <div class="page">
       {% block sidebar %}
-      <aside class="navbar navbar-vertical navbar-expand-lg">
+      <aside class="navbar navbar-vertical navbar-expand-lg fnx-sidebar" aria-label="{% translate 'Main navigation' %}">
         <div class="container-fluid">
-          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#ui-sidebar" aria-controls="ui-sidebar" aria-expanded="false" aria-label="{% translate 'Toggle navigation' %}">
-            <span class="navbar-toggler-icon"></span>
-          </button>
-          <div class="navbar-brand navbar-brand-autodark">
+          <div class="navbar-brand">
             {% block brand %}
-            <a href="{% block brand_url %}{% firstof ui_app.url '/' %}{% endblock %}" class="text-reset text-decoration-none">
-              {% if ui_app.logo %}<img src="{% static ui_app.logo %}" alt="{{ ui_app.verbose_name }}" class="navbar-brand-image">{% else %}{% firstof ui_app.verbose_name "flownexus" %}{% endif %}
+            <a class="fnx-brand" href="{% block brand_url %}{% firstof ui_home_url '/' %}{% endblock %}">
+              {% if ui_app.logo %}<img src="{% static ui_app.logo %}" alt="">{% else %}<img src="{% static 'ui/flownexus-mark.svg' %}" alt="">{% endif %}{% firstof ui_app.verbose_name "flownexus" %}
             </a>
             {% endblock %}
           </div>
           <div class="collapse navbar-collapse" id="ui-sidebar">
-            {% block site_switcher %}{% include "ui/partials/site_switcher.html" %}{% endblock %}
-            <ul class="navbar-nav pt-lg-3">
+            <ul class="navbar-nav">
               {% block navigation %}{% endblock %}
             </ul>
+            <div class="fnx-sidebar-foot">
+              <ul class="navbar-nav">
+                {% block navigation_bottom %}{% endblock %}
+              </ul>
+              <div class="fnx-version">flownexus {{ ui_version }}</div>
+            </div>
           </div>
         </div>
       </aside>
       {% endblock %}
       <div class="page-wrapper">
-        <header class="navbar navbar-expand-md d-print-none">
-          <div class="container-xl">
-            <div class="navbar-nav flex-row align-items-center order-md-last ms-auto gap-3">
+        <header class="navbar navbar-expand d-print-none fnx-topbar">
+          <div class="container-fluid fnx-topbar-inner">
+            <button class="navbar-toggler fnx-topbar-toggler d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#ui-sidebar" aria-controls="ui-sidebar" aria-expanded="false" aria-label="{% translate 'Toggle navigation' %}">
+              <span class="navbar-toggler-icon"></span>
+            </button>
+            <a class="fnx-topbar-mark d-lg-none" href="{% firstof ui_home_url '/' %}" aria-label="{% translate 'Home' %}">
+              {% if ui_app.logo %}<img src="{% static ui_app.logo %}" alt="">{% else %}<img src="{% static 'ui/flownexus-mark.svg' %}" alt="">{% endif %}
+            </a>
+            <div class="fnx-topbar-site">
+              {% block site_switcher %}{% include "ui/partials/site_switcher.html" %}{% endblock %}
+            </div>
+            <div class="navbar-nav flex-row align-items-center ms-auto gap-3 flex-none fnx-topbar-end">
               {% include "ui/partials/live_status.html" %}
               {% block user_menu %}{% include "ui/partials/user_menu.html" %}{% endblock %}
             </div>
           </div>
         </header>
+        {% block banner %}{% endblock %}
         {% block page_header %}
         <div class="page-header d-print-none">
-          <div class="container-xl">
-            <h1 class="page-title">{% block page_title %}{% endblock %}</h1>
+          <div class="container-fluid fnx-container">
+            {% block breadcrumbs %}{% endblock %}
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <h1 class="page-title{% block page_title_class %}{% endblock %}">{% block page_title %}{% endblock %}</h1>
+              <div class="ms-auto d-flex flex-wrap gap-2">{% block page_actions %}{% endblock %}</div>
+            </div>
           </div>
         </div>
         {% endblock %}
         <main class="page-body" id="main">
-          <div class="container-xl">
+          <div class="container-fluid fnx-container">
             {% block content %}{% endblock %}
           </div>
         </main>

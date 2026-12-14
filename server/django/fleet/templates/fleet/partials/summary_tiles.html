@@ -1,0 +1,9 @@
+{% load i18n %}{# Expects tiles (fleet.summary.SummaryTiles). #}
+{% if tiles.mode == "link" %}<nav class="fnx-summary" aria-label="{% translate 'Endpoint summary' %}">{% else %}<div class="fnx-summary">{% endif %}
+  <div class="fnx-summary-states" role="group" aria-label="{% translate 'Connection state' %}">
+    {% for tile in tiles.states %}{% include "fleet/partials/summary_tile.html" %}{% endfor %}
+  </div>
+  <div class="fnx-summary-signals" role="group" aria-label="{% translate 'Anomalies' %}">
+    {% include "fleet/partials/summary_tile.html" with tile=tiles.anomaly %}
+  </div>
+{% if tiles.mode == "link" %}</nav>{% else %}</div>{% endif %}

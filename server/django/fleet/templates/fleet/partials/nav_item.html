@@ -1,0 +1,8 @@
+{% load i18n ui %}{% if entry.group_heading %}<li class="nav-item" role="presentation"><div class="fnx-nav-group">{{ entry.group_heading }}</div></li>{% endif %}
+<li class="nav-item{% if entry.active %} active{% endif %}">
+  <a class="nav-link{% if entry.active %} active{% endif %}" href="{{ entry.url }}"{% if entry.active %} aria-current="page"{% endif %} data-ui-nav="{{ entry.item.id }}">
+    <span class="nav-link-icon">{% icon entry.item.icon %}</span>
+    <span class="nav-link-title">{{ entry.item.label }}</span>
+    {% if entry.item.soon %}<span class="fnx-tab-soon fnx-nav-soon" title="{% translate 'Placeholder: planned, no content yet' %}">{% translate "Soon" %}</span>{% endif %}
+  </a>
+</li>

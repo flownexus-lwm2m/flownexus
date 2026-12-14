@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -11,7 +12,20 @@ from django.views.decorators.http import require_POST
 from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata.models import Site, SiteMembership
 
+from . import customer_apps
+from .access import has_fleet_access, is_site_member
+
 ALL_SITES_KEY = "all"
+
+
+def home(request):
+    """Redirect authenticated users to their shell: Fleet if permitted, else first customer app."""
+    if has_fleet_access(request):
+        return redirect("fleet:index")
+    if is_site_member(request):
+        if installed := customer_apps.installed():
+            return redirect(installed[0].url)
+    raise PermissionDenied
 
 
 @require_POST

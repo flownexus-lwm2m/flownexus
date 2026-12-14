@@ -193,6 +193,7 @@ LOGGING = {
 # Application definition
 
 INSTALLED_APPS = [
+    "ui",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -202,7 +203,6 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "sensordata",
-    "ui",
     "frontend",
     "fleet",
     "api",
@@ -261,6 +261,7 @@ TEMPLATES = [
                 "frontend.context_processors.version",
                 "frontend.context_processors.site_context",
                 "ui.context_processors.ui",
+                "fleet.context_processors.fleet",
             ],
         },
     },

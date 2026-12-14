@@ -32,8 +32,7 @@ class CustomerAppConfig(AppConfig):
 
     slug: str = ""
     urlconf: str = ""
-    theme_primary: str = ""
-    theme_base: str = ""
+    theme_css: str = ""
     logo: str = ""
 
     def ready(self):

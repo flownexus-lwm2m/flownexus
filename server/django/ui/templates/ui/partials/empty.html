@@ -1,0 +1,12 @@
+{% load i18n ui %}{% if size == "row" %}<tr><td colspan="{{ colspan }}">{% elif size == "card" %}<div class="card">{% endif %}
+<div class="{% if size == 'widget' %}fnx-widget-empty{% else %}empty{% if size == 'row' %} py-5{% endif %}{% endif %}">
+  <div class="fnx-empty-icon">{% if tone %}{% icon icon "fnx-tone-"|add:tone %}{% else %}{% icon icon %}{% endif %}</div>
+  <p class="{% if size == 'widget' %}fnx-widget-empty-title{% else %}empty-title{% endif %}">{{ title }}{% if soon %} <span class="fnx-tab-soon" title="{% translate 'Placeholder: planned, no content yet' %}">{% translate "Soon" %}</span>{% endif %}</p>
+  {% if text %}<p class="{% if size == 'widget' %}fnx-widget-empty-text{% else %}empty-subtitle text-secondary{% endif %}">{{ text }}</p>{% endif %}
+  {% if items %}<ul class="list-unstyled text-secondary small mb-4">{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+  {% if note %}<p class="text-secondary small mb-2">{{ note }}</p>{% endif %}
+  {% if actions %}<div class="empty-action d-flex flex-wrap justify-content-center gap-2{% if note %} mt-0{% endif %}">
+    {% for action in actions %}<a href="{{ action.url }}" class="btn{% if action.primary %} btn-primary{% endif %}">{% if action.icon %}{% icon action.icon %}{% endif %}{{ action.label }}</a>{% endfor %}
+  </div>{% endif %}
+</div>
+{% if size == "row" %}</td></tr>{% elif size == "card" %}</div>{% endif %}

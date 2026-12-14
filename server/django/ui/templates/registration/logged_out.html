@@ -1,0 +1,14 @@
+{% extends "ui/auth_base.html" %}
+{% load i18n %}
+
+{% block title %}{% translate "Logged out" %}{% endblock %}
+
+{% block content %}
+<div class="card card-md">
+  <div class="card-body text-center">
+    <h1 class="h2 mb-3">{% translate "You have been logged out" %}</h1>
+    <p class="text-secondary mb-4">{% translate "Sign in again to continue." %}</p>
+    <a class="btn btn-primary w-100" href="{% url 'login' %}">{% translate "Log in again" %}</a>
+  </div>
+</div>
+{% endblock %}

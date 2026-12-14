@@ -10,6 +10,7 @@
 Each package in vendor_frontend.json is downloaded as an npm tarball, checked against the
 pinned and the registry ``dist.integrity`` (sha512), and only the listed files
 plus the license are written to ``server/django/staticfiles/vendor/<dir>/``.
+A ``sprite`` entry merges the listed SVG icons into one sprite of ``<symbol id="tabler-<name>">``.
 The vendor directory is rebuilt from scratch, so removed files disappear.
 sourceMappingURL comments are stripped because the source maps are not vendored.
 
@@ -39,6 +40,8 @@ SOURCE_MAP_RE = re.compile(
     rb"^[ \t]*(?://[#@] sourceMappingURL=[^\r\n]*|/\*[#@] sourceMappingURL=[^*]*\*/)[ \t]*\r?\n?",
     re.MULTILINE,
 )
+SVG_RE = re.compile(r"<svg(?P<attrs>[^>]*)>(?P<body>.*)</svg>", re.DOTALL)
+BOUNDING_PATH_RE = re.compile(r'<path stroke="none" d="M0 0h24v24H0z" fill="none"\s*/>')
 
 
 def fetch(url: str) -> bytes:
@@ -63,6 +66,32 @@ def read_member(archive: tarfile.TarFile, name: str) -> bytes:
     return archive.extractfile(member).read()
 
 
+def symbol(name: str, svg: str) -> str:
+    """Turn a Tabler outline icon into a sprite symbol; the stroke width comes from CSS."""
+    match = SVG_RE.fullmatch(svg.strip())
+    if not match or 'viewBox="0 0 24 24"' not in match["attrs"]:
+        raise SystemExit(f"icon {name}: unexpected SVG markup")
+    body = re.sub(r">\s+<", "><", BOUNDING_PATH_RE.sub("", match["body"]).strip())
+    return (
+        f'<symbol id="tabler-{name}" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" '
+        f'stroke-linecap="round" stroke-linejoin="round">{body}</g></symbol>'
+    )
+
+
+def sprite(archive: tarfile.TarFile, entry: dict) -> bytes:
+    spec = entry["sprite"]
+    lines = [
+        f"<!-- {entry['package']}@{entry['version']}, MIT, see LICENSE -->",
+        '<svg xmlns="http://www.w3.org/2000/svg">',
+        *(
+            symbol(name, read_member(archive, spec["source"].format(name)).decode())
+            for name in spec["icons"]
+        ),
+        "</svg>",
+    ]
+    return "\n".join(lines).encode() + b"\n"
+
+
 def vendor(entry: dict, target: Path) -> None:
     name, version = entry["package"], entry["version"]
     meta = registry_metadata(name, version)
@@ -76,6 +105,8 @@ def vendor(entry: dict, target: Path) -> None:
         raise SystemExit(f"{name}@{version}: tarball does not match its integrity")
 
     names = [Path(path).name for path in entry["files"]]
+    if "sprite" in entry:
+        names.append(entry["sprite"]["output"])
     if len(set(names)) != len(names) or "LICENSE" in names or "VERSION" in names:
         raise SystemExit(f"{name}@{version}: two files map to the same target name")
     out = target / entry["dir"]
@@ -86,6 +117,8 @@ def vendor(entry: dict, target: Path) -> None:
             if path.endswith((".js", ".css")):
                 data = SOURCE_MAP_RE.sub(b"", data)
             (out / Path(path).name).write_bytes(data)
+        if "sprite" in entry:
+            (out / entry["sprite"]["output"]).write_bytes(sprite(archive, entry))
         if "license" in entry:
             (out / "LICENSE").write_bytes(read_member(archive, entry["license"]))
     if "license_url" in entry:

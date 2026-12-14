@@ -1,0 +1,10 @@
+{% extends "fleet/base.html" %}
+{% load i18n ui %}
+
+{% block title %}{{ title }}{% endblock %}
+{% block page_title_class %} fnx-title-soon{% endblock %}
+{% block page_title %}{{ title }}<span class="fnx-tab-soon" title="{% translate 'Placeholder: planned, no content yet' %}">{% translate "Soon" %}</span>{% endblock %}
+
+{% block content %}
+{% empty_state icon heading text items=items note=note actions=actions %}
+{% endblock %}

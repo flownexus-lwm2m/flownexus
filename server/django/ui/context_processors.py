@@ -12,6 +12,7 @@ from sensordata.models import SiteMembership
 
 from . import customer_apps
 from .access import has_fleet_access, site_role
+from .version import app_version
 from .views import ALL_SITES_KEY
 
 
@@ -21,6 +22,8 @@ def _client_strings() -> dict[str, str]:
         "permissionDenied": _("You do not have permission for this action."),
         "networkError": _("The server cannot be reached. The page shows the last loaded data."),
         "close": _("Close"),
+        "justNow": _("just now"),
+        "liveStoppedSince": _("Live updates stopped since %(time)s"),
     }
 
 
@@ -53,9 +56,30 @@ def _shells(request, current_app) -> list[dict]:
     return shells
 
 
+def _home_url(namespaces: list[str], current_app) -> str:
+    if current_app is not None:
+        return current_app.url
+    if namespaces[:1] == ["fleet"]:
+        try:
+            return reverse("fleet:index")
+        except NoReverseMatch:
+            pass
+    return "/"
+
+
+def _profile_url(request) -> str:
+    """Fleet users open the fleet profile; customer users change their password."""
+    if has_fleet_access(request):
+        try:
+            return reverse("fleet:profile")
+        except NoReverseMatch:
+            pass
+    return reverse("password_change")
+
+
 def ui(request):
     """Provide shell, site, and role context to the templates of the ui base."""
-    context = {"ui_client_strings": _client_strings()}
+    context = {"ui_client_strings": _client_strings(), "ui_version": app_version()}
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return context
@@ -77,6 +101,9 @@ def ui(request):
     context.update(
         {
             "ui_app": current_app,
+            "ui_home_url": _home_url(namespaces, current_app),
+            "ui_all_sites": current_key == ALL_SITES_KEY,
+            "ui_profile_url": _profile_url(request),
             "ui_site_choices": choices if len(choices) > 1 else [],
             "ui_current_site_key": current_key,
             "ui_current_site_label": current_label,

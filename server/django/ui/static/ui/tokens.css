@@ -1,0 +1,162 @@
+/* flownexus design tokens. Pages and customer apps set --fnx-*; the mapping block at the end
+   translates them onto Tabler 1.8 variables. A customer app overrides tokens in its theme_css.
+   Color rules: ui/COLOR-GUIDE.md. */
+
+@font-face {
+  font-family: "InterVariable";
+  src: url("fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Accent: primary actions, active nav, focus, selection. Not for status. Light-mode usage
+     (fill, redundant indicator, focus ring, text): see COLOR-GUIDE.md "Accent in light mode". */
+  --fnx-accent: #f59d18; /* bestsensor.de brand orange */
+  --fnx-accent-rgb: 245, 157, 24;
+  --fnx-accent-soft: color-mix(in oklab, var(--fnx-accent) 12%, transparent);
+  /* Derived in oklch (lower L, chroma capped to the sRGB gamut at that L), not by mixing with
+     black, which turns orange muddy brown. Text: >= 4.5:1 on card and on --fnx-accent-soft. */
+  --fnx-accent-text: light-dark(oklch(from var(--fnx-accent) min(l, 0.5) min(c, 0.11) h), oklch(from var(--fnx-accent) max(l, 0.78) c h));
+  /* Focus ring: 2px outline outside a 1px inner line that gives >= 3:1 on any surface. Light: accent.
+     Dark: near-white, so focus never looks like the orange active ring. */
+  --fnx-focus-ring: light-dark(var(--fnx-accent), oklch(96% 0 0));
+  --fnx-focus-inner: light-dark(oklch(21% 0 0), oklch(14.5% 0 0));
+  /* Link: body text, 1px neutral underline (>= 3:1). Hover: 2px accent underline, text in --fnx-accent-text. */
+  --fnx-link-underline: var(--fnx-control-border);
+  --fnx-link-underline-hover: var(--fnx-accent);
+  --fnx-link-hover-text: var(--fnx-accent-text);
+  /* Filled accent (btn-primary, active page): fill, hover fill and the text on it. */
+  --fnx-accent-hover: oklch(from var(--fnx-accent) calc(l - 0.06) c h);
+  --fnx-accent-fg: oklch(21% 0 0);
+
+  /* Neutral base: one hue/chroma pair drives every grey. */
+  /* Light greys: faintly warm; cards stay white. Dark greys: lifted and slightly warm (towards
+     gruvbox) for softer contrast; text stays >= 12:1. */
+  --fnx-n-h: 75;
+  --fnx-n-c: 0.004;
+  --fnx-nd-h: 75;
+  --fnx-nd-c: 0.006;
+  /* Surface scale, light low to high: sidebar < muted < page < card = topbar.
+     Dark: sidebar < page < card = topbar < muted (table header, clearly above the card). */
+  --fnx-surface-sidebar: light-dark(oklch(95% var(--fnx-n-c) var(--fnx-n-h)), oklch(17% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-surface-page: light-dark(oklch(97.6% var(--fnx-n-c) var(--fnx-n-h)), oklch(20.5% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-surface-card: light-dark(oklch(100% 0 0), oklch(24.5% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-surface-topbar: var(--fnx-surface-card);
+  --fnx-surface-muted: light-dark(oklch(96.4% var(--fnx-n-c) var(--fnx-n-h)), oklch(30% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-border: light-dark(oklch(91.5% var(--fnx-n-c) var(--fnx-n-h)), oklch(35% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-text: light-dark(oklch(26% var(--fnx-n-c) var(--fnx-n-h)), oklch(91% calc(2 * var(--fnx-nd-c)) var(--fnx-nd-h)));
+  --fnx-text-muted: light-dark(oklch(50% var(--fnx-n-c) var(--fnx-n-h)), oklch(75% var(--fnx-nd-c) var(--fnx-nd-h)));
+  /* Non-text neutrals that identify a control (checkbox border, inactive sort icon): >= 3:1 on
+     card and on the table header (--fnx-surface-muted). */
+  --fnx-control-border: light-dark(oklch(60% var(--fnx-n-c) var(--fnx-n-h)), oklch(63% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-icon-subtle: var(--fnx-control-border);
+
+  /* Sidebar follows the theme, one step below the page. */
+  --fnx-sidebar-bg: var(--fnx-surface-sidebar);
+  --fnx-sidebar-fg: light-dark(oklch(37% var(--fnx-n-c) var(--fnx-n-h)), oklch(80% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-sidebar-fg-active: light-dark(var(--fnx-text), oklch(98% 0 0));
+  --fnx-sidebar-muted: light-dark(oklch(49% var(--fnx-n-c) var(--fnx-n-h)), oklch(68% var(--fnx-nd-c) var(--fnx-nd-h)));
+  --fnx-sidebar-hover: light-dark(oklch(0% 0 0 / 0.05), oklch(100% 0 0 / 0.06));
+  /* Active and selected: neutral surface; the accent only marks it (indicator, icon). */
+  --fnx-sidebar-active-bg: light-dark(var(--fnx-surface-card), oklch(100% 0 0 / 0.07));
+  --fnx-sidebar-border: light-dark(var(--fnx-border), oklch(100% 0 0 / 0.07));
+
+  --fnx-selected-bg: light-dark(var(--fnx-accent-soft), oklch(100% 0 0 / 0.07));
+  /* Neutral notice ("All sites" scope banner): no status or accent hue. */
+  --fnx-notice-bg: var(--fnx-surface-muted);
+  --fnx-notice-icon: var(--fnx-text-muted);
+
+  /* Layout: full width, left-aligned; content never centred. */
+  --fnx-page-pad: 1.5rem;
+  --fnx-content-max: 1920px;
+
+  --fnx-radius-sm: 4px;
+  --fnx-radius: 6px;
+  --fnx-radius-lg: 10px;
+
+  /* Elevation: resting card, hovered tile, mobile nav drawer. */
+  --fnx-shadow-card: 0 1px 2px oklch(0% 0 0 / 0.04);
+  --fnx-shadow-hover: 0 1px 6px 0 color-mix(in oklab, var(--tblr-shadow-color, black) 20%, transparent);
+  --fnx-shadow-drawer: 0 12px 24px oklch(0% 0 0 / 0.12);
+  /* Hairline ring (inset box-shadow) that keeps light chart segments visible on the card. */
+  --fnx-hairline: light-dark(oklch(0% 0 0 / 0.1), oklch(100% 0 0 / 0.06));
+
+  --fnx-font-system: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --fnx-font-inter: "InterVariable", var(--fnx-font-system);
+  --fnx-font: var(--fnx-font-inter);
+  --fnx-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Status: fixed meaning in every view; never changed by a palette. See COLOR-GUIDE.md.
+     -text: labels in pills, badges and text (>= 4.5:1). -ui: icons, dots, strips and chart
+     status segments (>= 3:1 on card, page and pill tint). -bg: the pill tint. Light -ui values
+     are brighter and more saturated than Tabler -text; dark mode keeps -text for both. */
+  --fnx-status-ok-text: var(--tblr-green-text);
+  --fnx-status-ok-ui: light-dark(oklch(60% 0.17 148), var(--tblr-green-text));
+  --fnx-status-ok-bg: var(--tblr-green-lt);
+  --fnx-status-sleeping-text: var(--tblr-azure-text);
+  --fnx-status-sleeping-ui: light-dark(oklch(60% 0.15 245), var(--tblr-azure-text));
+  --fnx-status-sleeping-bg: var(--tblr-azure-lt);
+  --fnx-status-error-text: var(--tblr-red-text);
+  --fnx-status-error-ui: light-dark(oklch(60% 0.215 27), var(--tblr-red-text));
+  --fnx-status-error-bg: var(--tblr-red-lt);
+  --fnx-status-progress-text: var(--tblr-purple-text);
+  --fnx-status-progress-ui: light-dark(oklch(57% 0.21 305), var(--tblr-purple-text));
+  --fnx-status-progress-bg: var(--tblr-purple-lt);
+  /* Tabler has no --tblr-gray-text: grey is the secondary text colour. */
+  --fnx-status-unknown-text: var(--tblr-secondary-color);
+  --fnx-status-unknown-ui: light-dark(var(--fnx-control-border), var(--tblr-secondary-color));
+  --fnx-status-unknown-bg: var(--tblr-secondary-lt);
+  /* Yellow at hue 98, away from the accent (hue 70); always with an icon. -bg is the one
+     warning tint (badges, pills, the "Live updates stopped" pill); text on it is body text. */
+  --fnx-status-warning-text: light-dark(oklch(50% 0.105 98), oklch(84% 0.15 98));
+  --fnx-status-warning-ui: light-dark(oklch(62% 0.13 98), oklch(84% 0.15 98));
+  --fnx-status-warning-fill: oklch(86% 0.17 98);
+  --fnx-status-warning-bg: color-mix(in oklab, var(--fnx-status-warning-fill) 32%, transparent);
+
+  /* Charts (Chart.js reads these via getComputedStyle). No accent, no status hues. */
+  /* Sequential (ordinal, e.g. firmware by recency): 1 = newest/target, then greyer. */
+  --fnx-chart-seq-1: light-dark(oklch(48% 0.1 200), oklch(78% 0.1 200));
+  --fnx-chart-seq-2: light-dark(oklch(60% 0.05 200), oklch(67% 0.05 200));
+  --fnx-chart-seq-3: light-dark(oklch(70% 0.028 200), oklch(57% 0.028 200));
+  --fnx-chart-seq-4: light-dark(oklch(79% 0.014 200), oklch(48% 0.014 200));
+  --fnx-chart-seq-5: light-dark(oklch(87% 0.006 200), oklch(40% 0.006 200));
+  /* Categorical (e.g. HW variants): assign by stable key, never by rank. */
+  --fnx-chart-cat-1: light-dark(oklch(52% 0.09 185), oklch(72% 0.1 185));
+  --fnx-chart-cat-2: light-dark(oklch(58% 0.17 355), oklch(72% 0.14 355));
+  --fnx-chart-cat-3: light-dark(oklch(46% 0.14 280), oklch(68% 0.12 280));
+  --fnx-chart-cat-4: light-dark(oklch(50% 0.075 50), oklch(68% 0.07 50));
+  --fnx-chart-cat-5: light-dark(oklch(62% 0.08 215), oklch(80% 0.08 215));
+  --fnx-chart-cat-6: light-dark(oklch(58% 0.1 120), oklch(76% 0.11 120));
+  /* Unknown, not reported, other: grey, always last; hatched where it is a "no data" bucket. */
+  --fnx-chart-unknown: light-dark(oklch(66% 0 0), oklch(58% 0 0));
+  --fnx-chart-hatch: repeating-linear-gradient(135deg, var(--fnx-chart-unknown) 0 2px, transparent 2px 5px);
+}
+
+/* Mapping onto Tabler. :root[data-bs-theme] outranks Tabler's theme blocks. */
+:root, :root[data-bs-theme] {
+  --tblr-primary: var(--fnx-accent);
+  --tblr-primary-rgb: var(--fnx-accent-rgb);
+  --tblr-primary-fg: var(--fnx-accent-fg);
+  --tblr-primary-text: var(--fnx-accent-text);
+  --tblr-primary-lt: var(--fnx-accent-soft);
+  --tblr-primary-darken: var(--fnx-accent-hover);
+  --tblr-font-sans-serif: var(--fnx-font);
+  --tblr-body-font-family: var(--fnx-font);
+  --tblr-font-monospace: var(--fnx-font-mono);
+  --tblr-body-bg: var(--fnx-surface-page);
+  --tblr-body-color: var(--fnx-text);
+  --tblr-bg-surface: var(--fnx-surface-card);
+  --tblr-bg-surface-secondary: var(--fnx-surface-muted);
+  --tblr-bg-forms: var(--fnx-surface-card);
+  --tblr-border-color: var(--fnx-border);
+  --tblr-border-color-translucent: var(--fnx-border);
+  --tblr-secondary-color: var(--fnx-text-muted);
+  --tblr-link-color: var(--fnx-text);
+  --tblr-link-hover-color: var(--fnx-link-hover-text);
+  --tblr-border-radius-sm: var(--fnx-radius-sm);
+  --tblr-border-radius-md: var(--fnx-radius);
+  --tblr-border-radius: var(--fnx-radius);
+  --tblr-border-radius-lg: var(--fnx-radius-lg);
+}

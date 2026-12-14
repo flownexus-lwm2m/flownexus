@@ -1,0 +1,6 @@
+/* Sample customer app theme overriding flownexus accent tokens (see ui/COLOR-GUIDE.md). */
+:root {
+  --fnx-accent: #0f766e;
+  --fnx-accent-rgb: 15, 118, 110;
+  --fnx-accent-fg: #ffffff;
+}

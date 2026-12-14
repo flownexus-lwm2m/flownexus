@@ -1,0 +1,21 @@
+{% load i18n %}{# Footer of a cursor list; expects page (ui.listing.CursorList). #}
+<div class="fnx-tablefoot">
+  <form method="get" class="d-flex align-items-center gap-2" data-ui-autosubmit>
+    {% for key, values in request.GET.lists %}{% if key != "limit" and key != "cursor" %}{% for value in values %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}{% endif %}{% endfor %}
+    <label class="fnx-muted text-nowrap" for="ui-list-limit">{% translate "Rows per page" %}</label>
+    <select class="form-select form-select-sm" id="ui-list-limit" name="limit">
+      {% for limit in page.limits %}<option value="{{ limit }}"{% if limit == page.limit %} selected{% endif %}>{{ limit }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit" class="btn btn-sm">{% translate "Apply" %}</button></noscript>
+  </form>
+  <nav aria-label="{% translate 'Pages' %}">
+    <ul class="pagination">
+      <li class="page-item{% if not page.previous_url %} disabled{% endif %}">
+        {% if page.previous_url %}<a class="page-link" href="{{ page.previous_url }}" rel="prev">{% translate "Previous" %}</a>{% else %}<span class="page-link">{% translate "Previous" %}</span>{% endif %}
+      </li>
+      <li class="page-item{% if not page.next_url %} disabled{% endif %}">
+        {% if page.next_url %}<a class="page-link" href="{{ page.next_url }}" rel="next">{% translate "Next" %}</a>{% else %}<span class="page-link">{% translate "Next" %}</span>{% endif %}
+      </li>
+    </ul>
+  </nav>
+</div>

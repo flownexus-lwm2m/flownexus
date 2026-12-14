@@ -65,15 +65,17 @@ Django owns:
   ``fleet_role_required`` check ``fleet_access`` and the role in the current
   Site. A customer app is a Django app that registers under the
   ``flownexus.apps`` entry point group with a ``ui.customer_apps.CustomerAppConfig``
-  subclass (``slug``, ``verbose_name``, optional ``urlconf``,
-  ``theme_primary``, ``theme_base``, and ``logo``). The settings add it to
-  ``INSTALLED_APPS``, and core mounts it at ``/apps/<slug>/``.
+  subclass (``slug``, ``verbose_name``, optional ``urlconf``, ``theme_css``,
+  and ``logo``). The settings add it to ``INSTALLED_APPS``, and core mounts it
+  at ``/apps/<slug>/``.
 - **Live update client:** Partials refresh on ``hx-trigger="sse:<topic>,
   ui:resync from:body"``. ``ui.js`` fires ``ui:resync`` on a server
   ``resync`` event and after a stream reconnects. When a stream stays
   disconnected for 7 s (longer than the 5 s server ``retry``, so a normal
-  stream rollover shows no indicator), it shows "Live updates paused" and fires
-  ``ui:resync`` every 30 s.
+  stream rollover shows no indicator), it shows "Reconnecting…" and fires
+  ``ui:resync`` every 30 s. After a 4xx / expired-session response or 5 min of
+  failures, it stops retrying and shows "Live updates stopped since HH:MM" with
+  a Reload button.
 
 Celery Worker and Valkey
 ........................

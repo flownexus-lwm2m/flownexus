@@ -4,19 +4,30 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import html
+import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from django.apps import apps
 from django.core.exceptions import ImproperlyConfigured
-from django.template import Context, Template
+from django.template import Context, Template, TemplateSyntaxError
+from django.template.loader import get_template
+from django.test import RequestFactory
 from django.urls import reverse
 
-from sensordata.factories import SiteFactory, SiteMembershipFactory, UserFactory
-from sensordata.models import SiteMembership
-from ui import app_discovery, customer_apps
+from sensordata.factories import (
+    EndpointFactory,
+    SiteFactory,
+    SiteMembershipFactory,
+    UserFactory,
+)
+from sensordata.models import Endpoint, SiteMembership
+from sensordata.pagination import Listing, Ordering, SortKey
+from ui import app_discovery, customer_apps, formatting, listing, states, version
 from ui.customer_apps import CustomerAppConfig
 
 Role = SiteMembership.Role
@@ -139,7 +150,8 @@ class TestCustomerApps:
         assert response.status_code == 200
         assert "ui/base.html" in [t.name for t in response.templates]
         content = response.content.decode()
-        assert 'data-bs-theme-primary="teal"' in content
+        assert "/static/sample_app/theme.css" in content
+        assert "tabler-theme.min.js" not in content
         assert "<title>Sample - Sample App</title>" in content
         assert response.context["ui_shells"] == []
         assert reverse("fleet:index") not in content
@@ -199,19 +211,245 @@ class TestUiContext:
 
 
 class TestUiTimeTag:
-    def render(self, value):
-        return Template("{% load ui %}{% ui_time value %}").render(Context({"value": value}))
+    def render(self, value, extra=""):
+        return Template(f"{{% load ui %}}{{% ui_time value {extra}%}}").render(
+            Context({"value": value})
+        )
 
     def test_renders_utc_fallback_and_iso_datetime(self):
         html = self.render(datetime(2026, 12, 12, 9, 30, 15, tzinfo=UTC))
 
         assert html == (
-            '<time datetime="2026-12-12T09:30:15Z" data-ui-time="datetime">'
-            "2026-12-12 09:30 UTC</time>"
+            '<time datetime="2026-12-12T09:30:15Z" data-ui-time="event" '
+            'title="2026-12-12 09:30:15 UTC">2026-12-12 09:30:15 UTC</time>'
         )
+
+    @pytest.mark.parametrize(
+        ("kind", "expected_text"),
+        [
+            ("recent", "2026-12-12 09:30 UTC"),
+            ("date", "2026-12-12"),
+            ("clock", "09:30:15 UTC"),
+        ],
+    )
+    def test_renders_other_kinds(self, kind, expected_text):
+        html = self.render(datetime(2026, 12, 12, 9, 30, 15, tzinfo=UTC), f'"{kind}" ')
+
+        assert f'data-ui-time="{kind}"' in html
+        assert f">{expected_text}</time>" in html
+
+    def test_unknown_kind_raises(self):
+        with pytest.raises(TemplateSyntaxError):
+            self.render(datetime(2026, 12, 12, 9, 30, 15, tzinfo=UTC), '"bogus" ')
 
     def test_none_renders_nothing(self):
         assert self.render(None) == ""
+
+
+@pytest.mark.django_db
+class TestHomeRedirect:
+    def test_fleet_user_redirects_to_fleet(self, client):
+        client.force_login(SiteMembershipFactory(fleet_access=True).user)
+
+        response = client.get(reverse("ui:home"))
+
+        assert response.status_code == 302
+        assert response.url == reverse("fleet:index")
+
+    def test_superuser_redirects_to_fleet(self, client):
+        client.force_login(UserFactory(is_superuser=True))
+
+        response = client.get(reverse("ui:home"))
+
+        assert response.status_code == 302
+        assert response.url == reverse("fleet:index")
+
+    def test_customer_user_redirects_to_first_customer_app(self, client):
+        client.force_login(SiteMembershipFactory(fleet_access=False).user)
+
+        response = client.get(reverse("ui:home"))
+
+        assert response.status_code == 302
+        assert response.url == SAMPLE_URL
+
+    def test_customer_user_without_apps_is_forbidden(self, client, monkeypatch):
+        client.force_login(SiteMembershipFactory(fleet_access=False).user)
+        monkeypatch.setattr(customer_apps, "installed", lambda: [])
+
+        assert client.get(reverse("ui:home")).status_code == 403
+
+    def test_user_without_membership_is_forbidden(self, client):
+        client.force_login(UserFactory())
+
+        assert client.get(reverse("ui:home")).status_code == 403
+
+
+@pytest.mark.django_db
+class TestAuthTemplates:
+    def test_password_change_uses_ui_auth_base(self, client):
+        user = UserFactory(password="old-password-123")
+        client.force_login(user)
+
+        response = client.get(reverse("password_change"))
+
+        assert response.status_code == 200
+        assert "ui/auth_base.html" in [t.name for t in response.templates]
+        content = response.content.decode()
+        assert "<style" not in content
+        assert re.search(r"<script(?![^>]*\bsrc=)", content) is None
+
+        done = client.post(
+            reverse("password_change"),
+            {
+                "old_password": "old-password-123",
+                "new_password1": "new-strong-password-456",
+                "new_password2": "new-strong-password-456",
+            },
+            follow=True,
+        )
+        assert done.status_code == 200
+        assert "ui/auth_base.html" in [t.name for t in done.templates]
+        assert "Password changed" in done.content.decode()
+
+    def test_logged_out_template_comes_from_ui_before_admin(self):
+        template = get_template("registration/logged_out.html")
+
+        assert Path(template.origin.name).parts[-4:] == (
+            "ui",
+            "templates",
+            "registration",
+            "logged_out.html",
+        )
+
+
+class TestStatesAndTemplateTags:
+    def test_states_resolve_with_wait_and_context(self):
+        st = states.resolve("operation", "QUEUED", wait=states.wait_for("sleeping"))
+        assert (st.icon, st.tone) == ("zzz", states.Tone.SLEEPING)
+
+        fota = states.resolve("fota", "updating", target="v2.0.0")
+        assert "v2.0.0" in fota.label
+        assert fota.tone == states.Tone.PROGRESS
+
+        fallback = states.resolve("update", "FAILED")
+        assert "no reason reported" in fallback.help
+
+    def test_state_badge_variants(self):
+        pill = Template('{% load ui %}{% state_badge "reachability" "online" %}').render(Context())
+        assert 'class="status fnx-tone-ok"' in pill
+        assert "#tabler-circle-check" in pill
+
+        dense = Template(
+            '{% load ui %}{% state_badge "operation" "AMBIGUOUS" variant="icon" %}'
+        ).render(Context())
+        assert 'class="fnx-st fnx-tone-unknown"' in dense
+        assert '<span class="visually-hidden">Unconfirmed</span>' in dense
+
+        with pytest.raises(TemplateSyntaxError):
+            Template('{% load ui %}{% state_badge "reachability" "online" variant="bad" %}').render(
+                Context()
+            )
+
+    def test_icon_accessibility_and_missing_tag(self):
+        decorative = Template('{% load ui %}{% icon "cpu" %}').render(Context())
+        assert 'aria-hidden="true"' in decorative
+        labelled = Template('{% load ui %}{% icon "cpu" label="Device" %}').render(Context())
+        assert 'role="img" aria-label="Device"' in labelled
+
+        dash = Template("{% load ui %}{% missing %}").render(Context())
+        assert 'class="fnx-muted"' in dash and "—" in dash
+
+    @pytest.mark.parametrize(
+        ("part", "total", "expected"),
+        [(0, 0, "0 %"), (0, 10, "0 %"), (1, 1000, "<1 %"), (1, 200, "1 %"), (3, 4, "75 %")],
+    )
+    def test_percent_rounding(self, part, total, expected):
+        assert formatting.percent(part, total) == expected
+        rendered = Template("{% load ui %}{{ p|percent:t }}").render(
+            Context({"p": part, "t": total})
+        )
+        assert rendered == html.escape(expected)
+
+    def test_query_url_resets_cursor_and_clears_empty(self):
+        request = RequestFactory().get("/fleet/endpoints/?q=pump&cursor=abc&state=online")
+        assert (
+            listing.query_url(request, state="", sort="-fw") == "/fleet/endpoints/?q=pump&sort=-fw"
+        )
+        url = Template('{% load ui %}{% query_url state="" sort="-fw" %}').render(
+            Context({"request": request})
+        )
+        assert url == "/fleet/endpoints/?q=pump&amp;sort=-fw"
+
+    def test_empty_state_sizes_and_actions(self):
+        row = Template(
+            '{% load ui %}{% empty_state "inbox" "Nothing" size="row" colspan=4 '
+            'action_url="/x" action_label="Reset" %}'
+        ).render(Context())
+        assert '<td colspan="4">' in row
+        assert 'href="/x"' in row and "Reset" in row
+
+        with pytest.raises(TemplateSyntaxError):
+            Template('{% load ui %}{% empty_state "inbox" "Nothing" size="bad" %}').render(
+                Context()
+            )
+
+
+@pytest.mark.django_db
+class TestListingHelpers:
+    def test_period_from_params_and_validation(self):
+        now = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
+        preset = listing.Period.from_params({"period": "7d"}, now=now)
+        assert preset.start == now - timedelta(days=7)
+        assert preset.error == ""
+
+        invalid = listing.Period.from_params(
+            {"period": "custom", "from": "2026-12-14T12:00:00Z", "to": "2026-12-13T12:00:00Z"}
+        )
+        assert invalid.error
+        assert listing.parse_instant("2026-12-14T12:00:00") is None
+
+    def test_cursor_list_falls_back_on_invalid_cursor_and_limit(self):
+        for i in range(3):
+            EndpointFactory(endpoint=f"ep-{i}")
+        qs = Endpoint.objects.all()
+        ordering = Ordering("ep", (SortKey("endpoint"), SortKey("pk")))
+
+        req = RequestFactory().get("/fleet/endpoints/?cursor=garbage&limit=999")
+        page = listing.cursor_list(req, Listing(qs, ordering))
+
+        assert page.limit == listing.DEFAULT_LIMIT
+        assert len(page.items) == 3
+        assert page.next_url is None and page.previous_url is None
+
+
+class TestIconSpriteAndVersion:
+    def test_sprite_matches_manifest_and_covers_all_referenced_icons(self):
+        repo_root = Path(__file__).resolve().parents[4]
+        manifest = json.loads((repo_root / "devtools/vendor_frontend.json").read_text())
+        manifest_icons = set(next(e["sprite"]["icons"] for e in manifest if "sprite" in e))
+        svg_text = (
+            repo_root / "server/django/staticfiles/vendor/tabler-icons/tabler-sprite.svg"
+        ).read_text()
+        sprite_icons = set(re.findall(r'id="tabler-([a-z0-9-]+)"', svg_text))
+        assert sprite_icons == manifest_icons
+
+        from fleet.navigation import NAVIGATION
+
+        referenced = {ic for table in states.STATES.values() for _, ic, _, _ in table.values()}
+        referenced |= {item.icon for item in NAVIGATION}
+        for app_dir in ("ui", "fleet"):
+            for tpl in (repo_root / "server/django" / app_dir).rglob("*.html"):
+                for match in re.finditer(
+                    r'\{%\s*(?:icon|empty_state)\s+"([a-z0-9-]+)"', tpl.read_text()
+                ):
+                    referenced.add(match.group(1))
+        assert referenced <= sprite_icons
+
+    def test_app_version_prefers_env_var(self, monkeypatch):
+        version.app_version.cache_clear()
+        monkeypatch.setenv("APP_VERSION", "v0.6.0-test")
+        assert version.app_version() == "v0.6.0-test"
+        version.app_version.cache_clear()
 
 
 @pytest.mark.django_db

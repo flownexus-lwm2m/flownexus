@@ -1,11 +1,11 @@
 {% extends "fleet/base.html" %}
-{% load i18n %}
+{% load i18n ui %}
 
-{% block page_title %}{% translate "Fleet" %}{% endblock %}
+{% block title %}{% translate "Overview" %}{% endblock %}
+{% block page_title %}{% translate "Overview" %}{% endblock %}
 
 {% block content %}
-  <div class="empty">
-    <p class="empty-title">{% translate "The fleet interface is under construction." %}</p>
-    <p class="empty-subtitle text-secondary">{% translate "The current pages stay available until the new interface replaces them." %}</p>
-  </div>
+{% translate "The fleet interface is under construction." as title %}
+{% translate "The current pages stay available until the new interface replaces them." as text %}
+{% empty_state "layout-dashboard" title text %}
 {% endblock %}

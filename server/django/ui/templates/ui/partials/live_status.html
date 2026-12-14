@@ -1,4 +1,13 @@
-{% load i18n %}<span class="status status-orange" id="ui-live-status" role="status" hidden>
-  <span class="status-dot status-dot-animated"></span>
-  {% translate "Live updates paused" %}
-</span>
+{% load i18n ui %}<div class="fnx-live-wrap" id="ui-live-status" hidden>
+  <span class="fnx-live" role="status" data-ui-live="reconnecting" title="{% translate 'Connection lost. Showing last loaded data; reconnecting automatically.' %}" hidden>
+    {% icon "loader-2" "fnx-live-spin" %}<span class="fnx-live-label">{% translate "Reconnecting…" %}</span>
+  </span>
+  <span class="fnx-live fnx-live-stopped" data-ui-live="stopped" hidden>
+    <span class="fnx-live" role="status" title="{% translate 'Data on this page may be outdated. Reload the page to restart live updates.' %}">
+      {% icon "cloud-off" %}<span class="fnx-live-label fnx-live-since" data-ui-live-since></span>
+    </span>
+    <button type="button" class="btn btn-sm fnx-live-reload" data-ui-reload aria-label="{% translate 'Reload page to restart live updates' %}">
+      {% icon "refresh" %}<span class="fnx-live-label">{% translate "Reload" %}</span>
+    </button>
+  </span>
+</div>

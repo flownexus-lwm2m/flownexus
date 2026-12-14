@@ -1,14 +1,29 @@
-{% load i18n %}{% if ui_site_choices %}
-<div class="dropdown mt-3 mt-lg-0">
-  <button type="button" class="btn w-100 dropdown-toggle justify-content-between" data-bs-toggle="dropdown" aria-expanded="false" data-ui-site-switcher>
-    <span class="text-truncate"><span class="visually-hidden">{% translate "Site" %}: </span>{{ ui_current_site_label }}</span>
+{% load i18n ui %}{% if ui_site_choices %}
+<div class="dropdown fnx-site-switcher" data-ui-site-switcher>
+  <button type="button" class="fnx-site-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{% blocktranslate with site=ui_current_site_label %}Site: {{ site }}. Switch site{% endblocktranslate %}">
+    {% if ui_current_site_key == "all" %}{% icon "world" %}{% elif ui_current_site_key == "unassigned" %}{% icon "inbox" %}{% else %}{% icon "map-pin" %}{% endif %}
+    <span class="fnx-site-name" title="{{ ui_current_site_label }}">{{ ui_current_site_label }}</span>
+    {% icon "chevron-down" "fnx-site-caret" %}
   </button>
-  <form method="post" action="{% url 'ui:switch_site' %}" class="dropdown-menu">
+  <form method="post" action="{% url 'ui:switch_site' %}" class="dropdown-menu fnx-site-menu">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.get_full_path }}">
-    {% for key, label in ui_site_choices %}
-    <button type="submit" name="site" value="{{ key }}" class="dropdown-item{% if key == ui_current_site_key %} active{% endif %}"{% if key == ui_current_site_key %} aria-current="true"{% endif %}>{{ label }}</button>
-    {% endfor %}
+    <div class="fnx-site-filter input-icon">
+      <span class="input-icon-addon">{% icon "search" %}</span>
+      <input type="search" class="form-control form-control-sm" placeholder="{% translate 'Find a site' %}" aria-label="{% translate 'Find a site' %}" autocomplete="off" data-ui-site-filter>
+    </div>
+    <div class="fnx-site-list">
+      {% for key, label in ui_site_choices %}
+      <button type="submit" name="site" value="{{ key }}" class="dropdown-item{% if key == ui_current_site_key %} active{% endif %}" data-ui-site-name="{{ label|lower }}"{% if key == ui_current_site_key %} aria-current="true"{% endif %}>
+        {% if key == "all" %}{% icon "world" %}{% elif key == "unassigned" %}{% icon "inbox" %}{% else %}{% icon "map-pin" %}{% endif %}
+        <span class="text-truncate" title="{{ label }}">{{ label }}</span>
+        <span class="fnx-site-check">{% if key == ui_current_site_key %}{% icon "check" %}{% endif %}</span>
+      </button>
+      {% endfor %}
+    </div>
+    <div class="fnx-site-none" data-ui-site-none hidden>{% translate "No site matches" %}</div>
   </form>
 </div>
+{% elif ui_current_site_label %}
+<span class="fnx-site-btn" title="{{ ui_current_site_label }}">{% if ui_current_site_key == "unassigned" %}{% icon "inbox" %}{% else %}{% icon "map-pin" %}{% endif %}<span class="fnx-site-name">{{ ui_current_site_label }}</span></span>
 {% endif %}

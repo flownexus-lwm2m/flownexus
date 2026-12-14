@@ -6,7 +6,7 @@
 
 from django.shortcuts import render
 
-from .access import fleet_access_required
+from ..access import fleet_access_required
 
 
 @fleet_access_required

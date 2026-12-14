@@ -1,20 +1,21 @@
 {% load static i18n %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
-<html lang="{{ LANGUAGE_CODE }}" data-bs-theme="auto"{% block theme_attrs %}{% endblock %}>
+<html lang="{{ LANGUAGE_CODE }}" data-bs-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{% block title %}{% endblock %} - {% block brand_name %}flownexus{% endblock %}</title>
-    <link rel="icon" href="{% block favicon %}{% static 'img/flownexus_favicon.svg' %}{% endblock %}" type="image/svg+xml">
+    <link rel="icon" href="{% block favicon %}{% static 'ui/flownexus-mark.svg' %}{% endblock %}" type="image/svg+xml">
     <link rel="stylesheet" href="{% static 'vendor/tabler/tabler.min.css' %}">
+    <link rel="stylesheet" href="{% static 'ui/tokens.css' %}">
     <link rel="stylesheet" href="{% static 'ui/ui.css' %}">
-    <script src="{% static 'vendor/tabler/tabler-theme.min.js' %}"></script>
+    <script src="{% static 'ui/theme.js' %}"></script>
     {% block head %}{% endblock %}
   </head>
   <body class="d-flex flex-column">
     <main class="page page-center">
       <div class="container container-tight py-4">
         <div class="text-center mb-4">
-          {% block brand %}<span class="navbar-brand navbar-brand-autodark h1">flownexus</span>{% endblock %}
+          {% block brand %}<span class="fnx-brand h1"><img src="{% static 'ui/flownexus-mark.svg' %}" alt="">flownexus</span>{% endblock %}
         </div>
         {% block content %}{% endblock %}
       </div>

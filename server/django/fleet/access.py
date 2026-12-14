@@ -4,14 +4,20 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+from dataclasses import dataclass
 from functools import wraps
 
 from django.core.exceptions import PermissionDenied
+from django.db.models import QuerySet
 from django.shortcuts import redirect
 
-from sensordata.models import SiteMembership
+from core.middleware import UNASSIGNED_SITE_KEY
+from sensordata.models import Endpoint, SiteMembership
+from sensordata.services import Capability, Principal
 from ui.access import fleet_sites, has_site_role
 from ui.views import ALL_SITES_KEY
+
+Role = SiteMembership.Role
 
 
 def _site_allowed(request, sites) -> bool:
@@ -56,10 +62,61 @@ def fleet_role_required(role: str):
     def decorator(view):
         @wraps(view)
         def wrapped(request, *args, **kwargs):
-            if role != SiteMembership.Role.VIEWER and not has_site_role(request, role):
+            if role != Role.VIEWER and not has_site_role(request, role):
                 raise PermissionDenied
             return view(request, *args, **kwargs)
 
         return fleet_access_required(wrapped)
 
     return decorator
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    """What the user may do in the current fleet scope; templates hide what is not allowed.
+
+    "All sites" is read-only, except global firmware images for superusers.
+    """
+
+    can_write: bool
+    can_admin: bool
+    can_manage_firmware: bool
+    can_view_settings: bool
+
+
+def capabilities(request) -> Capabilities:
+    key = request.current_site_key
+    has_site = getattr(request, "site", None) is not None
+    admin_anywhere = request.user.is_superuser or any(
+        m.role == Role.ADMIN and m.fleet_access
+        for m in getattr(request, "available_site_memberships", [])
+    )
+    can_admin = has_site and has_site_role(request, Role.ADMIN)
+    can_write_scope = has_site or (key == UNASSIGNED_SITE_KEY and request.user.is_superuser)
+    return Capabilities(
+        can_write=(
+            can_write_scope and key != ALL_SITES_KEY and has_site_role(request, Role.OPERATOR)
+        ),
+        can_admin=can_admin,
+        can_manage_firmware=request.user.is_superuser,
+        can_view_settings=(
+            can_admin or request.user.is_superuser or (key == ALL_SITES_KEY and admin_anywhere)
+        ),
+    )
+
+
+def scoped_endpoints(request, capability: Capability = Capability.READ) -> QuerySet[Endpoint]:
+    """Return the endpoints of the current fleet scope on which the user holds the capability.
+
+    Needs fleet_access_required, which sets request.shell_sites.
+    """
+    endpoints = Principal.for_user(request.user).endpoints(capability)
+    key = request.current_site_key
+    if key == ALL_SITES_KEY:
+        return endpoints.filter(site__in=request.shell_sites)
+    if key == UNASSIGNED_SITE_KEY and request.user.is_superuser:
+        return endpoints.filter(site__isnull=True)
+    site = getattr(request, "site", None)
+    if site is None or site not in request.shell_sites:
+        return endpoints.none()
+    return endpoints.filter(site=site)

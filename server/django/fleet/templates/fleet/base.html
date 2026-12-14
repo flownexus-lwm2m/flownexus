@@ -1,13 +1,12 @@
 {% extends "ui/base.html" %}
-{% load i18n %}
+{% load i18n ui %}
 
 {% block title %}{% translate "Fleet" %}{% endblock %}
 {% block brand_url %}{% url 'fleet:index' %}{% endblock %}
 
-{% block navigation %}
-<li class="nav-item{% if request.resolver_match.url_name == 'index' %} active{% endif %}">
-  <a class="nav-link" href="{% url 'fleet:index' %}"{% if request.resolver_match.url_name == 'index' %} aria-current="page"{% endif %}>
-    <span class="nav-link-title">{% translate "Overview" %}</span>
-  </a>
-</li>
-{% endblock %}
+{% block navigation %}{% for entry in fleet_nav.top %}{% include "fleet/partials/nav_item.html" %}{% endfor %}{% endblock %}
+{% block navigation_bottom %}{% for entry in fleet_nav.bottom %}{% include "fleet/partials/nav_item.html" %}{% endfor %}{% endblock %}
+
+{% block banner %}{% if ui_all_sites %}
+<div class="fnx-scope-banner" role="note">{% icon "lock" %}<span><strong>{% translate "All sites (read-only)." %}</strong> {% translate "Select a site to make changes." %}</span></div>
+{% endif %}{% endblock %}

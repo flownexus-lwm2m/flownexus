@@ -96,10 +96,23 @@ def test_times_follow_browser_timezone(page, live_server, member, strict_csp, co
 
     time = page.locator("time[data-ui-time]")
     utc_hour = int(time.get_attribute("datetime")[11:13])
-    expect(time).to_have_attribute("title", re.compile(r"UTC$"))
     tokyo_hour = (utc_hour + 9) % 24
-    hour_12 = tokyo_hour % 12 or 12
-    expect(time).to_have_text(re.compile(rf"\b{hour_12}:\d\d\s?[AP]M"))
+    expect(time).to_have_attribute("title", re.compile(rf"{tokyo_hour:02d}:\d\d:\d\d\s+GMT\+9$"))
+    expect(time).to_have_text(re.compile(rf"\b{tokyo_hour:02d}:\d\d:\d\d\b"))
+    assert _without_stream_end(console_errors) == []
+
+
+def test_customer_app_theme_css_overrides_accent(
+    page, live_server, member, strict_csp, console_errors
+):
+    page.route(EVENTS, _event_stream("retry: 600000\n\n"))
+
+    page.goto(f"{live_server.url}{SAMPLE_PATH}")
+
+    accent = page.evaluate(
+        "getComputedStyle(document.documentElement).getPropertyValue('--fnx-accent').trim()"
+    )
+    assert accent == "#0f766e"
     assert _without_stream_end(console_errors) == []
 
 
@@ -114,7 +127,9 @@ def test_sse_outage_pauses_polls_and_resyncs(page, live_server, member, strict_c
 
     page.clock.run_for(5000)
     expect(indicator).to_be_visible()
-    expect(indicator).to_contain_text("Live updates paused")
+    expect(indicator.locator('[data-ui-live="reconnecting"]')).to_be_visible()
+    expect(indicator.locator('[data-ui-live="stopped"]')).to_be_hidden()
+    expect(indicator).to_contain_text("Reconnecting…")
 
     assert resync_count() == 0
     page.clock.run_for(30000)
@@ -126,6 +141,34 @@ def test_sse_outage_pauses_polls_and_resyncs(page, live_server, member, strict_c
 
     expect(indicator).to_be_hidden()
     assert resync_count() > 1
+
+
+@pytest.mark.parametrize("mode", ["403", "login_redirect"])
+def test_sse_4xx_or_login_redirect_stops_retries(page, live_server, member, strict_csp, mode):
+    requests_seen = 0
+
+    def fail_stream(route):
+        nonlocal requests_seen
+        requests_seen += 1
+        if mode == "403":
+            route.fulfill(status=403, content_type="text/plain", body="forbidden")
+        else:
+            route.fulfill(
+                status=302,
+                headers={"Location": f"{live_server.url}/accounts/login/?next=/events/"},
+            )
+
+    page.route(EVENTS, fail_stream)
+    page.goto(f"{live_server.url}{SAMPLE_PATH}")
+
+    stopped = page.locator('#ui-live-status [data-ui-live="stopped"]')
+    expect(stopped).to_be_visible()
+    expect(stopped).to_contain_text(re.compile(r"Live updates stopped since \d{2}:\d{2}"))
+    expect(stopped.locator("[data-ui-reload]")).to_be_visible()
+
+    count_after_stop = requests_seen
+    page.wait_for_timeout(1500)
+    assert requests_seen == count_after_stop
 
 
 def test_server_resync_event_refreshes(page, live_server, member, strict_csp):
