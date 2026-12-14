@@ -518,6 +518,10 @@ def list_events(
 # --- Operations ---
 
 
+# Range of the int_value column (BigIntegerField).
+INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
+
+
 def parse_operation_value(resource_type: ResourceType, raw_value: Any) -> dict[str, Any]:
     """Validate a write value against the resource type; return the model value field."""
     value_field = resource_type.get_value_field()
@@ -546,11 +550,16 @@ def parse_operation_value(resource_type: ResourceType, raw_value: Any) -> dict[s
         if isinstance(raw_value, bool):
             raise InvalidRequest({"value": f"Invalid integer value for {resource_type.data_type}."})
         try:
-            return {value_field: int(raw_value)}
+            value = int(raw_value)
         except (TypeError, ValueError) as exc:
             raise InvalidRequest(
                 {"value": f"Invalid integer value for {resource_type.data_type}."}
             ) from exc
+        if not INT64_MIN <= value <= INT64_MAX:
+            raise InvalidRequest(
+                {"value": f"Integer value out of range for {resource_type.data_type}."}
+            )
+        return {value_field: value}
     if value_field == "float_value":
         if isinstance(raw_value, bool):
             raise InvalidRequest({"value": "Invalid float value."})
@@ -742,6 +751,7 @@ def list_updates(principal: Principal, name: str) -> QuerySet[FirmwareUpdate]:
         resource_type__object_id=3,
         resource_type__resource_id=3,
         instance_id=0,
+        resource_instance_id=-1,
         timestamp_created__lte=OuterRef("timestamp_created"),
     ).order_by("-timestamp_created")
     return (

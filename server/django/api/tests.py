@@ -390,6 +390,18 @@ class TestOperations:
             content_type="application/json",
         )
 
+    @pytest.mark.parametrize(
+        ("value", "status"),
+        [(2**63, 400), (-(2**63) - 1, 400), (str(2**64), 400), (2**63 - 1, 202)],
+    )
+    def test_write_integer_range(self, api, endpoint, types, no_dispatch, value, status):
+        ResourceTypeFactory(object_id=3, resource_id=9, data_type=ResourceType.INTEGER)
+        response = self.post(api, endpoint, "write", {"path": "/3/0/9", "value": value})
+        assert response.status_code == status
+        assert EndpointOperation.objects.exists() == (status == 202)
+        if status == 400:
+            assert "value" in response.json()
+
     @pytest.mark.parametrize("value", ["nan", "inf", "-Infinity"])
     def test_write_rejects_non_finite_float(self, api, endpoint, types, no_dispatch, value):
         response = self.post(api, endpoint, "write", {"path": "/3303/0/5700", "value": value})
