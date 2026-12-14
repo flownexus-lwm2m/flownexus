@@ -83,10 +83,15 @@ def load_scenario(scenario_name):
 def create_sim_config(scenario, temp_dir):
     """Create a temporary simulation config based on scenario settings."""
     devices = scenario.get("devices", {})
+    # Explicit endpoints are seeded by load_scenario and must not be overwritten by
+    # registrations/telemetry. Scenarios can still opt in with simulated_count.
+    simulated_count = devices.get("simulated_count")
+    if simulated_count is None:
+        simulated_count = 0 if scenario.get("endpoints") else devices.get("count", 5)
     config = {
         "type": "mock",
         "url": "http://localhost:8000/flownexus/ingest",
-        "device_count": devices.get("count", 5),
+        "device_count": int(simulated_count),
         "interval": devices.get("interval", 2.0),
         "duration": 0,
         "run": True,
@@ -341,7 +346,7 @@ def wait_for_django():
 
 def print_login_info(scenario_name, scenario):
     users = scenario.get("users", [])
-    if scenario_name == "multi-site":
+    if len(users) > 1:
         print("\nTest Users:")
         for user in users:
             username = user["username"]
@@ -350,11 +355,13 @@ def print_login_info(scenario_name, scenario):
                 role = "Global superuser"
             else:
                 memberships = user.get("sites", [])
-                site_names = ", ".join(site["name"] for site in memberships)
-                role = memberships[0].get("role", "VIEWER") if memberships else "VIEWER"
-                if memberships and memberships[0].get("fleet_access") is False:
-                    role = f"{role}, no fleet access"
-                role = f"{role} - {site_names}" if site_names else role
+                parts = []
+                for site in memberships:
+                    part = f"{site.get('role', 'VIEWER')} - {site['name']}"
+                    if site.get("fleet_access") is False:
+                        part += " (no fleet access)"
+                    parts.append(part)
+                role = "; ".join(parts) if parts else "No site"
             print(f"  {username} / {password} ({role})")
     else:
         admin_user = users[0] if users else {"username": "admin", "password": "admin"}

@@ -1,0 +1,416 @@
+#
+# Review scenario for visual and functional checks (P-004 step 3.7)
+#
+# Deterministic, seeded data (no random telemetry): simulated_count is 0 so the
+# device simulator stays idle and does not register/overwrite the seeded endpoints.
+#
+# Optional loader format:
+#   firmware:
+#     - version: "v1.2.0"          # image version (3/0/3 target)
+#       content: "..."              # deterministic binary content (optional)
+#       deleted: false              # soft-deleted image (optional)
+#       age_seconds: 3600           # upload age relative to load time (optional)
+#   endpoints:
+#     - endpoint: "urn:imei:..."    # unique endpoint name
+#       site: "Site name"           # optional; omit for unassigned endpoints
+#       registered: true
+#       lifetime: 86400
+#       binding_mode: "U"           # "UQ" marks queue mode (sleeping)
+#       last_registration_age_seconds: 30   # or last_registration_event_at ISO time
+#       last_seen_age_seconds: 5            # or last_seen_at ISO time
+#       resources:                  # LwM2M /obj/inst/res[/resinst] values
+#         - path: "/3/0/3"
+#           value: "v1.2.0"
+#           age_seconds: 5          # or timestamp ISO time (optional)
+#       operations:
+#         - path: "/3/0/14"
+#           type: "write"           # "write" or "execute" (arbitrary label allowed)
+#           value: "+00:00"         # required for writable resource paths
+#           status: "FAILED"        # QUEUED default; CONFIRMED/FAILED/etc.
+#           transmit_counter: 3
+#           age_seconds: 600
+#           confirmed_age_seconds: 590        # optional
+#           last_attempt_age_seconds: 595     # optional
+#           actor: "operator-main"           # optional user from users list
+#       firmware_updates:
+#         - firmware: "v2.0.0"
+#           status: "FAILED"
+#           state: 1                # 5/0/3 State (0..3)
+#           result: 5               # 5/0/5 Update Result (0..9)
+#           failure_reason: "..."
+#           age_seconds: 900
+#           completed_age_seconds: 840
+#           actor: "operator-main"
+#
+scenario_name: "review"
+description: "Deterministic populated/empty sites, all endpoint states, HTML payloads, failures, and RBAC users"
+
+devices:
+  count: 7
+  interval: 2.0
+  # Keep the simulator idle so seeded endpoint states and values are not overwritten.
+  simulated_count: 0
+
+sites:
+  - name: "Central Plant — Assembly & Test"
+    description: "Populated site with online, sleeping, offline, and never-registered endpoints."
+  - name: "Empty Depot"
+    description: "Site without endpoints for empty-state and role checks."
+  - name: "Field <b>Ops</b> & <script>alert(1)</script> — North Region Service Hub with a very long descriptive site name that tests truncation and wrapping in navigation and tables"
+    description: "Long site description with HTML-looking payload: <img src=x onerror=alert(1)> and enough words to wrap across multiple lines in the Settings site list."
+
+firmware:
+  - version: "v1.2.0"
+    content: "flownexus mock firmware v1.2.0\n"
+    age_seconds: 86400
+  - version: "v2.0.0"
+    content: "flownexus mock firmware v2.0.0\n"
+    age_seconds: 3600
+  - version: "v2.1.0-rc1-<b>nightly</b>-very-long-build-identifier-for-visual-truncation-checks"
+    content: "flownexus mock firmware v2.1.0-rc1\n"
+    deleted: true
+    age_seconds: 7200
+
+endpoints:
+  - endpoint: "urn:imei:900001"
+    site: "Central Plant — Assembly & Test"
+    registered: true
+    lifetime: 86400
+    binding_mode: "U"
+    last_registration_age_seconds: 30
+    last_seen_age_seconds: 5
+    resources:
+      - path: "/3/0/0"
+        value: "Acme Sensors GmbH"
+        age_seconds: 300
+      - path: "/3/0/1"
+        value: "ThermoNode TN-200"
+        age_seconds: 300
+      - path: "/3/0/2"
+        value: "SN-0001"
+        age_seconds: 300
+      - path: "/3/0/3"
+        value: "v1.1.0"
+        age_seconds: 86400
+      - path: "/3/0/3"
+        value: "v1.2.0"
+        age_seconds: 1200
+      - path: "/3/0/9"
+        value: 87
+        age_seconds: 5
+      - path: "/3/0/18"
+        value: "HW Rev B"
+        age_seconds: 300
+      - path: "/3303/0/5700"
+        value: 21.5
+        age_seconds: 3600
+      - path: "/3303/0/5700"
+        value: 22.75
+        age_seconds: 5
+      - path: "/3304/0/5700"
+        value: 48.2
+        age_seconds: 5
+    operations:
+      - path: "/3/0/14"
+        type: "write"
+        value: "+00:00"
+        status: "CONFIRMED"
+        age_seconds: 1800
+        confirmed_age_seconds: 1790
+        actor: "operator-main"
+      - path: "/3/0/14"
+        type: "write"
+        value: "1"
+        status: "FAILED"
+        transmit_counter: 3
+        age_seconds: 600
+        last_attempt_age_seconds: 590
+        actor: "operator-main"
+      - path: "/3/0/4"
+        type: "execute"
+        status: "QUEUED"
+        age_seconds: 60
+        actor: "operator-main"
+    firmware_updates:
+      - firmware: "v2.0.0"
+        status: "FAILED"
+        state: 1
+        result: 5
+        failure_reason: "Integrity check failed: <b>signature mismatch</b> in image header — flash write aborted before reboot."
+        age_seconds: 900
+        completed_age_seconds: 840
+        actor: "operator-main"
+
+  - endpoint: "urn:imei:900002"
+    site: "Central Plant — Assembly & Test"
+    registered: true
+    lifetime: 86400
+    binding_mode: "UQ"
+    last_registration_age_seconds: 300
+    last_seen_age_seconds: 600
+    resources:
+      - path: "/3/0/0"
+        value: "Acme Sensors GmbH"
+        age_seconds: 600
+      - path: "/3/0/1"
+        value: "BatteryNode BN-50"
+        age_seconds: 600
+      - path: "/3/0/2"
+        value: "SN-0002"
+        age_seconds: 600
+      - path: "/3/0/3"
+        value: "v1.1.0"
+        age_seconds: 600
+      - path: "/3/0/9"
+        value: 64
+        age_seconds: 600
+      - path: "/3303/0/5700"
+        value: 19.25
+        age_seconds: 600
+      - path: "/3304/0/5700"
+        value: 61.5
+        age_seconds: 600
+    operations:
+      - path: "/3/0/4"
+        type: "execute"
+        status: "QUEUED"
+        age_seconds: 120
+        actor: "operator-main"
+    firmware_updates:
+      - firmware: "v2.0.0"
+        status: "PENDING"
+        state: 0
+        result: 0
+        age_seconds: 60
+        actor: "operator-main"
+
+  - endpoint: "urn:imei:900003"
+    site: "Central Plant — Assembly & Test"
+    registered: false
+    lifetime: 600
+    binding_mode: "U"
+    last_registration_age_seconds: 3600
+    last_seen_age_seconds: 3700
+    resources:
+      - path: "/3/0/0"
+        value: "Acme Sensors GmbH"
+        age_seconds: 3700
+      - path: "/3/0/1"
+        value: "ThermoNode TN-100"
+        age_seconds: 3700
+      - path: "/3/0/2"
+        value: "SN-0003"
+        age_seconds: 3700
+      - path: "/3/0/3"
+        value: "v1.0.0"
+        age_seconds: 3700
+      - path: "/3/0/9"
+        value: 12
+        age_seconds: 3700
+      - path: "/3303/0/5700"
+        value: 18.4
+        age_seconds: 3700
+      - path: "/3304/0/5700"
+        value: 52.0
+        age_seconds: 3700
+
+  - endpoint: "urn:imei:900004"
+    site: "Central Plant — Assembly & Test"
+    registered: false
+    operations:
+      - path: "/3/0/4"
+        type: "execute"
+        status: "QUEUED"
+        age_seconds: 300
+        actor: "operator-main"
+
+  - endpoint: "urn:imei:900005-<img src=x onerror=alert(1)>-production-line-inspection-station-with-a-deliberately-long-endpoint-name-to-check-truncation-and-wrapping"
+    site: "Field <b>Ops</b> & <script>alert(1)</script> — North Region Service Hub with a very long descriptive site name that tests truncation and wrapping in navigation and tables"
+    registered: true
+    lifetime: 86400
+    binding_mode: "U"
+    last_registration_age_seconds: 45
+    last_seen_age_seconds: 10
+    resources:
+      - path: "/3/0/0"
+        value: "Acme <b>Manufacturing</b> & <script>alert('manufacturer')</script> GmbH — Industrial Sensors and Long Text Division, Building Seven, North Campus, 12345 Example City, Country"
+        age_seconds: 10
+      - path: "/3/0/1"
+        value: "<img src=x onerror=alert('model')> Model TN-<b>200</b> with a very long descriptive model name that should wrap inside the device card and tables"
+        age_seconds: 10
+      - path: "/3/0/2"
+        value: "SN-0005-<b>alpha</b>-2026-12-14-0000000000000000000000000000000000000000000000000"
+        age_seconds: 10
+      - path: "/3/0/3"
+        value: "v1.2.0-<b>long-build-metadata</b>-with-a-very-long-version-string-to-test-wrapping-and-truncation"
+        age_seconds: 10
+      - path: "/3/0/9"
+        value: 42
+        age_seconds: 10
+      - path: "/3/0/18"
+        value: "HW <script>alert('hw')</script> long revision name that wraps"
+        age_seconds: 10
+      - path: "/3303/0/5700"
+        value: 23.0
+        age_seconds: 10
+      - path: "/3304/0/5700"
+        value: 55.5
+        age_seconds: 10
+    operations:
+      - path: "/3/0/14"
+        type: "write"
+        value: "<img src=x onerror=alert('op-value')> Europe/Berlin — a deliberately long operation value that wraps in the operations table"
+        status: "FAILED"
+        transmit_counter: 3
+        age_seconds: 420
+        last_attempt_age_seconds: 410
+        actor: "admin-field"
+      - path: "/3/0/15"
+        type: "write <script>alert('op')</script> long operation label for wrapping checks"
+        value: "<b>Europe/Berlin</b> long timezone value for escaping checks"
+        status: "FAILED"
+        transmit_counter: 3
+        age_seconds: 360
+        last_attempt_age_seconds: 350
+        actor: "admin-field"
+    firmware_updates:
+      - firmware: "v2.0.0"
+        status: "FAILED"
+        state: 1
+        result: 8
+        failure_reason: "Update failed after reboot: <b>crc mismatch</b> & <script>alert('reason')</script> — retry with a signed image"
+        age_seconds: 1500
+        completed_age_seconds: 1400
+        actor: "admin-field"
+
+  - endpoint: "urn:imei:900006"
+    site: "Central Plant — Assembly & Test"
+    registered: true
+    lifetime: 86400
+    binding_mode: "T"
+    last_registration_age_seconds: 15
+    last_seen_age_seconds: 2
+    resources:
+      - path: "/3/0/0"
+        value: "Acme Sensors GmbH"
+        age_seconds: 2
+      - path: "/3/0/1"
+        value: "HumidityNode HN-100"
+        age_seconds: 2
+      - path: "/3/0/2"
+        value: "SN-0006"
+        age_seconds: 2
+      - path: "/3/0/3"
+        value: "v1.1.0"
+        age_seconds: 3600
+      - path: "/3/0/3"
+        value: "v1.2.0"
+        age_seconds: 20
+      - path: "/3/0/9"
+        value: 95
+        age_seconds: 2
+      - path: "/3303/0/5700"
+        value: 20.1
+        age_seconds: 2
+      - path: "/3304/0/5700"
+        value: 51.3
+        age_seconds: 2
+    operations:
+      - path: "/3/0/14"
+        type: "write"
+        value: "UTC"
+        status: "CONFIRMED"
+        age_seconds: 2000
+        confirmed_age_seconds: 1995
+        actor: "operator-main"
+      - path: "/3/0/4"
+        type: "execute"
+        status: "CONFIRMED"
+        age_seconds: 1500
+        confirmed_age_seconds: 1495
+        actor: "operator-main"
+    firmware_updates:
+      - firmware: "v1.2.0"
+        status: "SUCCEEDED"
+        state: 0
+        result: 1
+        age_seconds: 600
+        completed_age_seconds: 540
+        actor: "operator-main"
+
+  - endpoint: "urn:imei:900007"
+    registered: true
+    lifetime: 86400
+    binding_mode: "U"
+    last_registration_age_seconds: 90
+    last_seen_age_seconds: 20
+    resources:
+      - path: "/3/0/3"
+        value: "v1.0.0"
+        age_seconds: 20
+      - path: "/3303/0/5700"
+        value: 17.0
+        age_seconds: 20
+
+users:
+  - username: "admin"
+    password: "admin"
+    is_superuser: true
+    sites: []
+  - username: "viewer-main"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Central Plant — Assembly & Test"
+        role: "VIEWER"
+  - username: "operator-main"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Central Plant — Assembly & Test"
+        role: "OPERATOR"
+  - username: "admin-main"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Central Plant — Assembly & Test"
+        role: "ADMIN"
+  - username: "viewer-empty"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Empty Depot"
+        role: "VIEWER"
+  - username: "admin-empty"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Empty Depot"
+        role: "ADMIN"
+  - username: "viewer-both"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Central Plant — Assembly & Test"
+        role: "VIEWER"
+      - name: "Empty Depot"
+        role: "VIEWER"
+  - username: "customer-main"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Central Plant — Assembly & Test"
+        role: "VIEWER"
+        fleet_access: false
+  - username: "admin-field"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Field <b>Ops</b> & <script>alert(1)</script> — North Region Service Hub with a very long descriptive site name that tests truncation and wrapping in navigation and tables"
+        role: "ADMIN"
+  - username: "viewer-field"
+    password: "password"
+    is_superuser: false
+    sites:
+      - name: "Field <b>Ops</b> & <script>alert(1)</script> — North Region Service Hub with a very long descriptive site name that tests truncation and wrapping in navigation and tables"
+        role: "VIEWER"

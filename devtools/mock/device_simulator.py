@@ -329,18 +329,20 @@ class MockBackend:
         print(f"   Interval: {self.interval}s\n")
 
         # Register devices
-        print("Registering devices...")
+        if self.device_count > 0:
+            print("Registering devices...")
         for i in range(self.device_count):
             imei = i + 1
             if self._register_device(imei):
                 self.endpoints.append(imei)
 
         if not self.endpoints:
-            print("No devices registered. Exiting.")
-            return
-
-        print(f"\n{len(self.endpoints)}/{self.device_count} devices registered successfully")
-        print(f"Sending telemetry every {self.interval}s (Press Ctrl+C to stop)\n")
+            # Keep the process alive so run_full_stack does not shut down, and leave
+            # seeded endpoints untouched when a scenario uses simulated_count: 0.
+            print("No simulated devices active; staying idle (Press Ctrl+C to stop)")
+        else:
+            print(f"\n{len(self.endpoints)}/{self.device_count} devices registered successfully")
+            print(f"Sending telemetry every {self.interval}s (Press Ctrl+C to stop)\n")
 
         # Start the duration timer now that registration is complete
         self.start_time = time.time()
@@ -359,7 +361,8 @@ class MockBackend:
                     self._send_telemetry(imei, tick)
                     telemetry_count += 1
 
-                tick += 1
+                if self.endpoints:
+                    tick += 1
 
                 # Print status update every 30 seconds
                 if time.time() - last_status_time >= 30:
