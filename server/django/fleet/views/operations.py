@@ -24,6 +24,7 @@ from ui.listing import PERIODS, query_url
 from ui.views import ALL_SITES_KEY
 
 from ..access import fleet_access_required, scoped_endpoints
+from ..live import live_url
 from ..operations import operation_list
 from ..summary import Tile
 
@@ -107,5 +108,6 @@ def operations(request):
                 if getattr(request, "site", None)
                 else _("endpoints without a site")
             ),
+            "live_url": live_url(request, "operations", "endpoints"),
         },
     )

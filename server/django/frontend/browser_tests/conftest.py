@@ -5,6 +5,7 @@
 #
 
 import os
+import re
 
 import pytest
 from django.conf import settings
@@ -12,12 +13,26 @@ from django.conf import settings
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
 
 
+@pytest.fixture(autouse=True)
+def stub_event_stream(page):
+    """Stub /events/* so WSGI live_server does not hang on open SSE streams."""
+    page.route(
+        re.compile(r".*/events/(?:\?.*)?$"),
+        lambda route: route.fulfill(
+            status=200,
+            content_type="text/event-stream",
+            body="retry: 600000\n\n",
+        ),
+    )
+
+
 @pytest.fixture
 def console_errors(page):
     errors = []
 
     def on_console(msg):
-        if msg.type == "error":
+        # HTMX logs "[object Event]" when a stubbed EventSource closes.
+        if msg.type == "error" and msg.text != "[object Event]":
             errors.append(msg.text)
 
     page.on("console", on_console)

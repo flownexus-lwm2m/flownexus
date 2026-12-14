@@ -9,7 +9,7 @@
 <div class="page-header d-print-none">
   <div class="container-fluid fnx-container">
     <h1 class="page-title">{% translate "Firmware" %}</h1>
-    <nav class="fnx-tabs" aria-label="{% translate 'Firmware sections' %}">
+    <nav class="fnx-tabs" id="fw-tabs" aria-label="{% translate 'Firmware sections' %}">
       <ul class="nav nav-tabs">
         {% for item in tabs %}
         <li class="nav-item">
@@ -26,6 +26,12 @@
 </div>
 {% endblock %}
 
-{% block content %}{% block tab %}{% endblock %}
+{% block content %}
+{% if live_url %}<div hx-ext="sse" sse-connect="{{ live_url }}" data-ui-live-root>{% endif %}
+<div id="fw-live"{% if live_url %} data-ui-live-target hx-get="{{ refresh_url|default:request.get_full_path }}" hx-trigger="ui:refresh, ui:resync from:body" hx-select="#fw-live" hx-select-oob="#fw-tabs:outerHTML" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
+{% block tab %}{% endblock %}
+</div>
+{% if live_url %}</div>{% endif %}
 {% if start %}{% include "fleet/partials/start_update_dialog.html" %}{% endif %}
+{% block dialogs %}{% endblock %}
 {% endblock %}

@@ -171,6 +171,23 @@ def test_sse_4xx_or_login_redirect_stops_retries(page, live_server, member, stri
     assert requests_seen == count_after_stop
 
 
+def test_stream_rollover_fires_resync_once(page, live_server, member, strict_csp, resync_count):
+    requests_seen = 0
+
+    def rollover(route):
+        nonlocal requests_seen
+        requests_seen += 1
+        body = "retry: 300\n\n" if requests_seen == 1 else "retry: 600000\n\n"
+        route.fulfill(status=200, content_type="text/event-stream", body=body)
+
+    page.route(EVENTS, rollover)
+    page.goto(f"{live_server.url}{SAMPLE_PATH}")
+    page.wait_for_function("() => window.uiResyncs >= 1")
+
+    assert requests_seen >= 2
+    assert resync_count() == 1
+
+
 def test_server_resync_event_refreshes(page, live_server, member, strict_csp):
     page.route(EVENTS, _event_stream('retry: 600000\n\nevent: resync\ndata: {"ids": []}\n\n'))
 
@@ -200,8 +217,8 @@ def test_failed_refresh_shows_one_toast_and_keeps_content(
     )
 
     for _ in range(2):
-        page.evaluate("htmx.trigger(document.body, 'ui:resync')")
-        page.wait_for_timeout(300)
+        with page.expect_response(lambda r: r.request.headers.get("hx-request") == "true"):
+            page.evaluate("htmx.trigger(document.body, 'ui:resync')")
 
     toasts = page.locator("#ui-toasts .toast")
     expect(toasts).to_have_count(1)

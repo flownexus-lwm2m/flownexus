@@ -146,12 +146,25 @@
 
   setInterval(() => formatTimes(document.body, 'time[data-ui-time="recent"]'), RECENT_REFRESH_MS);
 
-  // Dynamic widths without inline style attributes (style-src 'self').
+  // Dynamic sizes without inline style attributes (style-src 'self').
   function applyWidths(root) {
     for (const element of within(root, "[data-ui-width]")) {
       const value = Number(element.dataset.uiWidth);
       if (Number.isFinite(value)) {
         element.style.width = `${Math.min(100, Math.max(0, value))}%`;
+      }
+    }
+    for (const element of within(root, "[data-ui-height]")) {
+      const value = Number(element.dataset.uiHeight);
+      if (Number.isFinite(value)) {
+        element.style.height = `${Math.min(100, Math.max(0, value))}%`;
+      }
+    }
+    for (const element of within(root, "[data-ui-flex]")) {
+      const value = Number(element.dataset.uiFlex);
+      if (Number.isFinite(value)) {
+        element.style.flexGrow = String(Math.max(0, value));
+        element.style.flexBasis = "0";
       }
     }
   }
@@ -179,6 +192,31 @@
     }
   }
 
+  function syncInstant(input) {
+    if (!input.form) {
+      return;
+    }
+    const hidden = input.form.elements[input.dataset.uiInstant];
+    if (!hidden) {
+      return;
+    }
+    const date = new Date(input.value);
+    hidden.value = input.value && !Number.isNaN(date.getTime()) ? date.toISOString() : "";
+  }
+
+  function syncPeriods(root) {
+    for (const select of within(root, "select[data-ui-period]")) {
+      const range = select.form?.querySelector("[data-ui-period-range]");
+      if (!range) {
+        continue;
+      }
+      range.hidden = select.value !== "custom";
+      for (const input of range.querySelectorAll("[data-ui-instant]")) {
+        syncInstant(input);
+      }
+    }
+  }
+
   document.addEventListener("change", (event) => {
     const target = event.target;
     if (target.matches?.("select[data-ui-period]")) {
@@ -188,9 +226,7 @@
       }
     }
     if (target.matches?.("[data-ui-instant]") && target.form) {
-      const hidden = target.form.elements[target.dataset.uiInstant];
-      const date = new Date(target.value);
-      hidden.value = target.value && !Number.isNaN(date.getTime()) ? date.toISOString() : "";
+      syncInstant(target);
     }
     const form = target.closest?.("form[data-ui-autosubmit]");
     const openingCustom = target.matches?.("select[data-ui-period]") && target.value === "custom";
@@ -273,6 +309,19 @@
       event.detail.shouldSwap = false;
       const next = encodeURIComponent(location.pathname + location.search);
       location.assign(`${loginUrl}?next=${next}`);
+      return;
+    }
+    if (modalOpen()) {
+      const liveTarget = event.detail.target?.matches?.("[data-ui-live-target]")
+        ? event.detail.target
+        : event.detail.elt?.closest?.("[data-ui-live-target]") || null;
+      if (liveTarget) {
+        event.detail.shouldSwap = false;
+        deferredRefresh = true;
+        if (liveTarget.id) {
+          pendingRefreshState.delete(liveTarget.id);
+        }
+      }
     }
   });
 
@@ -332,14 +381,219 @@
   const probingStreams = new Set();
   const sources = new Map();
   const knownSources = new WeakSet();
+  const topicSources = new WeakSet();
+  const refreshTimers = new Map();
+  const pendingRefreshState = new Map();
+  const LIVE_REFRESH_MS = 250;
   let graceTimer = null;
   let stopTimer = null;
   let pollTimer = null;
   let stopped = false;
+  let deferredRefresh = false;
+  let deferredResync = false;
+  const modalOpen = () => Boolean(document.querySelector(".modal.show"));
 
   function resync() {
+    if (modalOpen()) {
+      deferredResync = true;
+      return;
+    }
     htmx.trigger(document.body, RESYNC_EVENT);
   }
+
+  function eventIds(event) {
+    if (!event?.data) {
+      return null;
+    }
+    try {
+      const payload = JSON.parse(event.data);
+      if (Array.isArray(payload?.ids) && payload.ids.length > 0) {
+        return new Set(payload.ids.map(String));
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  // Live refresh targets ([data-ui-live-target]) are reloaded after a short burst window.
+  // Their form state, valid selections, and focus are restored across the swap.
+  function scheduleLiveRefresh(ids = null) {
+    if (stopped || document.hidden) {
+      return;
+    }
+    for (const target of document.querySelectorAll("[data-ui-live-target]")) {
+      const liveId = target.dataset.uiLiveId;
+      if (liveId && ids && !ids.has(liveId)) {
+        continue;
+      }
+      clearTimeout(refreshTimers.get(target));
+      refreshTimers.set(
+        target,
+        setTimeout(() => {
+          refreshTimers.delete(target);
+          if (!target.isConnected || stopped || document.hidden) {
+            return;
+          }
+          if (modalOpen()) {
+            deferredRefresh = true;
+            return;
+          }
+          htmx.trigger(target, "ui:refresh");
+        }, LIVE_REFRESH_MS),
+      );
+    }
+  }
+
+  function listenTopics(element, source) {
+    if (topicSources.has(source)) {
+      return;
+    }
+    topicSources.add(source);
+    let url;
+    try {
+      const raw = element.getAttribute("sse-connect") || element.getAttribute("data-sse-connect") || "";
+      url = new URL(raw, location.href);
+    } catch {
+      return;
+    }
+    for (const topic of (url.searchParams.get("topics") || "").split(",")) {
+      if (topic) {
+        source.addEventListener(topic, (event) => scheduleLiveRefresh(eventIds(event)));
+      }
+    }
+  }
+
+  function controlKey(element) {
+    if (element.type === "file" || element.type === "hidden") {
+      return "";
+    }
+    if (element.id) {
+      return `id:${element.id}`;
+    }
+    if (element.dataset?.uiInstant) {
+      return `instant:${element.dataset.uiInstant}`;
+    }
+    if (!element.name) {
+      return "";
+    }
+    const kind = element.type || element.tagName;
+    const suffix = element.type === "checkbox" || element.type === "radio" ? `:${element.value}` : "";
+    return `name:${element.name}:${kind}${suffix}`;
+  }
+
+  function captureLiveState(target) {
+    const values = [];
+    for (const element of target.querySelectorAll("input, select, textarea")) {
+      const key = controlKey(element);
+      if (!key) {
+        continue;
+      }
+      if (element.tagName === "SELECT" && element.multiple) {
+        values.push({ key, selected: [...element.selectedOptions].map((option) => option.value) });
+      } else if (element.type === "checkbox" || element.type === "radio") {
+        values.push({ key, checked: element.checked });
+      } else {
+        values.push({ key, value: element.value });
+      }
+    }
+    let focus = null;
+    const active = document.activeElement;
+    if (active && target.contains(active)) {
+      const key = controlKey(active);
+      if (key) {
+        focus = { key, start: active.selectionStart, end: active.selectionEnd };
+      }
+    }
+    return { values, focus };
+  }
+
+  function restoreLiveState(target, state) {
+    const controls = new Map();
+    for (const element of target.querySelectorAll("input, select, textarea")) {
+      const key = controlKey(element);
+      if (key && !controls.has(key)) {
+        controls.set(key, element);
+      }
+    }
+    for (const saved of state.values) {
+      const element = controls.get(saved.key);
+      if (!element) {
+        continue;
+      }
+      if ("selected" in saved) {
+        for (const option of element.options) {
+          option.selected = saved.selected.includes(option.value);
+        }
+      } else if ("checked" in saved) {
+        element.checked = saved.checked;
+      } else {
+        element.value = saved.value;
+      }
+    }
+    syncPeriods(target);
+    const selectionRoot = target.matches("[data-ui-selection]")
+      ? target
+      : target.querySelector("[data-ui-selection]");
+    if (selectionRoot) {
+      syncSelection(selectionRoot);
+    }
+    if (state.focus) {
+      const element = controls.get(state.focus.key);
+      if (element) {
+        element.focus({ preventScroll: true });
+        if (typeof state.focus.start === "number" && element.setSelectionRange) {
+          try {
+            element.setSelectionRange(state.focus.start, state.focus.end);
+          } catch {
+            // Input types such as checkboxes do not support text selection.
+          }
+        }
+      }
+    }
+  }
+
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const target = event.detail.elt?.closest?.("[data-ui-live-target]") || event.detail.elt;
+    if (target?.matches?.("[data-ui-live-target]") && target.id) {
+      pendingRefreshState.set(target.id, captureLiveState(target));
+    }
+  });
+
+  document.addEventListener("htmx:afterSettle", (event) => {
+    const elt = event.detail.elt;
+    const target = elt?.closest?.("[data-ui-live-target]") || elt;
+    const id = target?.id || (event.detail.target && event.detail.target.id);
+    const state = id ? pendingRefreshState.get(id) : null;
+    if (!state) {
+      return;
+    }
+    pendingRefreshState.delete(id);
+    const current = document.getElementById(id);
+    if (current) {
+      restoreLiveState(current, state);
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      scheduleLiveRefresh();
+    }
+  });
+
+  document.addEventListener("hidden.bs.modal", () => {
+    if (modalOpen()) {
+      return;
+    }
+    if (deferredResync) {
+      deferredResync = false;
+      deferredRefresh = false;
+      resync();
+    } else if (deferredRefresh) {
+      deferredRefresh = false;
+      scheduleLiveRefresh();
+    }
+  });
 
   function showLive(state) {
     const indicator = document.getElementById("ui-live-status");
@@ -375,6 +629,10 @@
       element.removeAttribute("sse-connect");
       element.removeAttribute("data-sse-connect");
     }
+    for (const timer of refreshTimers.values()) {
+      clearTimeout(timer);
+    }
+    refreshTimers.clear();
     sources.forEach((source) => source.close());
     const since = document.querySelector("[data-ui-live-since]");
     if (since) {
@@ -428,6 +686,7 @@
       source.close();
       return;
     }
+    listenTopics(event.target, source);
     if (!knownSources.has(source)) {
       knownSources.add(source);
       source.addEventListener("resync", resync);

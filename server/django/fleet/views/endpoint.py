@@ -36,6 +36,7 @@ from ui.listing import Period, cursor_list, query_url
 from ..access import capabilities, fleet_access_required, fleet_role_required, scoped_endpoints
 from ..endpoints import endpoint_url, fota_badge
 from ..firmware import RESULT_LABELS, STATE_LABELS, start_dialog, steps, update_rows
+from ..live import site_live_url
 from ..lwm2m import FIRMWARE_ERROR, current_values, is_firmware_path, write_form
 from ..operations import operation_list
 from ..values import Value, display_value
@@ -52,15 +53,36 @@ class Tab:
     key: str
     label: str
     template: str
+    topics: tuple[str, ...] = ("endpoints", "firmware")
     soon: bool = False
 
 
 SOON = "fleet/endpoint/soon.html"
 TABS = (
-    Tab("overview", gettext_lazy("Overview"), "fleet/endpoint/overview.html"),
-    Tab("firmware", gettext_lazy("Firmware"), "fleet/endpoint/firmware.html"),
-    Tab("operations", gettext_lazy("Operations"), "fleet/endpoint/operations.html"),
-    Tab("lwm2m", gettext_lazy("LwM2M"), "fleet/endpoint/lwm2m.html"),
+    Tab(
+        "overview",
+        gettext_lazy("Overview"),
+        "fleet/endpoint/overview.html",
+        ("endpoints", "data", "operations", "firmware"),
+    ),
+    Tab(
+        "firmware",
+        gettext_lazy("Firmware"),
+        "fleet/endpoint/firmware.html",
+        ("firmware", "endpoints"),
+    ),
+    Tab(
+        "operations",
+        gettext_lazy("Operations"),
+        "fleet/endpoint/operations.html",
+        ("operations", "endpoints"),
+    ),
+    Tab(
+        "lwm2m",
+        gettext_lazy("LwM2M"),
+        "fleet/endpoint/lwm2m.html",
+        ("data", "operations", "endpoints"),
+    ),
     Tab("config", gettext_lazy("Config"), SOON, soon=True),
     Tab("logs", gettext_lazy("Logs & Metrics"), SOON, soon=True),
     Tab("coredumps", gettext_lazy("Coredumps"), SOON, soon=True),
@@ -457,6 +479,8 @@ def _render_tab(request, name: str, tab: str, extra: dict | None = None, status:
         ],
         "reboot_url": reverse("fleet:endpoint-reboot", args=[ep.endpoint]),
         "endpoints_url": reverse("fleet:endpoints"),
+        "live_url": site_live_url(ep.site_id, *current.topics),
+        "refresh_url": request.get_full_path(),
         "start": (
             start_dialog(
                 principal,
@@ -545,7 +569,13 @@ def endpoint_write(request, name):
         raise PermissionDenied from exc
     except services.InvalidRequest as exc:
         form = write_form(ep, path, value, exc.errors)
-        return _render_tab(request, name, "lwm2m", {"write": form}, status=400)
+        return _render_tab(
+            request,
+            name,
+            "lwm2m",
+            {"write": form, "refresh_url": _lwm2m_return(name, q)},
+            status=400,
+        )
     text = _queued_text(
         states.wait_for(ep.fleet_state),
         _("Write of %(path)s queued. It is sent to the endpoint now."),

@@ -12,5 +12,8 @@
   </div>
   {% if view == "current" %}{% include "fleet/partials/lwm2m_current.html" %}{% else %}{% include "fleet/partials/lwm2m_history.html" %}{% endif %}
 </div>
+{% endblock %}
+
+{% block dialogs %}
 {% if can_write and view == "current" %}{% include "fleet/partials/lwm2m_dialogs.html" %}{% endif %}
 {% endblock %}

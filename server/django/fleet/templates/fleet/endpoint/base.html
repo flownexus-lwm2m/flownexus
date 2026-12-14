@@ -7,7 +7,7 @@
 
 {% block page_header %}
 <div class="page-header d-print-none">
-  <div class="container-fluid fnx-container">
+  <div class="container-fluid fnx-container" id="ep-head">
     <nav aria-label="{% translate 'Breadcrumb' %}">
       <ol class="breadcrumb mb-1">
         <li class="breadcrumb-item"><a href="{{ endpoints_url }}">{% translate "Endpoints" %}</a></li>
@@ -48,7 +48,12 @@
 </div>
 {% endblock %}
 
-{% block content %}{% block tab %}{% endblock %}
+{% block content %}
+{% if live_url %}<div hx-ext="sse" sse-connect="{{ live_url }}" data-ui-live-root>{% endif %}
+<div id="ep-tab"{% if live_url %} data-ui-live-target data-ui-live-id="{{ endpoint.pk }}" hx-get="{{ refresh_url|default:request.get_full_path }}" hx-trigger="ui:refresh, ui:resync from:body" hx-select="#ep-tab" hx-select-oob="#ep-head:outerHTML" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
+{% block tab %}{% endblock %}
+</div>
+{% if live_url %}</div>{% endif %}
 {% if start %}{% include "fleet/partials/start_update_dialog.html" %}{% endif %}
 {% if can_write %}
 <div class="modal modal-blur fade" id="ep-reboot-dialog" tabindex="-1" aria-labelledby="ep-reboot-title" aria-hidden="true">
@@ -76,4 +81,5 @@
   </div>
 </div>
 {% endif %}
+{% block dialogs %}{% endblock %}
 {% endblock %}

@@ -46,7 +46,7 @@
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Started by" %}</div><div class="datagrid-content">{% if active.created_by %}{{ active.created_by.get_username }}{% else %}{% translate "System" %}{% endif %}</div></div>
         </div>
       </div>
-      {% if start %}<div class="card-footer"><button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#fleet-cancel-dialog">{% icon "x" %}{% translate "Cancel update…" %}</button></div>{% endif %}
+      {% if start %}<div class="card-footer"><button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#fleet-cancel-dialog" data-endpoint="{{ active.endpoint.endpoint }}" data-update="{{ active.pk }}" data-target="{{ active.firmware.version }}">{% icon "x" %}{% translate "Cancel update…" %}</button></div>{% endif %}
     </div>
   </div>
   {% endif %}
@@ -57,5 +57,8 @@
     </div>
   </div>
 </div>
-{% if start and active %}{% include "fleet/partials/cancel_update_dialog.html" with update=active %}{% endif %}
+{% endblock %}
+
+{% block dialogs %}
+{% if start %}{% include "fleet/partials/cancel_update_dialog.html" %}{% endif %}
 {% endblock %}

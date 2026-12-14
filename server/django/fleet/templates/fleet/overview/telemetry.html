@@ -1,0 +1,17 @@
+{% extends "fleet/overview/widget.html" %}
+{% load i18n ui %}
+
+{% block widget_body %}
+<div class="fnx-headline">
+  <span class="fnx-headline-value">{{ widget.total }}</span>
+  <span class="fnx-muted">{{ widget.headline_label }}</span>
+</div>
+<div class="fnx-bars" role="img" aria-label="{{ widget.aria }}">
+  {% for day in widget.days %}
+  <div class="fnx-bars-col" title="{{ day.title }}">
+    <span class="fnx-bars-track"><span class="fnx-bars-bar{% if day.partial %} fnx-bars-partial{% endif %}" data-ui-height="{{ day.height }}"></span></span>
+    <span class="fnx-bars-label">{{ day.label }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "fleet/overview/widget.html" %}
+{% load i18n ui %}
+
+{% block widget_body %}
+{% if widget.finished %}
+<div class="fnx-headline">
+  <span class="fnx-headline-value">{{ widget.rate }}</span>
+  <span class="fnx-muted">{{ widget.headline_label }}</span>
+</div>
+{% include "fleet/overview/outcomes.html" with outcomes=widget.outcomes %}
+{% else %}
+<p class="fnx-muted mb-0">{% translate "No update finished in the last 7 days." %}</p>
+{% endif %}
+{% if widget.running %}
+<ul class="fnx-wlist mt-3">
+  {% for item in widget.running %}
+  <li>
+    {% state_badge "update" item.update.status wait=item.wait target=item.update.firmware.version reason=item.update.failure_reason %}
+    <span class="fnx-wlist-main">
+      <span class="fnx-wlist-name"><a href="{{ item.endpoint_url }}" title="{{ item.update.endpoint.endpoint }}">{{ item.update.endpoint.endpoint }}</a></span>
+      <span class="fnx-wlist-meta">{% if item.update.from_version %}<span class="fnx-code">{{ item.update.from_version }}</span>{% else %}{% translate "Version before the update is unknown" as no_from %}{% missing no_from %}{% endif %} <span class="fnx-muted">→</span> <span class="fnx-code">{{ item.update.firmware.version }}</span>{% if item.site %} · {{ item.site }}{% endif %}</span>
+    </span>
+    <span class="fnx-wlist-end">{% ui_time item.update.timestamp_updated "recent" %}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

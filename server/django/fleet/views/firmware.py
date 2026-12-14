@@ -42,6 +42,7 @@ from ..firmware import (
     update_list,
 )
 from ..forms import FirmwareUploadForm
+from ..live import live_url
 from .updates import fleet_next
 
 FAILED_WINDOW = timedelta(days=7)
@@ -57,14 +58,16 @@ class Tab:
     key: str
     label: str
     url_name: str
+    topics: tuple[str, ...] = ()
     soon: bool = False
 
 
 TABS = (
-    Tab("images", gettext_lazy("Images"), "fleet:firmware"),
-    Tab("updates", gettext_lazy("Updates"), "fleet:firmware-updates"),
-    Tab("rollouts", gettext_lazy("Rollouts"), "fleet:firmware-rollouts", soon=True),
+    Tab("images", gettext_lazy("Images"), "fleet:firmware", ("firmware", "endpoints")),
+    Tab("updates", gettext_lazy("Updates"), "fleet:firmware-updates", ("firmware", "endpoints")),
+    Tab("rollouts", gettext_lazy("Rollouts"), "fleet:firmware-rollouts", ("firmware",), soon=True),
 )
+TAB_BY_KEY = {tab.key: tab for tab in TABS}
 
 
 def _scope_name(request) -> str:
@@ -106,6 +109,8 @@ def _page(request, tab: str, context: dict, status: int = 200):
             else None
         ),
         "cancel_url": reverse("fleet:update-cancel"),
+        "live_url": live_url(request, *TAB_BY_KEY[tab].topics),
+        "refresh_url": request.get_full_path(),
         **context,
     }
     return render(request, f"fleet/firmware_tabs/{tab}.html", context, status=status)
@@ -164,6 +169,7 @@ def _images(request, upload: FirmwareUploadForm | None = None, status: int = 200
             "all_sites": request.current_site_key == ALL_SITES_KEY,
             "can_switch_all": len(getattr(request, "available_sites", [])) > 1,
             "next": _images_query(request),
+            "refresh_url": _images_query(request),
         },
         status=status,
     )

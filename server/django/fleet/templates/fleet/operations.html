@@ -5,6 +5,8 @@
 {% block page_title %}{% translate "Operations" %}{% endblock %}
 
 {% block content %}
+{% if live_url %}<div hx-ext="sse" sse-connect="{{ live_url }}" data-ui-live-root>{% endif %}
+<div id="ops-live"{% if live_url %} data-ui-live-target hx-get="{{ request.get_full_path }}" hx-trigger="ui:refresh, ui:resync from:body" hx-select="#ops-live" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
 <p class="fnx-muted fnx-panel-note">{% blocktranslate with scope=scope_name %}Writes, executes, and firmware update steps sent to endpoints in {{ scope }}, with who created them.{% endblocktranslate %}</p>
 <div class="fnx-op-tiles mb-3" role="group" aria-label="{% translate 'Operation summary' %}">
   {% for tile in tiles.items %}{% include "fleet/partials/summary_tile.html" %}{% endfor %}
@@ -13,4 +15,6 @@
   {% include "fleet/partials/operation_filters.html" %}
   <div id="ops-list">{% include "fleet/partials/operation_list.html" %}</div>
 </div>
+</div>
+{% if live_url %}</div>{% endif %}
 {% endblock %}

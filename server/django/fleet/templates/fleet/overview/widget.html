@@ -1,0 +1,14 @@
+{% load i18n ui %}
+<section class="card fnx-widget {{ widget.size_class }}{% if widget.placeholder %} fnx-widget-soon{% endif %}" aria-labelledby="w-{{ widget.id }}-title" data-widget="{{ widget.id }}">
+  <div class="card-header">
+    <div class="fnx-widget-head">
+      <h2 class="card-title" id="w-{{ widget.id }}-title">{{ widget.title }}</h2>
+      {% if widget.subtitle %}<p class="fnx-widget-sub">{{ widget.subtitle }}</p>{% endif %}
+    </div>
+    {% if widget.soon %}<div class="card-actions"><span class="fnx-tab-soon" title="{% translate 'Placeholder: planned, no content yet' %}">{% translate "Soon" %}</span></div>{% endif %}
+  </div>
+  <div class="card-body">
+    {% block widget_body %}{% if widget.placeholder %}<p class="mb-0">{{ widget.text }}</p>{% endif %}{% endblock %}
+  </div>
+  {% block widget_footer %}{% if widget.footer %}<div class="card-footer fnx-widget-foot">{% for item in widget.footer %}{% if item.href %}<a href="{{ item.href }}">{{ item.label }}</a>{% else %}<span class="fnx-muted">{{ item.label }}</span>{% endif %}{% endfor %}</div>{% endif %}{% endblock %}
+</section>

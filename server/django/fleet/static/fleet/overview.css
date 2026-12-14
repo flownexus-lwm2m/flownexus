@@ -1,0 +1,7 @@
+/* Overview chart fills (P-004 step 3.5). Dynamic sizes come from data-ui-* attributes. */
+.fnx-chart-fill-1 { background: var(--fnx-chart-seq-1); }
+.fnx-chart-fill-2 { background: var(--fnx-chart-seq-2); }
+.fnx-chart-fill-3 { background: var(--fnx-chart-seq-3); }
+.fnx-chart-fill-4 { background: var(--fnx-chart-seq-4); }
+.fnx-chart-fill-5 { background: var(--fnx-chart-seq-5); }
+.fnx-chart-fill-hatch { background: var(--fnx-chart-hatch); }

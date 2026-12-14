@@ -34,6 +34,7 @@ from ..endpoints import (
     firmware_options,
     with_fota,
 )
+from ..live import live_url
 from ..summary import FleetCounts, summary_tiles
 
 
@@ -90,7 +91,12 @@ def endpoints(request):
     all_sites = request.current_site_key == ALL_SITES_KEY
     raw = services.count_endpoints(principal, scope=scope, now=now)
     counts = FleetCounts(**raw, failed_updates=raw[services.ANOMALIES])
-    context = {"counts": counts, "query": query, "all_sites": all_sites}
+    context = {
+        "counts": counts,
+        "query": query,
+        "all_sites": all_sites,
+        "live_url": live_url(request, "endpoints", "firmware"),
+    }
     if counts.total:
         listing = services.query_endpoints(principal, query, scope=scope, now=now)
         filtered = any(getattr(query, key) for key in FILTER_KEYS)

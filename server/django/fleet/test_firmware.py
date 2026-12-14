@@ -476,6 +476,30 @@ def test_rollouts_placeholder(client, site):
     assert "fnx-tab-soon" in page
 
 
+def test_failed_upload_refresh_url_targets_get_view(client, endpoint, media):
+    superuser(client, endpoint.site)
+    response = client.post(UPLOAD, {"version": "", "file": binary()})
+    page = html(response)
+    assert response.status_code == 400
+    assert f'hx-get="{IMAGES}"' in page
+    assert f'hx-get="{UPLOAD}"' not in page
+
+
+def test_firmware_tabs_subscribe_only_to_rendered_topics(client, endpoint):
+    login(client, Role.VIEWER, site=endpoint.site)
+    sid = endpoint.site.pk
+    images_live = client.get(IMAGES).context["live_url"]
+    updates_live = client.get(UPDATES).context["live_url"]
+    rollouts_live = client.get(ROLLOUTS).context["live_url"]
+    assert f"site.{sid}.firmware" in images_live and f"site.{sid}.endpoints" in images_live
+    assert f"site.{sid}.data" not in images_live and f"site.{sid}.operations" not in images_live
+    assert f"site.{sid}.firmware" in updates_live and f"site.{sid}.endpoints" in updates_live
+    assert f"site.{sid}.data" not in updates_live and f"site.{sid}.operations" not in updates_live
+    assert f"site.{sid}.firmware" in rollouts_live
+    assert f"site.{sid}.endpoints" not in rollouts_live
+    assert f"site.{sid}.data" not in rollouts_live
+
+
 def test_hostile_values_are_escaped(client, endpoint, media):
     image = FirmwareFactory(version=HOSTILE)
     endpoint.endpoint = HOSTILE

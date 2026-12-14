@@ -1,0 +1,29 @@
+{% extends "fleet/overview/widget.html" %}
+{% load i18n ui %}
+
+{% block widget_body %}
+{% if widget.done %}
+<div class="fnx-headline">
+  <span class="fnx-headline-value">{{ widget.rate }}</span>
+  <span class="fnx-muted">{{ widget.headline_label }}</span>
+</div>
+{% include "fleet/overview/outcomes.html" with outcomes=widget.outcomes %}
+{% if widget.affected %}
+<ul class="fnx-wlist mt-3">
+  {% for item in widget.affected %}
+  <li>
+    {% state_badge "operation" item.operation.status %}
+    <span class="fnx-wlist-main">
+      <span class="fnx-wlist-name"><a href="{{ item.endpoint_url }}" title="{{ item.operation.endpoint.endpoint }}">{{ item.operation.endpoint.endpoint }}</a></span>
+      <span class="fnx-wlist-meta"><span class="fnx-code">{{ item.operation.operation_type }} {{ item.path }}</span>{% if item.site %} · {{ item.site }}{% endif %}</span>
+    </span>
+    <span class="fnx-wlist-end">{% ui_time item.operation.timestamp_created "recent" %}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% else %}
+{% translate "No operations in the last 7 days" as title %}
+{% empty_state "activity" title size="widget" %}
+{% endif %}
+{% endblock %}

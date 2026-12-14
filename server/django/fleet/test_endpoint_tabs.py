@@ -603,6 +603,35 @@ class TestReviewFixes:
         assert 'id="hooked"' in rendered
         assert 'id="hooked"' not in html(response)
 
+    def test_failed_write_refresh_url_targets_get_tab(self, client, endpoint, operator):
+        response = client.post(WRITE, {"path": "/3/0/9", "value": "bad", "q": "bat"})
+        page = html(response)
+        assert response.status_code == 400
+        assert f'hx-get="{detail("ep", "lwm2m")}?q=bat"' in page
+        assert f'hx-get="{WRITE}"' not in page
+
+    def test_tabs_subscribe_only_to_rendered_topics_and_tag_endpoint_id(
+        self, client, endpoint, operator
+    ):
+        sid = endpoint.site.pk
+        expected = {
+            "overview": {
+                f"site.{sid}.{k}" for k in ("endpoints", "data", "operations", "firmware")
+            },
+            "firmware": {f"site.{sid}.{k}" for k in ("firmware", "endpoints")},
+            "operations": {f"site.{sid}.{k}" for k in ("operations", "endpoints")},
+            "lwm2m": {f"site.{sid}.{k}" for k in ("data", "operations", "endpoints")},
+            "config": {f"site.{sid}.{k}" for k in ("endpoints", "firmware")},
+        }
+        for tab, want in expected.items():
+            url = detail("ep") if tab == "overview" else detail("ep", tab)
+            response = client.get(url)
+            page = html(response)
+            assert f'data-ui-live-id="{endpoint.pk}"' in page
+            live = response.context["live_url"]
+            topics_param = live.split("topics=", 1)[1]
+            assert set(topics_param.replace("%2C", ",").split(",")) == want
+
 
 def test_hostile_values_are_escaped(client, endpoint, operator):
     hostile_rt = ResourceTypeFactory(object_id=40, resource_id=1, name=HOSTILE, data_type="STRING")

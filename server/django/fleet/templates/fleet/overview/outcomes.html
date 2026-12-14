@@ -1,0 +1,7 @@
+{% load i18n %}
+<div class="fnx-stack" role="img" aria-label="{{ outcomes.aria }}">
+  {% for part in outcomes.segments %}<span class="fnx-tone-{{ part.tone }}" data-ui-flex="{{ part.count }}" title="{{ part.label }}: {{ part.count }}"></span>{% endfor %}
+</div>
+<ul class="fnx-outcomes">
+  {% for part in outcomes.parts %}<li><span class="legend fnx-tone-{{ part.tone }}"></span>{{ part.label }} <strong>{{ part.count }}</strong></li>{% endfor %}
+</ul>
