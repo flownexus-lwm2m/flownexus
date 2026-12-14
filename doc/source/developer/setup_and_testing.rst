@@ -148,7 +148,7 @@ The ``Makefile`` targets mirror the read-only CI workflow
        (needs Podman or Docker; no local Java required).
    * - ``make test-unit``
      - Runs ``test-django``, ``test-leshan``, the End-to-End (E2E) harness unit
-       tests, and release helper tests.
+       tests, release helper tests, and fleet simulator unit tests.
    * - ``make deploy-test``
      - Runs ``ansible-lint``, tests rendered nginx configurations (both
        customer and full setups, including the ``127.0.0.1:9430`` read-only
@@ -170,10 +170,16 @@ The ``Makefile`` targets mirror the read-only CI workflow
      - Runs full-stack E2E scenarios with ``native_sim`` against isolated
        ``tmpfs``-backed TimescaleDB, Django, Valkey, Celery, and Leshan
        instances.
+   * - ``make build-sim`` / ``make build-sim-queue``
+     - Builds the ``native_sim`` Lightweight M2M (LwM2M) client binaries for
+       online (``U``) and Queue Mode (``UQ``) operation.
    * - ``make build-renode`` / ``make test-fota-renode``
      - Builds signed ``nucleo_h753zi`` MCUboot images and runs Tier-2 Renode
        Firmware Over-the-Air (FOTA) E2E tests (requires
        ``antmicro/renode:latest``, ``/dev/net/tun``, and the Zephyr ARM SDK).
+   * - ``make run-fleet-sim``
+     - Runs the long-lived simulated fleet (``native_sim`` and Renode nodes)
+       using ``SIM_CONFIG`` (default ``devtools/fleet_sim/demo.yaml``).
 
 ``test-contract`` and ``test-e2e`` build the ``native_sim`` binary
 automatically unless ``FLOWNEXUS_ZEPHYR_BINARY`` points to a prebuilt binary.
@@ -187,6 +193,78 @@ CI Workflows
 manual dispatches (with ``run_renode`` defaulting to ``true`` on
 ``workflow_dispatch`` so Tier-2 Renode tests can run on any branch before
 tagging). ``ci.yml`` is read-only and never pushes container images or deploys.
+
+.. _dev-fleet-sim:
+
+Long-Running Fleet Simulator
+----------------------------
+
+``devtools/fleet_sim`` runs a persistent fleet of ``native_sim`` online (``U``)
+nodes, ``native_sim`` Queue Mode (``UQ``) nodes, and Renode ``nucleo_h753zi``
+MCUboot nodes against a running ``flownexus`` stack over Constrained Application
+Protocol (CoAP). It is device-side only and does not call the Django API.
+
+.. warning::
+
+   Never point a synthetic fleet or HTTP ingest load generator at a live
+   customer production database. Target only a local ``make server-run`` stack
+   or a dedicated staging or demo VPS.
+
+Build the required Zephyr binaries before starting the fleet:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make build-sim
+   host:~/workspace/flownexus$ make build-sim-queue
+   host:~/workspace/flownexus$ make build-renode
+
+Start the server stack in one terminal (``make server-run``), then start the
+simulator in a second terminal:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make run-fleet-sim
+   host:~/workspace/flownexus$ make run-fleet-sim SIM_CONFIG=devtools/fleet_sim/soak.yaml
+
+Two configuration presets ship in ``devtools/fleet_sim/``:
+
+- ``demo.yaml`` (default): Starts 6 online and 4 Queue Mode ``native_sim`` nodes
+  with periodic network churn on 2 nodes, plus 2 Renode ``v1`` nodes.
+- ``soak.yaml``: Starts 20 online and 10 Queue Mode ``native_sim`` nodes with
+  churn on 4 nodes, plus 2 Renode ``v1`` nodes. It includes commented examples
+  for a remote VPS and an optional ``devtools/mock`` HTTP load generator.
+
+Press ``Ctrl+C`` (or send ``SIGTERM``) to stop the churn loop, terminate all
+``native_sim`` and mock processes, and remove all Renode containers.
+
+Logs and MCUboot FOTA Demos
+...........................
+
+Each run writes size-capped rotating logs (default 10 MiB with 2 backups) to
+``devtools/fleet_sim/logs/<YYYYMMDD-HHMMSS>/`` and updates the
+``devtools/fleet_sim/logs/latest`` symlink:
+
+- ``<endpoint>.log`` and ``<endpoint>-shell.log``: Zephyr stdout logs and shell
+  transcripts for each ``native_sim`` node.
+- ``<endpoint>-uart.log`` and ``<endpoint>-renode.log``: Serial console output
+  and container logs for each Renode node.
+
+When Renode nodes are enabled, the runner prints the paths to the signed
+``v1`` (``1.0.0``) and ``v2`` (``2.0.0``) ``.signed.bin`` files at startup.
+Upload ``v2`` in the Fleet UI to trigger a FOTA upgrade on a Renode node. The
+runner watches each Renode UART stream and sends ``flownexus start`` after the
+initial boot and after every MCUboot reboot so upgraded nodes re-register and
+confirm automatically.
+
+Targeting a Remote Demo VPS
+...........................
+
+Set ``server_uri`` to the remote CoAP endpoint (for example
+``coap://demo.example.com:5683``) and configure ``renode.fota_tcp_ports`` to
+match the HTTP or HTTPS ports serving firmware binaries (for example
+``[80, 443]``). When ``server_uri`` points to a non-local host, the Renode TAP
+relay forwards CoAP UDP and FOTA TCP traffic to that host (or to
+``fota_http_host`` if set).
 
 .. _dev-release-flow:
 
