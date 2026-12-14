@@ -143,7 +143,7 @@ class TestRegistrationLifecycle:
 
         assert leshan_read.call_args.args[0].endswith(f"/api/clients/{ENDPOINT}/3")
         assert values(3, 0) == ["Zephyr"]
-        assert values(3, 3) == ["1.0"]
+        assert values(3, 3) == ["v1.0.0"]
         assert Event.objects.filter(endpoint__endpoint=ENDPOINT, event_type="3").count() == 1
 
     def test_update_and_deregistration(
