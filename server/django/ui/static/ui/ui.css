@@ -226,7 +226,7 @@ a:not([class]):hover, .btn-link:hover { color: var(--fnx-link-hover-text); text-
   border-radius: var(--fnx-radius-sm); text-decoration: none; }
 .fnx-stat-subbtn:hover { text-decoration: none; }
 .fnx-stat-sub.fnx-stat-subbtn { color: var(--fnx-text); }
-.fnx-stat-subbtn-text { text-decoration: underline 1px var(--fnx-link-underline); text-underline-offset: .2em; }
+.fnx-stat-subbtn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-decoration: underline 1px var(--fnx-link-underline); text-underline-offset: .2em; }
 .fnx-stat-subbtn:not([aria-current]):hover { color: var(--fnx-link-hover-text); }
 .fnx-stat-subbtn:hover .fnx-stat-subbtn-text { text-decoration-color: var(--fnx-link-underline-hover); text-decoration-thickness: 2px; }
 .fnx-stat-subbtn:not([aria-current]) .icon { opacity: 0; transition: opacity .12s; }
@@ -253,7 +253,10 @@ a:not([class]):hover, .btn-link:hover { color: var(--fnx-link-hover-text); text-
 /* Pressed filter: 2px accent ring outside the card, so the strip cannot cover it; no layout shift. */
 .fnx-stat-pressed:not(.fnx-stat-all), .fnx-stat-pressed:not(.fnx-stat-all):hover { box-shadow: 0 0 0 2px var(--fnx-accent); }
 @media (max-width: 1199.98px) and (min-width: 768px) {
-  .fnx-summary { --fnx-summary-gap: .75rem; }
+  .fnx-summary { --fnx-summary-gap: .65rem; }
+  .fnx-stat.card { padding-inline: .75rem; }
+  .fnx-stat-figure { gap: .35rem; }
+  .fnx-stat-sub { font-size: .75rem; }
 }
 @media (max-width: 767.98px) {
   /* All on its own row, then the three states in one row; a divider, then Anomalies on its own row. */
@@ -426,19 +429,21 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 /* LwM2M tables: one table, a tbody per object with a toggle row, so columns align across objects. */
 .fnx-raw-table { table-layout: fixed; min-width: 52rem; }
 .fnx-raw-c-st { width: 2.75rem; }
-.fnx-raw-c-path { width: 9.5rem; }
-.fnx-raw-c-name { width: 24%; }
-.fnx-raw-c-at { width: 11rem; }
-.fnx-o-c-actor { width: 11rem; }
-.fnx-o-c-ep, .fnx-o-c-res { width: 11rem; }
+.fnx-raw-c-path { width: 8rem; }
+.fnx-raw-c-name { width: 22%; }
+.fnx-raw-c-at { width: 9.5rem; }
+.fnx-o-c-actor { width: 10rem; }
+.fnx-o-c-ep { width: 10.5rem; }
+.fnx-o-c-res { width: 8.5rem; }
+.fnx-ops-table { min-width: 55rem; }
 .fnx-ops-table .fnx-o-c-actor { width: 10rem; }
-.fnx-ops-table:has(.fnx-o-c-ep) { min-width: 80rem; }
+.fnx-ops-table:has(.fnx-o-c-ep) { min-width: 56rem; }
 .fnx-ops-table .fnx-o-ep, .fnx-ops-table .fnx-o-site { display: block; max-width: 100%; }
 .fnx-raw-table .fnx-actor { max-width: 100%; }
 .fnx-raw-table .fnx-actor .text-truncate-name { max-width: 6.5rem; }
 .fnx-raw-c-act { width: 9.5rem; }
-/* Keeps about 16rem for the value column of the LwM2M Current table on narrow screens. */
-.fnx-raw-table.fnx-lw-current { min-width: 64rem; }
+/* Keeps about 14rem for the value column of the LwM2M Current table while fitting 960px half-screen. */
+.fnx-raw-table.fnx-lw-current { min-width: 55rem; }
 [data-fleet-error]:not([hidden]) { display: block; }
 .fnx-raw-obj[hidden] { display: none; }
 .fnx-raw-obj.fnx-collapsed > tr:not(.fnx-raw-objrow) { display: none; }

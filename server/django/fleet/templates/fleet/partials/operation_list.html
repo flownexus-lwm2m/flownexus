@@ -2,17 +2,16 @@
 {% if ops.rows %}
 <div class="table-responsive">
   <table class="table table-vcenter card-table fnx-table fnx-raw-table fnx-ops-table">
-    <colgroup><col class="fnx-raw-c-st">{% if ops.show_endpoint %}<col class="fnx-o-c-ep">{% endif %}<col class="fnx-raw-c-path"><col class="fnx-o-c-res"><col><col class="fnx-o-c-actor"><col class="fnx-raw-c-at"><col class="fnx-raw-c-at"></colgroup>
     <thead>
       <tr>
-        <th><span class="visually-hidden">{% translate "Status" %}</span></th>
-        {% if ops.show_endpoint %}<th>{% translate "Endpoint" %}</th>{% endif %}
-        <th>{% translate "Path" %}</th>
-        <th>{% translate "Resource" %}</th>
+        <th class="fnx-raw-c-st"><span class="visually-hidden">{% translate "Status" %}</span></th>
+        {% if ops.show_endpoint %}<th class="fnx-o-c-ep">{% translate "Endpoint" %}</th>{% endif %}
+        <th class="fnx-raw-c-path">{% translate "Path" %}</th>
+        <th class="fnx-o-c-res">{% translate "Resource" %}</th>
         <th>{% translate "Value" %}</th>
-        <th>{% translate "Actor" %}</th>
-        <th aria-sort="{{ ops.sort.direction }}"><a class="fnx-sort" href="{{ ops.sort.href }}">{% translate "Created" %}{% icon ops.sort.icon %}</a></th>
-        <th>{% translate "Confirmed" %}</th>
+        <th class="fnx-o-c-actor">{% translate "Actor" %}</th>
+        <th class="fnx-raw-c-at" aria-sort="{{ ops.sort.direction }}"><a class="fnx-sort" href="{{ ops.sort.href }}">{% translate "Created" %}{% icon ops.sort.icon %}</a></th>
+        <th class="fnx-raw-c-at{% if ops.show_endpoint %} d-none d-xl-table-cell{% endif %}">{% translate "Confirmed" %}</th>
       </tr>
     </thead>
     <tbody>
@@ -26,7 +25,7 @@
         <td>{% if row.value %}{% include "fleet/endpoint/value.html" with value=row.value %}{% else %}<span class="fnx-muted">{% translate "Execute" %}</span>{% endif %}</td>
         <td><span class="fnx-actor" title="{{ row.actor.title }}">{% if row.actor.kind == "token" %}{% icon "key" %}{% elif row.actor.kind == "user" %}{% icon "user" %}{% else %}{% icon "settings" %}{% endif %}<span class="text-truncate-name">{{ row.actor.name }}</span>{% if row.actor.role %}<span class="fnx-muted">{{ row.actor.role }}</span>{% endif %}</span></td>
         <td class="text-nowrap">{% ui_time op.timestamp_created "event" %}</td>
-        <td class="text-nowrap">{% if op.timestamp_confirmed %}{% ui_time op.timestamp_confirmed "event" %}{% else %}{% missing unconfirmed %}{% endif %}</td>
+        <td class="text-nowrap{% if ops.show_endpoint %} d-none d-xl-table-cell{% endif %}">{% if op.timestamp_confirmed %}{% ui_time op.timestamp_confirmed "event" %}{% else %}{% missing unconfirmed %}{% endif %}</td>
       </tr>
       {% endwith %}{% endfor %}
     </tbody>

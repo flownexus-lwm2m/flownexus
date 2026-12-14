@@ -243,6 +243,7 @@ class TestTokens:
         assert content.count(raw) == 2
         assert f'curl -H "Authorization: Bearer {raw}"' in content
         assert "CI &lt;pipeline&gt;" in content
+        assert "Authorization: Bearer &lt;token&gt;" in content
         assert raw not in html(client.get(TOKENS))
 
     def test_never_expires_and_invalid_name(self, client, admin):

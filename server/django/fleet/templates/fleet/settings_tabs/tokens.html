@@ -2,7 +2,7 @@
 {% load i18n ui %}
 
 {% block tab %}
-{% if has_site or all_sites %}<p class="fnx-muted fnx-panel-note">{% if all_sites %}{% translate "API tokens of all sites you administer (read-only)." %} {% else %}{% blocktranslate with scope=scope_name %}Each token can use the API (/api/v1/) for {{ scope }} only.{% endblocktranslate %} {% endif %}{% translate 'Scripts send it as "Authorization: Bearer <token>".' %}</p>{% endif %}
+{% if has_site or all_sites %}<p class="fnx-muted fnx-panel-note">{% if all_sites %}{% translate "API tokens of all sites you administer (read-only)." %} {% else %}{% blocktranslate with scope=scope_name %}Each token can use the API (/api/v1/) for {{ scope }} only.{% endblocktranslate %} {% endif %}{% translate 'Scripts send it as "Authorization: Bearer <token>".' as bearer_hint %}{{ bearer_hint|force_escape }}</p>{% endif %}
 {% if not has_site and not all_sites %}
 {% translate "API tokens belong to a site" as title %}{% translate "Select a site to manage its API tokens." as text %}
 {% empty_state "key" title text %}
