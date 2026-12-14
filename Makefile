@@ -15,11 +15,11 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 	uv run --extra test pytest -n 0 --override-ini addopts="" --pyargs
 
 # Build the native_sim binary unless FLOWNEXUS_ZEPHYR_BINARY names one (CI)
-SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-sim)
+SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-native_sim)
 
 .PHONY: test-all checks system-test \
 	test-django test-browser test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
-	checkpatch build-sim build-sim-queue test-sim build-renode leshan-image django-image valkey-image \
+	checkpatch build-native_sim test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site run-fleet-sim vendor-frontend server-build server-run \
 	deploy release
@@ -33,7 +33,7 @@ test-all: checks system-test
 checks: test-unit test-browser compliance docs-html deploy-test
 
 # ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
-system-test: checkpatch build-sim test-sim leshan-image django-image valkey-image \
+system-test: checkpatch build-native_sim test-sim leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e
 
 # --- Checks ---
@@ -127,16 +127,14 @@ checkpatch:
 	perl ../zephyr/scripts/checkpatch.pl --no-tree -f \
 		devtools/zephyr/client/src/*.c devtools/zephyr/client/src/*.h
 
-# Build the native_sim binary. -c reconfigures CMake on each build, because
-# each uv run creates a new Python and a cached interpreter path goes stale.
-build-sim:
+# Build the native_sim binaries (online U and Queue Mode UQ). -c reconfigures
+# CMake on each build, because each uv run creates a new Python and a cached
+# interpreter path goes stale.
+build-native_sim:
 	$(ZEPHYR_UV) west build -c \
 		-b native_sim/native/64 \
 		devtools/zephyr/client \
 		-d devtools/zephyr/client/build
-
-# Build the native_sim binary with LwM2M Queue Mode (UQ) enabled
-build-sim-queue:
 	$(ZEPHYR_UV) west build -c \
 		-b native_sim/native/64 \
 		devtools/zephyr/client \

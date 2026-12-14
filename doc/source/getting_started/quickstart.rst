@@ -93,7 +93,7 @@ virtual network tap interface is required:
 
 .. code-block:: console
 
-   host:~/workspace/flownexus$ make build-sim
+   host:~/workspace/flownexus$ make build-native_sim
    host:~/workspace/flownexus$ devtools/zephyr/client/build/zephyr/zephyr.exe --uart_stdinout
    uart:~$ flownexus start my-device
 

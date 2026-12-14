@@ -58,12 +58,15 @@ def validate_prerequisites(config: FleetSimConfig, repo_root: Path = REPO_ROOT) 
     if config.native_sim.online_count > 0:
         binary = config.resolved_native_binary(repo_root)
         if not binary.is_file():
-            errors.append(f"Missing native_sim online (U) binary: {binary}\n  Run: make build-sim")
+            errors.append(
+                f"Missing native_sim online (U) binary: {binary}\n  Run: make build-native_sim"
+            )
     if config.native_sim.queue_count > 0:
         queue_binary = config.resolved_queue_binary(repo_root)
         if not queue_binary.is_file():
             errors.append(
-                f"Missing native_sim queue (UQ) binary: {queue_binary}\n  Run: make build-sim-queue"
+                f"Missing native_sim queue (UQ) binary: {queue_binary}\n"
+                "  Run: make build-native_sim"
             )
     if config.renode.count > 0:
         artifacts = renode_artifact_paths(repo_root, config.renode.initial_firmware)

@@ -105,7 +105,7 @@ The ``Makefile`` targets mirror the read-only CI workflow
        ``compliance``, ``docs-html``, and ``deploy-test``.
    * - ``make system-test``
      - Mirrors CI ``zephyr-build`` and ``system-test``: ``checkpatch``,
-       ``build-sim``, ``test-sim``, container image builds, ``test-contract``,
+       ``build-native_sim``, ``test-sim``, container image builds, ``test-contract``,
        ``image-smoke-test``, and ``test-e2e``.
    * - ``make test-all``
      - Runs ``checks`` followed by ``system-test``.
@@ -170,8 +170,8 @@ The ``Makefile`` targets mirror the read-only CI workflow
      - Runs full-stack E2E scenarios with ``native_sim`` against isolated
        ``tmpfs``-backed TimescaleDB, Django, Valkey, Celery, and Leshan
        instances.
-   * - ``make build-sim`` / ``make build-sim-queue``
-     - Builds the ``native_sim`` Lightweight M2M (LwM2M) client binaries for
+   * - ``make build-native_sim``
+     - Builds both ``native_sim`` Lightweight M2M (LwM2M) client binaries for
        online (``U``) and Queue Mode (``UQ``) operation.
    * - ``make build-renode`` / ``make test-fota-renode``
      - Builds signed ``nucleo_h753zi`` MCUboot images and runs Tier-2 Renode
@@ -214,8 +214,7 @@ Build the required Zephyr binaries before starting the fleet:
 
 .. code-block:: console
 
-   host:~/workspace/flownexus$ make build-sim
-   host:~/workspace/flownexus$ make build-sim-queue
+   host:~/workspace/flownexus$ make build-native_sim
    host:~/workspace/flownexus$ make build-renode
 
 Start the server stack in one terminal (``make server-run``), then start the
@@ -224,15 +223,13 @@ simulator in a second terminal:
 .. code-block:: console
 
    host:~/workspace/flownexus$ make run-fleet-sim
-   host:~/workspace/flownexus$ make run-fleet-sim SIM_CONFIG=devtools/fleet_sim/soak.yaml
 
-Two configuration presets ship in ``devtools/fleet_sim/``:
-
-- ``demo.yaml`` (default): Starts 6 online and 4 Queue Mode ``native_sim`` nodes
-  with periodic network churn on 2 nodes, plus 2 Renode ``v1`` nodes.
-- ``soak.yaml``: Starts 20 online and 10 Queue Mode ``native_sim`` nodes with
-  churn on 4 nodes, plus 2 Renode ``v1`` nodes. It includes commented examples
-  for a remote VPS and an optional ``devtools/mock`` HTTP load generator.
+The default configuration (``devtools/fleet_sim/demo.yaml``) starts 6 online
+and 4 Queue Mode ``native_sim`` nodes with periodic network churn on 2 nodes,
+plus 2 Renode ``v1`` nodes. Edit ``demo.yaml`` (or pass
+``SIM_CONFIG=path/to/custom.yaml``) to scale up counts for multi-day soak runs,
+point at a remote VPS, or enable the optional ``devtools/mock`` HTTP load
+generator.
 
 Press ``Ctrl+C`` (or send ``SIGTERM``) to stop the churn loop, terminate all
 ``native_sim`` and mock processes, and remove all Renode containers.

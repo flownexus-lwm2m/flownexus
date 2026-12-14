@@ -40,7 +40,7 @@ Build and run
 
 From the repository root::
 
-   make build-sim
+   make build-native_sim
    devtools/zephyr/client/build/zephyr/zephyr.exe --uart_stdinout
 
 With ``--uart_stdinout``, shell and logs share one terminal. Without it, logs

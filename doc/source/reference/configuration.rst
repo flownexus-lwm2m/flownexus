@@ -174,7 +174,7 @@ Leshan and Development Tooling
      - ``localhost/flownexus-leshan:latest``
      - Leshan container image used by contract and End-to-End (E2E) suites.
    * - ``FLOWNEXUS_ZEPHYR_BINARY``
-     - Built by ``make build-sim``
+     - Built by ``make build-native_sim``
      - Prebuilt ``native_sim`` binary path for ``make test-contract`` and
        ``make test-e2e``.
    * - ``FLOWNEXUS_E2E_ARTIFACT_ROOT``

@@ -52,13 +52,6 @@ def test_parse_defaults_and_example_configs() -> None:
     assert demo.renode.initial_firmware == "v1"
     assert demo.mock.enabled is False
 
-    soak = load_config(FLEET_SIM_DIR / "soak.yaml")
-    assert soak.native_sim.online_count == 20
-    assert soak.native_sim.queue_count == 10
-    assert soak.native_sim.churn.enabled is True
-    assert soak.renode.count == 2
-    assert soak.mock.enabled is False
-
 
 def test_remote_server_config_resolution() -> None:
     cfg = parse_config(
@@ -167,8 +160,7 @@ def test_validate_prerequisites_reports_make_targets(tmp_path: Path) -> None:
         validate_prerequisites(cfg, repo_root=tmp_path)
 
     msg = str(exc_info.value)
-    assert "make build-sim" in msg
-    assert "make build-sim-queue" in msg
+    assert "make build-native_sim" in msg
     assert "make build-renode" in msg
 
 

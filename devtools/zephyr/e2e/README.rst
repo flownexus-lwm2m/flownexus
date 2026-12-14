@@ -24,7 +24,7 @@ Commands
 Build prerequisites and run the suites from the repository root::
 
    make leshan-image
-   make build-sim
+   make build-native_sim
    make test-contract
    make test-e2e
 
