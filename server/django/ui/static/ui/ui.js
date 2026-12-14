@@ -25,6 +25,7 @@
   Object.assign(htmx.config, {
     allowEval: false,
     allowScriptTags: false,
+    defaultSettleDelay: 0,
     includeIndicatorStyles: false,
     selfRequestsOnly: true,
   });
@@ -254,13 +255,23 @@
     true,
   );
 
-  htmx.onLoad((element) => {
+  // Runs before the first paint of new content: on the parsed page (this script is deferred)
+  // and, with defaultSettleDelay 0, in the same task as every htmx swap.
+  const finished = new WeakSet();
+  function finish(element) {
+    if (finished.has(element)) {
+      return;
+    }
+    finished.add(element);
     window.tabler.init(element);
     formatTimes(element);
     applyWidths(element);
     initPeriods(element);
     within(element, "[data-ui-selection]").forEach(syncSelection);
-  });
+  }
+
+  finish(document.body);
+  htmx.onLoad(finish);
 
   // ---------- toasts and request errors ----------
 

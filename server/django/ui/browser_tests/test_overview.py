@@ -293,3 +293,46 @@ def test_endpoint_detail_filters_sse_events_by_endpoint_id(
 
     assert len(hx_requests) == 1
     assert console_errors == []
+
+
+FINISHED = """() => {
+    const times = [...document.querySelectorAll("time[data-ui-time]")];
+    const widths = [...document.querySelectorAll("[data-ui-width]")];
+    return {
+        times: times.length,
+        widths: widths.length,
+        unformatted: times.filter(
+            (el) => el.textContent !== window.ui.fmt.time(new Date(el.dateTime), el.dataset.uiTime)
+        ).length,
+        unsized: widths.filter((el) => !el.style.width).length,
+    };
+}"""
+
+
+def test_page_is_finished_before_first_paint(page, live_server, overview_site):
+    record = f"() => {{ window.finishedAtLoad = ({FINISHED})(); }}"
+    page.add_init_script(f"document.addEventListener('DOMContentLoaded', {record});")
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    page.goto(f"{live_server.url}{reverse('fleet:endpoints')}")
+
+    state = page.evaluate("window.finishedAtLoad")
+    assert state["times"] > 0 and state["widths"] > 0
+    assert state["unformatted"] == 0 and state["unsized"] == 0
+
+
+def test_live_refresh_is_finished_before_first_paint(page, live_server, overview_site):
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    page.goto(f"{live_server.url}{reverse('fleet:endpoints')}")
+    page.wait_for_load_state("networkidle")
+    record = f"() => queueMicrotask(() => {{ window.finishedAtSwap = ({FINISHED})(); }})"
+    page.evaluate(f"document.addEventListener('htmx:afterSwap', {record}, {{ once: true }})")
+
+    with page.expect_response(
+        lambda response: response.request.headers.get("hx-request") == "true"
+    ):
+        page.evaluate("htmx.trigger(document.querySelector('[data-ui-live-target]'), 'ui:refresh')")
+
+    page.wait_for_function("window.finishedAtSwap !== undefined")
+    state = page.evaluate("window.finishedAtSwap")
+    assert state["times"] > 0 and state["widths"] > 0
+    assert state["unformatted"] == 0 and state["unsized"] == 0
