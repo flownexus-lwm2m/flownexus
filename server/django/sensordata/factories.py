@@ -12,6 +12,7 @@ from django.contrib.auth.models import User
 from django.utils import timezone
 from factory.django import DjangoModelFactory
 
+from .latest import record
 from .models import (
     Endpoint,
     EndpointOperation,
@@ -83,6 +84,12 @@ class ResourceFactory(DjangoModelFactory):
     timestamp_created = factory.Sequence(
         lambda n: timezone.now() - timedelta(milliseconds=500) + timedelta(microseconds=n)
     )
+
+    @classmethod
+    def _create(cls, model_class, *args, **kwargs):
+        resource = super()._create(model_class, *args, **kwargs)
+        record([resource])
+        return resource
 
 
 class EventFactory(DjangoModelFactory):

@@ -77,4 +77,5 @@ class ApiToken(models.Model):
             site_id=self.site_id,
             capabilities=self.SCOPE_CAPABILITIES[self.Scope(self.scope)],
             actor=self.actor,
+            api_token_id=self.pk,
         )

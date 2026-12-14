@@ -230,6 +230,8 @@ The script applies these rules:
 - Object ``10240`` rows take ``timestamp_created`` from ``int_value`` and set
   ``Endpoint.last_registration_event_at``.
 - Endpoint names map to the new integer primary keys in all tables.
+- The script rebuilds the data that ingest maintains: ``LatestResource`` and
+  the reported firmware version of each ``Endpoint``.
 
 .. list-table:: Migration Script Options
    :header-rows: 1

@@ -214,9 +214,12 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
             e_ops.status = e_ops.Status.QUEUED
 
     with transaction.atomic():
+        fields = {"status": e_ops.status, "transmit_counter": e_ops.transmit_counter}
+        if e_ops.status == EndpointOperation.Status.CONFIRMED:
+            e_ops.timestamp_confirmed = fields["timestamp_confirmed"] = timezone.now()
         updated = EndpointOperation.objects.filter(
             id=e_ops.id, status=EndpointOperation.Status.SENDING
-        ).update(status=e_ops.status, transmit_counter=e_ops.transmit_counter)
+        ).update(**fields)
         if not updated:
             op_log.info(
                 "command.in_flight_changed",

@@ -30,6 +30,7 @@ from core import audit
 from core.logging import log_audit
 from core.middleware import UNASSIGNED_SITE_KEY
 from core.permissions import get_site_filtered_endpoints, has_site_permission
+from sensordata.actors import Actor
 from sensordata.fota import cancel_firmware_update, start_firmware_update
 from sensordata.live_events import publish_site_transfer
 from sensordata.models import (
@@ -351,9 +352,11 @@ def firmware_list(request):
 
             if update_form.is_valid():
                 try:
+                    endpoint = update_form.cleaned_data["endpoint"]
                     start_firmware_update(
-                        update_form.cleaned_data["endpoint"],
+                        endpoint,
                         update_form.cleaned_data["firmware"],
+                        Actor.for_user(request.user, endpoint.site_id),
                     )
                     return redirect("frontend:firmware_list")
                 except ValidationError as exc:
@@ -374,7 +377,9 @@ def firmware_list(request):
                     ).first()
                     if fw_update is not None:
                         cancel_firmware_update(
-                            fw_update, reason=f"Cancelled by {request.user.username}"
+                            fw_update,
+                            reason=f"Cancelled by {request.user.username}",
+                            cancelled_by=request.user,
                         )
             return redirect("frontend:firmware_list")
         elif "delete_fw" in request.POST:
@@ -423,9 +428,11 @@ def firmware_list(request):
 
                 if update_form.is_valid():
                     try:
+                        endpoint = update_form.cleaned_data["endpoint"]
                         start_firmware_update(
-                            update_form.cleaned_data["endpoint"],
+                            endpoint,
                             update_form.cleaned_data["firmware"],
+                            Actor.for_user(request.user, endpoint.site_id),
                         )
                         return redirect("frontend:firmware_list")
                     except ValidationError as exc:

@@ -29,6 +29,9 @@ class EndpointSerializer(serializers.Serializer):
         source="last_registration_event_at", allow_null=True
     )
     last_seen_at = serializers.DateTimeField(allow_null=True)
+    firmware_version = serializers.CharField(
+        help_text="Latest reported firmware version (3/0/3); empty if none"
+    )
 
     def get_reachability(self, endpoint) -> str:
         return services.reachability(endpoint, now=self.context.get("now")).value
@@ -72,6 +75,13 @@ class OperationSerializer(serializers.Serializer):
     attempts = serializers.IntegerField(source="transmit_counter")
     created_at = serializers.DateTimeField(source="timestamp_created")
     last_attempt_at = serializers.DateTimeField(source="last_attempt", allow_null=True)
+    confirmed_at = serializers.DateTimeField(source="timestamp_confirmed", allow_null=True)
+    actor = serializers.SerializerMethodField(
+        help_text="Who queued it: user:<name>, token:<prefix>, or system"
+    )
+    actor_role = serializers.SerializerMethodField(
+        help_text="Role of the user at that time: viewer, operator, admin, or superuser"
+    )
 
     def get_path(self, operation) -> str:
         return services.operation_path(operation)
@@ -81,6 +91,12 @@ class OperationSerializer(serializers.Serializer):
 
     def get_status(self, operation) -> str:
         return operation.status.lower()
+
+    def get_actor(self, operation) -> str:
+        return operation.actor or "system"
+
+    def get_actor_role(self, operation) -> str | None:
+        return operation.created_by_role.lower() or None
 
 
 class WriteRequestSerializer(serializers.Serializer):

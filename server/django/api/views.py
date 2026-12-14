@@ -11,13 +11,14 @@ from django.utils.dateparse import parse_datetime
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import exceptions, status
-from rest_framework.pagination import CursorPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from sensordata import services
+from sensordata.pagination import Listing
 
 from .authentication import ApiTokenAuthentication, HasApiToken
+from .pagination import CursorPagination
 from .serializers import (
     EndpointSerializer,
     EventSerializer,
@@ -35,16 +36,6 @@ TIME_WINDOW = [
 ]
 
 
-class Pagination(CursorPagination):
-    page_size = 100
-    page_size_query_param = "limit"
-    max_page_size = 1000
-
-
-def pagination(*ordering: str) -> type[Pagination]:
-    return type("Pagination", (Pagination,), {"ordering": ordering})
-
-
 def _parse_time(request, name: str):
     raw = request.query_params.get(name)
     if not raw:
@@ -60,6 +51,7 @@ def _parse_time(request, name: str):
 class ApiView(APIView):
     authentication_classes = [ApiTokenAuthentication]
     permission_classes = [HasApiToken]
+    pagination_class = CursorPagination
 
     @property
     def principal(self) -> services.Principal:
@@ -74,20 +66,34 @@ class ApiView(APIView):
             exc = exceptions.ValidationError(exc.errors)
         return super().handle_exception(exc)
 
-    def paginate(self, queryset, serializer_class, **context):
+    def paginate(self, listing: Listing, serializer_class, **context):
         paginator = self.pagination_class()
-        page = paginator.paginate_queryset(queryset, self.request, view=self)
+        page = paginator.paginate_listing(listing, self.request)
         data = serializer_class(page, many=True, context=context).data
         return paginator.get_paginated_response(data)
 
 
 class EndpointListView(ApiView):
-    pagination_class = pagination("endpoint")
-
-    @extend_schema(operation_id="endpoints_list", responses=EndpointSerializer(many=True))
+    @extend_schema(
+        operation_id="endpoints_list",
+        description="Endpoints of the token's site. A cursor is valid only for its sort.",
+        parameters=[
+            OpenApiParameter("q", str, description="Part of the endpoint name"),
+            OpenApiParameter("state", str, enum=list(services.STATE_FILTERS)),
+            OpenApiParameter(
+                "fw", str, description=f"Reported 3/0/3, {services.NOT_REPORTED} for none"
+            ),
+            OpenApiParameter(
+                "sort", str, enum=[f"{p}{s}" for s in services.ENDPOINT_SORTS for p in ("", "-")]
+            ),
+        ],
+        responses=EndpointSerializer(many=True),
+    )
     def get(self, request):
-        endpoints = services.list_endpoints(self.principal)
-        return self.paginate(endpoints, EndpointSerializer, now=timezone.now())
+        now = timezone.now()
+        query = services.EndpointQuery.from_params(request.query_params)
+        listing = services.query_endpoints(self.principal, query, now=now)
+        return self.paginate(listing, EndpointSerializer, now=now)
 
 
 class EndpointDetailView(ApiView):
@@ -98,6 +104,8 @@ class EndpointDetailView(ApiView):
 
 
 class LatestValuesView(ApiView):
+    pagination_class = None
+
     @extend_schema(
         operation_id="endpoints_values_latest",
         description="Newest value of each resource the endpoint has reported.",
@@ -109,10 +117,6 @@ class LatestValuesView(ApiView):
 
 
 class HistoryView(ApiView):
-    pagination_class = pagination(
-        "-timestamp_created", "resource_type_id", "instance_id", "resource_instance_id"
-    )
-
     @extend_schema(
         operation_id="endpoints_history",
         description="Stored values, newest first, optionally below an LwM2M path.",
@@ -130,12 +134,10 @@ class HistoryView(ApiView):
             start=_parse_time(request, "from"),
             end=_parse_time(request, "to"),
         )
-        return self.paginate(values, ResourceValueSerializer)
+        return self.paginate(Listing(values, services.HISTORY_ORDER), ResourceValueSerializer)
 
 
 class EventListView(ApiView):
-    pagination_class = pagination("-time", "-id")
-
     @extend_schema(
         operation_id="endpoints_events",
         description="Events (one LwM2M Send or read) with their values, newest first.",
@@ -149,7 +151,7 @@ class EventListView(ApiView):
             start=_parse_time(request, "from"),
             end=_parse_time(request, "to"),
         )
-        return self.paginate(events, EventSerializer)
+        return self.paginate(Listing(events, services.EVENTS_ORDER), EventSerializer)
 
 
 class WriteView(ApiView):
@@ -184,8 +186,6 @@ class ExecuteView(ApiView):
 
 
 class OperationListView(ApiView):
-    pagination_class = pagination("-id")
-
     @extend_schema(
         operation_id="endpoints_operations_list",
         description="Operations of the endpoint, newest first, including FOTA operations.",
@@ -196,7 +196,7 @@ class OperationListView(ApiView):
         operations = services.list_operations(
             self.principal, name, status=request.query_params.get("status")
         )
-        return self.paginate(operations, OperationSerializer)
+        return self.paginate(Listing(operations, services.OPERATIONS_ORDER), OperationSerializer)
 
 
 class OperationDetailView(ApiView):

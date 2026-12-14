@@ -60,7 +60,8 @@ optional.
    * - Route
      - Result
    * - ``GET /api/v1/endpoints/``
-     - Endpoints of the site, ordered by name.
+     - Endpoints of the site, ordered by name. Optional ``q``, ``state``,
+       ``fw``, ``sort`` (see :ref:`ref-public-api-endpoint-list`).
    * - ``GET /api/v1/endpoints/{name}/``
      - One endpoint, with ``reachability``.
    * - ``GET /api/v1/endpoints/{name}/values/``
@@ -104,7 +105,35 @@ Pagination
 
 List routes except ``values`` return ``{"next", "previous", "results"}``.
 ``limit`` sets the page size (default 100, maximum 1000). Follow the
-``next`` URL; the cursor stays stable while new data arrives.
+``next`` URL; the cursor stays stable while new data arrives. A cursor is
+valid only for the sort order that made it, so a changed ``sort`` needs a
+request without ``cursor``.
+
+.. _ref-public-api-endpoint-list:
+
+Endpoint List
+-------------
+
+``GET /api/v1/endpoints/`` accepts these filters and sort keys:
+
+- ``q``: part of the endpoint name, case-insensitive.
+- ``state``: ``online``, ``sleeping``, or ``offline`` (see
+  :ref:`ref-public-api-reachability`); ``never`` for endpoints without a
+  registration or data; ``anomalies`` for endpoints whose newest firmware
+  update failed. ``offline`` does not include ``never``.
+- ``fw``: the reported firmware version (``3/0/3``), exact match; ``__none``
+  for endpoints that did not report one.
+- ``sort``: ``name`` (default), ``status``, ``site``, ``fw``, or
+  ``last_seen``, with a ``-`` prefix for descending order. ``status`` sorts
+  in the order ``online``, ``sleeping``, ``offline``, ``never``; ``fw`` follows
+  the version order in :ref:`lwm2m-fota-versions`. Ties sort by name. With
+  ``sort=status``, an endpoint can move to another page when its state
+  changes.
+
+Each endpoint has ``firmware_version``: the newest reported ``3/0/3``, or an
+empty string.
+
+.. _ref-public-api-reachability:
 
 Reachability
 ------------
@@ -138,6 +167,12 @@ next registration or update (see :ref:`ref-leshan-contract`). Poll
 - ``failed``: the device rejected it, or all attempts failed.
 - ``ambiguous``: a timeout left the result unknown.
 - ``cancelled``: Django cancelled it, for example with a firmware update.
+
+``actor`` names who queued the operation: ``user:<name>``, ``token:<prefix>``,
+or ``system``. For a user, ``actor_role`` gives the role at that time
+(``viewer``, ``operator``, ``admin``, or ``superuser``); else it is ``null``.
+FOTA operations have the actor of their firmware update. ``confirmed_at`` is
+the time the device accepted the operation.
 
 Errors
 ------

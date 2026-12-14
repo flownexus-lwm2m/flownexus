@@ -13,8 +13,10 @@ from django.utils import timezone
 
 from core.logging import get_actor, get_logger, get_request_id, log_audit, log_context
 
+from .actors import Actor
 from .live_events import publish_endpoint_change
 from .models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, ResourceType
+from .versions import normalize_version
 
 log = get_logger(__name__)
 
@@ -112,15 +114,6 @@ def _mark_failed(
     )
 
 
-def normalize_version(version: str) -> str:
-    """Normalize firmware version string for comparison.
-
-    Zephyr firmware may report versions with underscores where the server
-    stores them with hyphens (e.g. 'v0.9.13_dev1' vs 'v0.9.13-dev1').
-    """
-    return version.strip().replace("_", "-").lower()
-
-
 def get_active_update(endpoint: Endpoint) -> FirmwareUpdate | None:
     """Return the active FirmwareUpdate for an endpoint, if any."""
     qs = FirmwareUpdate.objects.select_related(
@@ -143,8 +136,11 @@ def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
                 publish_endpoint_change("operations", fw_update.endpoint)
 
 
-def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpdate:
+def start_firmware_update(
+    endpoint: Endpoint, firmware: Firmware, actor: Actor | None = None
+) -> FirmwareUpdate:
     """Atomically create an active FirmwareUpdate and schedule Package URI dispatch."""
+    actor = actor or Actor()
     if firmware.is_deleted:
         msg = "Cannot start an update with a deleted firmware."
         _audit_start_rejected(
@@ -183,12 +179,14 @@ def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpd
                 resource_type=uri_rt,
                 str_value=package_uri,
                 operation_type="write",
+                **actor.operation_fields(),
             )
             fw_update = FirmwareUpdate.objects.create(
                 endpoint=endpoint,
                 firmware=firmware,
                 status=FirmwareUpdate.Status.PENDING,
                 send_uri_operation=send_op,
+                created_by=actor.user,
             )
             _schedule_dispatch(endpoint.endpoint)
     except IntegrityError as exc:
@@ -215,7 +213,7 @@ def start_firmware_update(endpoint: Endpoint, firmware: Firmware) -> FirmwareUpd
 
 
 def cancel_firmware_update(
-    fw_update: FirmwareUpdate, reason: str = "Cancelled by user"
+    fw_update: FirmwareUpdate, reason: str = "Cancelled by user", *, cancelled_by=None
 ) -> FirmwareUpdate:
     """Cancel an active FirmwareUpdate server-side and abort pending operations."""
     with transaction.atomic():
@@ -228,7 +226,8 @@ def cancel_firmware_update(
         fw_update.status = FirmwareUpdate.Status.CANCELLED
         fw_update.failure_reason = reason
         fw_update.completed_at = timezone.now()
-        fw_update.save(update_fields=_TERMINAL_UPDATE_FIELDS)
+        fw_update.cancelled_by = cancelled_by
+        fw_update.save(update_fields=[*_TERMINAL_UPDATE_FIELDS, "cancelled_by"])
         abort_pending_operations(fw_update)
 
     _audit_on_commit(
@@ -331,7 +330,8 @@ def _parse_int(value: Any, valid_values: set[int], label: str, endpoint: Endpoin
 def _confirm_if_ambiguous(op: EndpointOperation | None) -> None:
     if op is not None and op.status == EndpointOperation.Status.AMBIGUOUS:
         op.status = EndpointOperation.Status.CONFIRMED
-        op.save(update_fields=["status"])
+        op.timestamp_confirmed = timezone.now()
+        op.save(update_fields=["status", "timestamp_confirmed"])
 
 
 def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> FirmwareUpdate | None:
@@ -433,6 +433,7 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
                     endpoint=endpoint,
                     resource_type=exec_rt,
                     operation_type="execute",
+                    **Actor.copied_from(fw_update.send_uri_operation).operation_fields(),
                 )
                 fw_update.execute_operation = exec_op
                 should_dispatch_execute = True

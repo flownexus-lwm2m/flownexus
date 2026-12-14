@@ -14,6 +14,7 @@ from rest_framework import serializers
 
 from core.logging import get_logger
 
+from .. import latest
 from ..fota import on_device_firmware_version, on_object5_report
 from ..live_events import publish_endpoint_change
 from ..models import Endpoint, Event, Resource, ResourceType
@@ -163,6 +164,7 @@ class HandleResourceMixin:
             unattached = self._unattached_resources
             self._unattached_resources = []
             Resource.objects.bulk_create(unattached, ignore_conflicts=True)
+            latest.record(unattached)
 
         pending_events = self._pending_events
         self._pending_events = []
@@ -187,6 +189,8 @@ class HandleResourceMixin:
                     ev.pk = None
                     if self.event is ev:
                         self.event = None
+                else:
+                    latest.record(resources)
         if endpoints:
             now = timezone.now()
             Endpoint.objects.filter(pk__in=endpoints).filter(

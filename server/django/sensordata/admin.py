@@ -18,6 +18,7 @@ from core import audit
 from core.audit import firmware_audit_metadata
 from core.logging import actor_from_user
 
+from .actors import Actor
 from .fota import cancel_firmware_update, start_firmware_update
 from .models import (
     Endpoint,
@@ -89,6 +90,9 @@ class EndpointOperationAdmin(admin.ModelAdmin):
         "timestamp_created",
         "transmit_counter",
         "last_attempt",
+        "timestamp_confirmed",
+        "actor",
+        "created_by_role",
     )
 
     def get_readonly_fields(self, request, obj=None):
@@ -107,6 +111,11 @@ class EndpointOperationAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         obj.timestamp_created = timezone.now()
+        if not change:
+            for field, value in (
+                Actor.for_user(request.user, obj.endpoint.site_id).operation_fields().items()
+            ):
+                setattr(obj, field, value)
         super().save_model(request, obj, form, change)
 
         if not change:
@@ -195,6 +204,8 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
         "failure_reason",
         "send_uri_operation",
         "execute_operation",
+        "created_by",
+        "cancelled_by",
     )
     actions = ["cancel_selected_updates"]
 
@@ -202,7 +213,11 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
     def cancel_selected_updates(self, request, queryset):
         cancelled = 0
         for fw_update in queryset.filter(status__in=FirmwareUpdate.ACTIVE_STATUSES):
-            cancel_firmware_update(fw_update, reason=f"Cancelled by {request.user.username}")
+            cancel_firmware_update(
+                fw_update,
+                reason=f"Cancelled by {request.user.username}",
+                cancelled_by=request.user,
+            )
             cancelled += 1
         self.message_user(request, f"Cancelled {cancelled} active firmware update(s).")
 
@@ -215,7 +230,9 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if not change:
             try:
-                created = start_firmware_update(obj.endpoint, obj.firmware)
+                created = start_firmware_update(
+                    obj.endpoint, obj.firmware, Actor.for_user(request.user, obj.endpoint.site_id)
+                )
             except ValidationError as exc:
                 messages.error(request, "; ".join(exc.messages))
                 return

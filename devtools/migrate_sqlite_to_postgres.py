@@ -24,6 +24,8 @@ transaction after pre-flight validation of the SQLite source database:
   ``last_registration_event_at`` from its latest ``10240`` event.
 - String ``Endpoint`` primary keys are deterministically remapped to integer
   ``BigAutoField`` IDs across all referencing tables.
+- Data that ingest maintains is rebuilt: ``LatestResource`` and the reported
+  firmware version of each ``Endpoint`` with its sort key.
 """
 
 from __future__ import annotations
@@ -41,6 +43,8 @@ from typing import Any
 
 import psycopg
 from psycopg import sql
+
+VERSIONS_MODULE = Path(__file__).resolve().parents[1] / "server/django/sensordata/versions.py"
 
 EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
 REGISTRATION_OBJECT_ID = 10240
@@ -70,6 +74,7 @@ REQUIRED_SQLITE_TABLES: tuple[str, ...] = (
 )
 
 TARGET_DATA_TABLES: tuple[str, ...] = (
+    "sensordata_latestresource",
     "sensordata_firmwareupdate",
     "sensordata_endpointoperation",
     "sensordata_resource",
@@ -851,6 +856,46 @@ def _copy_rows(
     return count
 
 
+def _load_version_key() -> Any:
+    """Load the version sort key of sensordata; the module does not import Django."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("flownexus_versions", VERSIONS_MODULE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.version_key
+
+
+_LATEST_KEY = "endpoint_id, resource_type_id, instance_id, resource_instance_id"
+_LATEST_COLUMNS = (
+    f"{_LATEST_KEY}, int_value, float_value, str_value, binary_value, timestamp_created"
+)
+
+
+def _rebuild_derived_data(cur: psycopg.Cursor[Any]) -> int:
+    """Rebuild what ingest maintains; return the number of LatestResource rows."""
+    cur.execute(
+        f"INSERT INTO sensordata_latestresource ({_LATEST_COLUMNS}) "
+        f"SELECT DISTINCT ON ({_LATEST_KEY}) {_LATEST_COLUMNS} FROM sensordata_resource "
+        f"ORDER BY {_LATEST_KEY}, timestamp_created DESC"
+    )
+    latest_rows = cur.rowcount
+    version_key = _load_version_key()
+    cur.execute(
+        "SELECT lr.endpoint_id, TRIM(lr.str_value) FROM sensordata_latestresource lr "
+        "JOIN sensordata_resourcetype rt ON rt.id = lr.resource_type_id "
+        "WHERE rt.object_id = 3 AND rt.resource_id = 3 "
+        "AND lr.instance_id = 0 AND lr.resource_instance_id = -1 "
+        "AND COALESCE(TRIM(lr.str_value), '') <> ''"
+    )
+    cur.executemany(
+        "UPDATE sensordata_endpoint SET firmware_version = %s, firmware_version_key = %s "
+        "WHERE id = %s",
+        [(version, version_key(version), ep_id) for ep_id, version in cur.fetchall()],
+    )
+    return latest_rows
+
+
 def _reset_sequences(cur: psycopg.Cursor[Any]) -> None:
     for table in SEQUENCE_TABLES:
         cur.execute(
@@ -1460,6 +1505,7 @@ def migrate_sqlite_to_postgres(
                     _iter_telemetry_resources(),
                 )
 
+                report.table_counts["sensordata_latestresource"] = _rebuild_derived_data(cur)
                 _reset_sequences(cur)
 
         if not skip_refresh:

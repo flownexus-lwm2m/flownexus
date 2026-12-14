@@ -16,6 +16,7 @@ from core import audit
 from core.logging import actor_from_user, get_logger, log_context
 from core.permissions import HasLeshanToken
 
+from .actors import Actor
 from .fota import start_firmware_update
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
 from .serializers.composite_resource_serializer import CompositeResourceSerializer
@@ -47,6 +48,13 @@ def _api_actor(request) -> str:
     if getattr(user, "is_authenticated", False):
         return actor_from_user(user)
     return "system"
+
+
+def _request_actor(request, endpoint: Endpoint) -> Actor:
+    user = getattr(request, "user", None)
+    if getattr(user, "is_authenticated", False):
+        return Actor.for_user(user, endpoint.site_id)
+    return Actor()
 
 
 def _resource_data(resource) -> dict:
@@ -201,7 +209,9 @@ class EndpointFirmwareView(APIView):
                 try:
                     with transaction.atomic():
                         firmware = firmware_serializer.save()
-                        firmware_update = start_firmware_update(endpoint, firmware)
+                        firmware_update = start_firmware_update(
+                            endpoint, firmware, _request_actor(request, endpoint)
+                        )
                 except DjangoValidationError as e:
                     if firmware is not None and firmware.binary:
                         firmware.binary.delete(save=False)
@@ -238,7 +248,9 @@ class EndpointOperationView(APIView):
         endpoint = get_object_or_404(Endpoint, endpoint=endpoint_id)
         serializer = EndpointOperationSerializer(data=request.data)
         if serializer.is_valid():
-            operation = serializer.save(endpoint=endpoint)
+            operation = serializer.save(
+                endpoint=endpoint, **_request_actor(request, endpoint).operation_fields()
+            )
             with log_context(actor=_api_actor(request)):
                 audit.command_queued(operation)
             return Response(serializer.data, status=status.HTTP_201_CREATED)

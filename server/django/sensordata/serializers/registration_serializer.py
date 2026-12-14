@@ -9,6 +9,7 @@ from rest_framework import serializers
 
 from core.logging import get_logger
 
+from .. import latest
 from ..live_events import publish_endpoint_change
 from ..models import Endpoint, Resource, ResourceType
 from ..tasks import process_pending_operations, read_device_object
@@ -54,7 +55,7 @@ class RegistrationEventSerializer(serializers.Serializer):
             )
             try:
                 with transaction.atomic():
-                    Resource.objects.create(
+                    resource = Resource.objects.create(
                         endpoint=endpoint,
                         resource_type=res_type,
                         instance_id=0,
@@ -62,6 +63,7 @@ class RegistrationEventSerializer(serializers.Serializer):
                         int_value=time_ms,
                         timestamp_created=event_time,
                     )
+                    latest.record([resource])
             except IntegrityError:
                 ep_log.debug(
                     "device.registration_duplicate",

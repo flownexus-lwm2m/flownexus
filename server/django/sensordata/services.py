@@ -14,19 +14,50 @@ path, never by row ID.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Prefetch, Q, QuerySet
+from django.db.models import (
+    Case,
+    DateTimeField,
+    DurationField,
+    ExpressionWrapper,
+    F,
+    IntegerField,
+    OuterRef,
+    Prefetch,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
+from django.db.models.functions import Coalesce, Collate, Greatest
+from django.db.models.lookups import GreaterThanOrEqual, LessThan
 from django.utils import timezone
 
 from core import audit
 from core.logging import actor_from_user
 
-from .models import Endpoint, EndpointOperation, Event, Resource, ResourceType, SiteMembership
+from .actors import Actor
+from .errors import InvalidRequest, NotFound, PermissionDenied, ServiceError
+from .models import (
+    Endpoint,
+    EndpointOperation,
+    Event,
+    FirmwareUpdate,
+    LatestResource,
+    Resource,
+    ResourceType,
+    SiteMembership,
+)
+from .pagination import Listing, Ordering, SortKey
+
+__all__ = ["InvalidRequest", "NotFound", "PermissionDenied", "ServiceError"]
 
 # Queue-mode clients stay awake this long after they last talked to the server
 # (CoAP MAX_TRANSMIT_WAIT, the Leshan and Zephyr default).
@@ -47,24 +78,6 @@ class Reachability(StrEnum):
     OFFLINE = "offline"
 
 
-class ServiceError(Exception):
-    """Base class of the errors callers map to HTTP or form errors."""
-
-
-class NotFound(ServiceError):
-    pass
-
-
-class PermissionDenied(ServiceError):
-    pass
-
-
-class InvalidRequest(ServiceError):
-    def __init__(self, errors: dict[str, str]) -> None:
-        super().__init__("; ".join(f"{key}: {msg}" for key, msg in errors.items()))
-        self.errors = errors
-
-
 _MEMBERSHIP_CAPABILITY = {
     Capability.READ: Q(role__in=SiteMembership.roles_at_least(SiteMembership.Role.VIEWER)),
     Capability.OPERATE: Q(role__in=SiteMembership.roles_at_least(SiteMembership.Role.OPERATOR)),
@@ -80,6 +93,7 @@ class Principal:
     user: Any = None
     site_id: int | None = None
     capabilities: frozenset[Capability] = frozenset()
+    api_token_id: int | None = None
 
     @classmethod
     def for_user(cls, user) -> Principal:
@@ -87,9 +101,22 @@ class Principal:
 
     @classmethod
     def for_site_token(
-        cls, *, site_id: int, capabilities: frozenset[Capability], actor: str
+        cls,
+        *,
+        site_id: int,
+        capabilities: frozenset[Capability],
+        actor: str,
+        api_token_id: int,
     ) -> Principal:
-        return cls(actor=actor, site_id=site_id, capabilities=capabilities)
+        return cls(
+            actor=actor, site_id=site_id, capabilities=capabilities, api_token_id=api_token_id
+        )
+
+    def actor_for(self, endpoint: Endpoint) -> Actor:
+        """Return who acts on the endpoint, with the role held in its site now."""
+        if self.user is not None:
+            return Actor.for_user(self.user, endpoint.site_id)
+        return Actor(api_token_id=self.api_token_id, label=self.actor)
 
     def endpoints(self, capability: Capability) -> QuerySet[Endpoint]:
         """Return the endpoints on which the principal holds the capability."""
@@ -205,6 +232,137 @@ def reachability(endpoint: Endpoint, *, now: datetime | None = None) -> Reachabi
     return Reachability.ONLINE
 
 
+# --- Fleet endpoint queries ---
+
+NOT_REPORTED = "__none"
+NEVER_REGISTERED = "never"
+ANOMALIES = "anomalies"
+# Display order of the fleet states; the status sort follows it.
+FLEET_STATES = (*(r.value for r in Reachability), NEVER_REGISTERED)
+STATE_FILTERS = (*FLEET_STATES, ANOMALIES)
+ENDPOINT_SORTS = ("status", "name", "site", "fw", "last_seen")
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _fleet_state_expression(now: datetime) -> Case:
+    """reachability() in SQL, with "never" for endpoints never seen."""
+    lifetime = ExpressionWrapper(
+        F("lifetime") * Value(timedelta(seconds=1)), output_field=DurationField()
+    )
+    expires_at = ExpressionWrapper(
+        F("last_registration_event_at") + lifetime + Value(REGISTRATION_GRACE),
+        output_field=DateTimeField(),
+    )
+    last_contact = Greatest("last_seen_at", "last_registration_event_at")
+    awake_since = Value(now - QUEUE_MODE_AWAKE, output_field=DateTimeField())
+    queue_mode = Q(binding_mode__contains="Q")
+    return Case(
+        When(
+            last_registration_event_at__isnull=True,
+            last_seen_at__isnull=True,
+            then=Value(NEVER_REGISTERED),
+        ),
+        When(registered=False, then=Value(Reachability.OFFLINE.value)),
+        When(
+            Q(lifetime__gt=0) & LessThan(expires_at, Value(now, output_field=DateTimeField())),
+            then=Value(Reachability.OFFLINE.value),
+        ),
+        When(
+            queue_mode & Q(GreaterThanOrEqual(last_contact, awake_since)),
+            then=Value(Reachability.ONLINE.value),
+        ),
+        When(queue_mode, then=Value(Reachability.SLEEPING.value)),
+        default=Value(Reachability.ONLINE.value),
+    )
+
+
+def _state_rank(state_field: str) -> Case:
+    return Case(
+        *(When(**{state_field: state}, then=Value(i)) for i, state in enumerate(FLEET_STATES)),
+        output_field=IntegerField(),
+    )
+
+
+def _newest_update_status() -> Subquery:
+    newest = FirmwareUpdate.objects.filter(endpoint=OuterRef("pk")).order_by(
+        "-timestamp_created", "-id"
+    )
+    return Subquery(newest.values("status")[:1])
+
+
+@dataclass(frozen=True)
+class EndpointQuery:
+    """The shared query contract of endpoint lists (HTML views, CSV, /api/v1/)."""
+
+    q: str = ""
+    state: str = ""
+    fw: str = ""
+    sort: str = "name"
+
+    @classmethod
+    def from_params(cls, params: Mapping[str, Any]) -> EndpointQuery:
+        errors = {}
+        state = (params.get("state") or "").strip()
+        if state and state not in STATE_FILTERS:
+            errors["state"] = f"Expected one of {', '.join(STATE_FILTERS)}."
+        sort = (params.get("sort") or "").strip() or "name"
+        if sort.removeprefix("-") not in ENDPOINT_SORTS:
+            errors["sort"] = f"Expected one of {', '.join(ENDPOINT_SORTS)}, optionally with '-'."
+        if errors:
+            raise InvalidRequest(errors)
+        return cls(
+            q=(params.get("q") or "").strip(),
+            state=state,
+            fw=(params.get("fw") or "").strip(),
+            sort=sort,
+        )
+
+    def filter(self, endpoints: QuerySet[Endpoint]) -> QuerySet[Endpoint]:
+        if self.q:
+            endpoints = endpoints.filter(endpoint__icontains=self.q)
+        if self.fw:
+            endpoints = endpoints.filter(
+                firmware_version="" if self.fw == NOT_REPORTED else self.fw
+            )
+        if self.state == ANOMALIES:
+            endpoints = endpoints.filter(newest_update_status=FirmwareUpdate.Status.FAILED)
+        elif self.state:
+            endpoints = endpoints.filter(fleet_state=self.state)
+        return endpoints
+
+    def ordering(self) -> Ordering:
+        field = self.sort.removeprefix("-")
+        primary = {
+            "status": "state_rank",
+            "name": None,
+            "site": "site_sort",
+            "fw": "fw_sort",
+            "last_seen": "last_seen_sort",
+        }[field]
+        descending = self.sort.startswith("-")
+        keys = (SortKey("endpoint", descending=descending and primary is None), SortKey("pk"))
+        if primary is not None:
+            keys = (SortKey(primary, descending=descending), *keys)
+        return Ordering(f"endpoints:{self.sort}", keys)
+
+
+def query_endpoints(
+    principal: Principal, query: EndpointQuery, *, now: datetime | None = None
+) -> Listing:
+    """Return the endpoints matching the query, annotated with fleet_state."""
+    endpoints = list_endpoints(principal).annotate(
+        fleet_state=_fleet_state_expression(now or timezone.now()),
+        newest_update_status=_newest_update_status(),
+    )
+    endpoints = query.filter(endpoints).annotate(
+        state_rank=_state_rank("fleet_state"),
+        site_sort=Coalesce("site__name", Value("")),
+        fw_sort=Collate("firmware_version_key", "C"),
+        last_seen_sort=Coalesce("last_seen_at", Value(_EPOCH, output_field=DateTimeField())),
+    )
+    return Listing(endpoints, query.ordering())
+
+
 # --- Resource values and events ---
 
 
@@ -218,25 +376,34 @@ def _time_window(queryset: QuerySet, field: str, start: datetime | None, end: da
     return queryset
 
 
-def latest_values(principal: Principal, name: str) -> list[Resource]:
-    """Return the newest value of each resource (instance) of an endpoint."""
+def latest_values(principal: Principal, name: str) -> QuerySet[LatestResource]:
+    """Return the newest value of each resource (instance) of an endpoint, by path."""
     endpoint = get_endpoint(principal, name)
-    keys = ("resource_type_id", "instance_id", "resource_instance_id")
-    rows = (
-        Resource.objects.filter(endpoint=endpoint)
-        .order_by(*keys, "-timestamp_created")
-        .distinct(*keys)
+    return (
+        LatestResource.objects.filter(endpoint=endpoint)
         .select_related("resource_type")
+        .order_by(
+            "resource_type__object_id",
+            "instance_id",
+            "resource_type__resource_id",
+            "resource_instance_id",
+        )
     )
-    return sorted(
-        rows,
-        key=lambda r: (
-            r.resource_type.object_id,
-            r.instance_id,
-            r.resource_type.resource_id,
-            r.resource_instance_id,
-        ),
-    )
+
+
+HISTORY_ORDER = Ordering(
+    "history",
+    (
+        SortKey("timestamp_created", descending=True),
+        SortKey("resource_type_id"),
+        SortKey("instance_id"),
+        SortKey("resource_instance_id"),
+    ),
+)
+EVENTS_ORDER = Ordering(
+    "events", (SortKey("time", descending=True), SortKey("id", descending=True))
+)
+OPERATIONS_ORDER = Ordering("operations", (SortKey("id", descending=True),))
 
 
 def resource_history(
@@ -351,6 +518,7 @@ def _queue_operation(
             instance_id=target.instance_id,
             operation_type=operation_type,
             **value_kwargs,
+            **principal.actor_for(endpoint).operation_fields(),
         )
         if endpoint.registered:
             endpoint_name = endpoint.endpoint

@@ -28,11 +28,13 @@ from sensordata.models import (
     Event,
     Firmware,
     FirmwareUpdate,
+    LatestResource,
     Resource,
     ResourceType,
     Site,
     SiteMembership,
 )
+from sensordata.versions import version_key
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SCRIPT_PATH = REPO_ROOT / "devtools" / "migrate_sqlite_to_postgres.py"
@@ -621,6 +623,17 @@ class TestSqliteToPostgresMigration:
         # Total legacy rows = 19; minus 4 operation rows; minus 4 duplicates = 11 telemetry rows.
         assert Resource.objects.count() == 11
         assert report.table_counts["sensordata_resource"] == 11
+        keys = ("endpoint_id", "resource_type_id", "instance_id", "resource_instance_id")
+        assert LatestResource.objects.count() == Resource.objects.values(*keys).distinct().count()
+        assert report.table_counts["sensordata_latestresource"] == LatestResource.objects.count()
+        for row in LatestResource.objects.filter(
+            resource_type__object_id=3, resource_type__resource_id=3, instance_id=0
+        ).select_related("endpoint"):
+            version = row.str_value.strip()
+            assert (row.endpoint.firmware_version, row.endpoint.firmware_version_key) == (
+                version,
+                version_key(version),
+            )
 
         # Verify zero operation-only ResourceType rows (5/1, 5/2) leaked into Resource
         assert not Resource.objects.filter(resource_type__object_id=5).exists()

@@ -138,6 +138,8 @@ class TestAuthentication:
         paths = response.json()["paths"]
         assert "/api/v1/endpoints/{name}/write/" in paths
         assert not any(p.startswith("/flownexus/") or p.endswith("/schema/") for p in paths)
+        values = paths["/api/v1/endpoints/{name}/values/"]["get"]
+        assert "cursor" not in {p["name"] for p in values.get("parameters", [])}
 
 
 # --- Site boundary and scopes ---
@@ -207,6 +209,33 @@ class TestEndpoints:
         assert data["reachability"] == "online"
         assert data["lifetime"] == 300
         assert data["binding_mode"] == "U"
+
+    def test_list_sorts_by_firmware_version(self, site, api):
+        fw = ResourceTypeFactory(
+            object_id=3, resource_id=3, name="firmware_version", data_type=ResourceType.STRING
+        )
+        for name, version in (("ep-old", "v1.9.0"), ("ep-new", "v1.10.0")):
+            ResourceFactory(
+                endpoint=EndpointFactory(endpoint=name, site=site),
+                str_value=version,
+                resource_type=fw,
+            )
+        EndpointFactory(endpoint="ep-none", site=site)
+        results = api.get(f"{BASE}/endpoints/", {"sort": "-fw"}).json()["results"]
+        assert [(e["name"], e["firmware_version"]) for e in results] == [
+            ("ep-new", "v1.10.0"),
+            ("ep-old", "v1.9.0"),
+            ("ep-none", ""),
+        ]
+
+    def test_list_rejects_bad_cursor(self, api, endpoint):
+        assert api.get(f"{BASE}/endpoints/", {"cursor": "garbage"}).status_code == 400
+
+    def test_list_pages_back_with_previous(self, site, api):
+        EndpointFactory.create_batch(3, site=site)
+        first = api.get(f"{BASE}/endpoints/?limit=2").json()
+        second = api.get(first["next"]).json()
+        assert api.get(second["previous"]).json()["results"] == first["results"]
 
     def test_list_is_paginated(self, site, api):
         EndpointFactory.create_batch(3, site=site)
@@ -438,6 +467,13 @@ class TestOperations:
         assert response.status_code == 400
         assert field in response.json()
         assert not EndpointOperation.objects.exists()
+
+    def test_queued_operation_names_its_token(self, api, endpoint, types, no_dispatch):
+        response = self.post(api, endpoint, "write", {"path": "/3/0/14", "value": "x"})
+        body = response.json()
+        assert body["actor"].startswith("token:fnx_")
+        assert body["actor_role"] is None
+        assert body["confirmed_at"] is None
 
     def test_operation_list_detail_and_status_filter(self, api, endpoint, types):
         queued = EndpointOperationFactory(

@@ -1,11 +1,17 @@
 class horizontal
-size medium
+size large
 
 class res_type col=0 row=2 : ResourceType
   | object_id: int
   | resource_id: int
   | name: str
   | data_type: str
+
+class latest col=2 row=1 : LatestResource
+  | instance_id: int (PK)
+  | res_inst_id: int (PK)
+  | value: typed
+  | created: dt
 
 class event col=1 row=1 : Event
   | event_type: str
@@ -22,23 +28,30 @@ class operation col=1 row=3 : EndpointOperation
   | instance_id: int
   | value: typed
   | status: Status
+  | confirmed: dt
+  | actor: str
+
+class api_token col=0 row=3 : ApiToken
+  | name: str
+  | prefix: str
 
 class endpoint col=2 row=2 : Endpoint
   | id: int (PK)
   | endpoint: str (UQ)
   | registered: bool
   | last_reg_at: dt
+  | firmware_version: str
 
 class fw_update col=2 row=3 : FirmwareUpdate
   | status: Status
   | state: State
   | result: Result
 
-class user col=3 row=0 : User
+class user col=2 row=4 : User
   | username: str
   | is_superuser: bool
 
-class membership col=3 row=1 : SiteMembership
+class membership col=3 row=4 : SiteMembership
   | role: Role
   | fleet_access: bool
 
@@ -61,5 +74,10 @@ directed fw_update.w -> operation.e to=0..2 : uri | exec
 directed fw_update.n -> endpoint.s to=1
 directed fw_update.e -> firmware.w to=1
 directed endpoint.e -> site.w to=0..1
-directed membership.s -> site.n to=1
-directed membership.n -> user.s to=1
+directed membership -> site to=1
+directed membership -> user to=1
+directed latest -> endpoint to=1
+directed latest -> res_type to=1
+directed operation -> api_token to=0..1
+directed operation -> user to=0..1
+directed fw_update -> user to=0..2

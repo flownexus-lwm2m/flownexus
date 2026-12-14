@@ -39,6 +39,32 @@ flownexus enforces four constraints on firmware binaries and updates:
 - Uploaded firmware binaries must be at most 1 MB.
 - Each device can have at most one active firmware update at a time.
 
+.. _lwm2m-fota-versions:
+
+Firmware Versions
+-----------------
+
+The version of an uploaded image must match the ``3/0/3`` (Firmware Version)
+that the device reports after the update. The comparison ignores case and
+treats ``_`` and ``-`` as equal. The fleet UI sorts versions and calls the
+highest version the newest. Use one of these formats:
+
+- ``[v]MAJOR[.MINOR[.PATCH[.TWEAK]]]``, for example ``v1.2.3``. A missing
+  component counts as ``0``.
+- A prerelease after ``-``, for example ``v1.2.3-rc1``. A prerelease sorts
+  before its release. Digit runs compare as numbers (``rc2`` before ``rc10``),
+  and digits sort before letters.
+- A numeric build after ``+``, for example ``1.2.3+4`` (the Zephyr and MCUboot
+  tweak number). It sorts as the fourth component. Non-numeric build metadata
+  has no effect on the order.
+- ``git describe`` output, for example ``v1.2.3-5-gabc1234`` or
+  ``v1.2.3-5-gabc1234-dirty``. It sorts after its tag by commit count, and a
+  ``-dirty`` build sorts after its clean build. The commit hash has no effect
+  on the order.
+
+A version in another format sorts before all versions in these formats, in
+lexical order.
+
 .. _lwm2m-fota-lifecycle:
 
 Update Lifecycle

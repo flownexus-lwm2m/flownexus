@@ -129,6 +129,20 @@ class Endpoint(models.Model):
     site = models.ForeignKey(
         Site, on_delete=models.PROTECT, related_name="endpoints", null=True, blank=True
     )
+    firmware_version = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        editable=False,
+        help_text="Newest reported 3/0/3",
+    )
+    firmware_version_key = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        editable=False,
+        help_text="Sort key of firmware_version",
+    )
 
     @property
     def uses_queue_mode(self) -> bool:
@@ -238,6 +252,11 @@ class Resource(models.Model):
                 name="resource_at_most_one_value",
             ),
         ]
+        indexes = [
+            models.Index(
+                fields=["endpoint", "-timestamp_created"], name="resource_endpoint_time_idx"
+            )
+        ]
 
     def __str__(self):
         return f"{self.endpoint} - {self.resource_type} - {self.timestamp_created}"
@@ -253,6 +272,35 @@ class Resource(models.Model):
         if self.binary_value is not None:
             return len(self.binary_value)
         return None
+
+
+class LatestResource(models.Model):
+    """Newest Resource row per resource (instance), maintained by sensordata.latest."""
+
+    pk = models.CompositePrimaryKey(
+        "endpoint", "resource_type", "instance_id", "resource_instance_id"
+    )
+    endpoint = models.ForeignKey(Endpoint, on_delete=models.CASCADE, db_index=False)
+    resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT)
+    instance_id = models.IntegerField(default=0)
+    resource_instance_id = models.IntegerField(default=-1)
+    int_value = models.BigIntegerField(null=True, blank=True)
+    float_value = models.FloatField(null=True, blank=True)
+    str_value = models.TextField(null=True, blank=True)
+    binary_value = models.BinaryField(null=True, blank=True)
+    timestamp_created = models.DateTimeField()
+
+    get_value = Resource.get_value
+
+    def __str__(self):
+        return f"{self.endpoint} - {self.resource_type} - {self.timestamp_created}"
+
+
+class ActorRole(models.TextChoices):
+    VIEWER = "VIEWER", _("Viewer")
+    OPERATOR = "OPERATOR", _("Operator")
+    ADMIN = "ADMIN", _("Admin")
+    SUPERUSER = "SUPERUSER", _("Superuser")
 
 
 class EndpointOperation(models.Model):
@@ -282,6 +330,21 @@ class EndpointOperation(models.Model):
     transmit_counter = models.IntegerField(default=0)
     timestamp_created = models.DateTimeField(auto_now_add=True, blank=True)
     last_attempt = models.DateTimeField(null=True, blank=True)
+    timestamp_confirmed = models.DateTimeField(null=True, blank=True, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    created_by_role = models.CharField(
+        max_length=20, choices=ActorRole, default="", db_default="", editable=False
+    )
+    api_token = models.ForeignKey(
+        "api.ApiToken", on_delete=models.SET_NULL, null=True, editable=False, related_name="+"
+    )
+    actor = models.CharField(max_length=255, default="", db_default="", editable=False)
 
     class Meta:
         constraints = [
@@ -403,6 +466,20 @@ class FirmwareUpdate(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     timestamp_created = models.DateTimeField(auto_now_add=True, blank=True)
     timestamp_updated = models.DateTimeField(auto_now=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        editable=False,
+        related_name="+",
+    )
     # The update is initiated with this resource (send URI)
     send_uri_operation = models.ForeignKey(
         EndpointOperation,
