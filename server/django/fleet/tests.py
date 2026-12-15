@@ -245,10 +245,12 @@ class TestCapabilitiesAndScope:
 
     def test_superuser_capabilities_without_concrete_site(self):
         su = UserFactory(is_superuser=True)
-        caps_empty = self._caps(su)
-        assert not caps_empty.can_admin
-        assert caps_empty.can_view_settings
-        assert caps_empty.can_manage_firmware
+        SiteFactory()
+        caps_all = self._caps(su, "all")
+        assert not caps_all.can_write
+        assert not caps_all.can_admin
+        assert caps_all.can_view_settings
+        assert caps_all.can_manage_firmware
 
     def test_scoped_endpoints_respects_shell_sites_and_capability(self):
         user = UserFactory()
