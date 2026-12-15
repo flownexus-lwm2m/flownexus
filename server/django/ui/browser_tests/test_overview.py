@@ -280,7 +280,7 @@ def test_endpoint_detail_filters_sse_events_by_endpoint_id(
     page.goto(url)
     page.wait_for_load_state("networkidle")
     page.wait_for_timeout(400)
-    assert hx_requests == []
+    assert len(hx_requests) == 1  # first-open refresh only; the bravo event adds none
 
     page.route(
         re.compile(r".*/events/\?.*"),
@@ -291,7 +291,7 @@ def test_endpoint_detail_filters_sse_events_by_endpoint_id(
     ):
         page.reload()
 
-    assert len(hx_requests) == 1
+    assert len(hx_requests) == 2
     assert console_errors == []
 
 

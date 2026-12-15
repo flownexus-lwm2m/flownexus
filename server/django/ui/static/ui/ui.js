@@ -393,6 +393,7 @@
   const sources = new Map();
   const knownSources = new WeakSet();
   const topicSources = new WeakSet();
+  const openedStreams = new WeakSet();
   const refreshTimers = new Map();
   const pendingRefreshState = new Map();
   const LIVE_REFRESH_MS = 250;
@@ -698,6 +699,11 @@
       return;
     }
     listenTopics(event.target, source);
+    // Events published between the page render and the first open are lost (no replay).
+    if (!openedStreams.has(event.target)) {
+      openedStreams.add(event.target);
+      scheduleLiveRefresh();
+    }
     if (!knownSources.has(source)) {
       knownSources.add(source);
       source.addEventListener("resync", resync);
