@@ -148,6 +148,16 @@
   register: stack_migrate
   changed_when: "'No migrations to apply' not in stack_migrate.stdout"
 
+- name: Sync Django static files for nginx
+  ansible.builtin.shell: |
+    set -eu
+    tmp=$(mktemp -d)
+    cid=$(podman create "{{ stack_images.django }}")
+    trap 'podman rm -f "$cid" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+    podman cp "$cid:/django/static_collect/." "$tmp/"
+    rsync -a --delete --chmod=Du=rwx,Dg=rxs,Do=rx,Fu=rw,Fg=r,Fo=r "$tmp/" "{{ flownexus_web_root }}/static/"
+  changed_when: true
+
 - name: Start the application services
   ansible.builtin.systemd_service:
     name: flownexus-{{ item }}

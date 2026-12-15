@@ -244,7 +244,13 @@ server {
     }
 
     gzip on;
-    gzip_types text/plain text/css application/json application/javascript text/xml;
+    gzip_types text/plain text/css application/json application/javascript text/xml image/svg+xml;
+
+    # Static assets synced from the Django image
+    location /static/ {
+        alias {{ flownexus_web_root }}/static/;
+        expires 7d;
+    }
 
     # Server-Sent Events (live updates): no buffering, idle connections stay open
     location = /events/ {

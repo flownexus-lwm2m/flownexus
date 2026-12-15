@@ -145,13 +145,14 @@ run_case() {
     cert="$root/etc/nginx/test-cert"
     www="$root/var/www/flownexus"
     rm -rf "$root"
-    mkdir -p "$cert" "$www/binaries" "$www/landing" "$www/docs/guide" "$root/etc/nginx/conf.d"
+    mkdir -p "$cert" "$www/binaries" "$www/static/ui" "$www/landing" "$www/docs/guide" "$root/etc/nginx/conf.d"
     cp "$conf" "$root/etc/nginx/conf.d/default.conf"
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=flownexus-test" \
         -addext "subjectAltName=$san" -keyout "$cert/privkey.pem" \
         -out "$cert/fullchain.pem" 2> /dev/null
     chmod 644 "$cert/privkey.pem"
     echo firmware > "$www/binaries/test.bin"
+    echo "body{}" > "$www/static/ui/ui.css"
     echo landing > "$www/landing/index.html"
     echo guide > "$www/docs/guide/index.html"
 
@@ -220,6 +221,8 @@ if grep -q 'root /var/www/flownexus/landing\|root /var/www/flownexus/docs' "$wor
     exit 1
 fi
 expect "https://dashboard.customer.test:$https_port/admin/login/" dashboard.customer.test "$https_port" 502
+expect "https://dashboard.customer.test:$https_port/static/ui/ui.css" dashboard.customer.test "$https_port" 200
+expect "https://dashboard.customer.test:$https_port/static/missing.css" dashboard.customer.test "$https_port" 404
 check_strict_csp dashboard.customer.test
 check_ingest_blocked dashboard.customer.test
 check_events_route dashboard.customer.test "$work/customer.conf"

@@ -41,7 +41,7 @@
     group: www-data
     mode: "2775"
   loop: >-
-    {{ [flownexus_web_root, flownexus_web_root ~ '/binaries']
+    {{ [flownexus_web_root, flownexus_web_root ~ '/binaries', flownexus_web_root ~ '/static']
        + ([flownexus_web_root ~ '/landing'] if flownexus_landing_host else [])
        + ([flownexus_web_root ~ '/docs'] if flownexus_docs_host else []) }}
 
