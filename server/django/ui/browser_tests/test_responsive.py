@@ -24,6 +24,7 @@ from sensordata.factories import (
     UserFactory,
 )
 from sensordata.models import (
+    Endpoint,
     EndpointOperation,
     FirmwareUpdate,
     ResourceType,
@@ -185,6 +186,26 @@ def test_fleet_page_no_horizontal_overflow(
     assert overflow["scrollWidth"] <= overflow["clientWidth"], (
         f"{url_name} overflows at {viewport}: {overflow['scrollWidth']} > {overflow['clientWidth']}"
     )
+    assert console_errors == []
+
+
+@pytest.mark.parametrize("viewport", VIEWPORTS)
+def test_operations_endpoint_name_stays_in_its_column(
+    page, console_errors, live_server, fleet_pages, viewport
+):
+    bravo = Endpoint.objects.get(endpoint__startswith="bravo")
+    bravo.endpoint = "bravo-" + "x" * 80
+    bravo.save(update_fields=["endpoint"])
+    page.set_viewport_size(viewport)
+    page.goto(f"{live_server.url}{reverse('fleet:operations')}")
+    page.wait_for_load_state("networkidle")
+    overlaps = page.evaluate(
+        """() => [...document.querySelectorAll('.fnx-ops-table tbody td .fnx-ep-name')]
+          .filter((a) =>
+            a.getBoundingClientRect().right > a.closest('td').getBoundingClientRect().right + 1)
+          .map((a) => a.textContent.trim())"""
+    )
+    assert overlaps == []
     assert console_errors == []
 
 

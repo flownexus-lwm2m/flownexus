@@ -438,7 +438,7 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-ops-table { min-width: 55rem; }
 .fnx-ops-table .fnx-o-c-actor { width: 10rem; }
 .fnx-ops-table:has(.fnx-o-c-ep) { min-width: 56rem; }
-.fnx-ops-table .fnx-o-ep, .fnx-ops-table .fnx-o-site { display: block; max-width: 100%; }
+.fnx-ops-table td .fnx-ep-name.text-truncate-name, .fnx-ops-table td .fnx-site-cell { display: block; max-width: 100%; }
 .fnx-raw-table .fnx-actor { max-width: 100%; }
 .fnx-raw-table .fnx-actor .text-truncate-name { max-width: 6.5rem; }
 .fnx-raw-c-act { width: 9.5rem; }
