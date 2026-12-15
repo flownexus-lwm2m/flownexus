@@ -99,7 +99,7 @@ class SiteForm(forms.ModelForm):
 
     def clean_name(self):
         name = self.cleaned_data["name"].strip()
-        if Site.objects.filter(name__iexact=name).exists():
+        if Site.objects.filter(name__iexact=name).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError(_("A site with this name exists."))
         return name
 

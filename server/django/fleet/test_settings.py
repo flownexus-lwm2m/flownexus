@@ -89,7 +89,8 @@ class TestAccess:
         assert client.post(reverse(url_name), data).status_code == 403
 
     @pytest.mark.parametrize(
-        "url_name", ["fleet:site-create", "fleet:user-create", "fleet:user-superuser"]
+        "url_name",
+        ["fleet:site-create", "fleet:site-edit", "fleet:user-create", "fleet:user-superuser"],
     )
     def test_site_admin_cannot_manage_sites_and_users(self, client, admin, url_name):
         assert client.get(SITES).status_code == 404
@@ -309,6 +310,30 @@ class TestSitesAndUsers:
 
         client.post(reverse("fleet:site-create"), {"name": "Hamburg", "description": "North"})
         assert Site.objects.get(name="Hamburg").description == "North"
+
+    def test_edit_site(self, client, superuser, site):
+        other = Site.objects.create(name="Hamburg")
+        edit_url = reverse("fleet:site-edit")
+        assert client.post(edit_url, {"site": "bad", "name": "x"}).status_code == 404
+
+        response = client.post(edit_url, {"site": other.pk, "name": "DEPOT"})
+        assert response.status_code == 400
+        content = html(response)
+        assert "A site with this name exists." in content
+        assert 'id="st-site-edit-dialog"' in content and "data-ui-open" in content
+        other.refresh_from_db()
+        assert other.name == "Hamburg"
+
+        with mock.patch("core.audit.log_audit") as log:
+            client.post(edit_url, {"site": other.pk, "name": "Bremen", "description": "West"})
+        other.refresh_from_db()
+        assert (other.name, other.description) == ("Bremen", "West")
+        assert log.call_args.args[0] == "admin.site_renamed"
+        assert log.call_args.kwargs["old_site_name"] == "Hamburg"
+
+        with mock.patch("core.audit.log_audit") as log:
+            client.post(edit_url, {"site": other.pk, "name": "Bremen", "description": ""})
+        assert not log.called
 
     def test_create_user_with_first_membership(self, client, superuser, site):
         response = client.post(

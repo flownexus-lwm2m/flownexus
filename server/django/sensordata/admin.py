@@ -304,6 +304,8 @@ class SiteAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
         if not change:
             audit.site_created(obj, actor=actor_from_user(request.user))
+        elif "name" in form.changed_data:
+            audit.site_renamed(obj, form.initial["name"], actor=actor_from_user(request.user))
 
     def save_formset(self, request, form, formset, change):
         super().save_formset(request, form, formset, change)

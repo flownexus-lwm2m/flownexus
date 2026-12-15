@@ -327,7 +327,7 @@ def token_revoke(request):
 # ---------- Sites & Users ----------
 
 
-def _sites(request, site_form=None, user_form=None, status: int = 200):
+def _sites(request, site_form=None, user_form=None, edit_form=None, status: int = 200):
     uq = (request.GET.get("uq") or "").strip() if request.method == "GET" else ""
     users = list(administration.user_rows(uq))
     endpoints = Endpoint.objects.filter(site__is_active=True).order_by("endpoint")
@@ -342,6 +342,7 @@ def _sites(request, site_form=None, user_form=None, status: int = 200):
             "filtered": bool(uq),
             "move_endpoints": endpoints.values("endpoint", "site_id"),
             "site_form": site_form,
+            "edit_form": edit_form,
             "user_form": user_form,
             "roles": Role.choices,
             "members_url": reverse("fleet:settings"),
@@ -368,6 +369,26 @@ def site_create(request):
         request,
         _("Site %(name)s created. Assign endpoints and add members next.") % {"name": site.name},
     )
+    return redirect("fleet:settings-sites")
+
+
+@require_POST
+@fleet_access_required
+def site_edit(request):
+    _superuser(request)
+    site = get_object_or_404(Site, pk=_int_pk(request.POST.get("site")), is_active=True)
+    old_name = site.name
+    form = SiteForm(request.POST, instance=site)
+    if not form.is_valid():
+        return _sites(request, edit_form=form, status=400)
+    administration.update_site(
+        Site.objects.get(pk=site.pk), form.cleaned_data["name"], form.cleaned_data["description"]
+    )
+    if form.cleaned_data["name"] != old_name:
+        text = _("Site %(old)s renamed to %(name)s.")
+    else:
+        text = _("Site %(name)s saved.")
+    messages.success(request, text % {"old": old_name, "name": form.cleaned_data["name"]})
     return redirect("fleet:settings-sites")
 
 

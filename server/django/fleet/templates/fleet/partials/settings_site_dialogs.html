@@ -1,4 +1,4 @@
-{% load i18n ui %}{# Create site, Create user, superuser rights, and Move endpoints dialogs of Sites & Users (superusers). #}
+{% load i18n ui %}{# Create site, Edit site, Create user, superuser rights, and Move endpoints dialogs of Sites & Users (superusers). #}
 <div class="modal modal-blur fade" id="st-site-dialog" tabindex="-1" aria-labelledby="st-site-title" aria-hidden="true"{% if site_form %} data-ui-open data-st-url="{% url 'fleet:settings-sites' %}"{% endif %} data-st-reset>
   <div class="modal-dialog modal-dialog-centered">
     <form class="modal-content" method="post" action="{% url 'fleet:site-create' %}" novalidate>
@@ -20,6 +20,33 @@
       <div class="modal-footer">
         <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
         <button type="submit" class="btn btn-primary">{% translate "Create site" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal modal-blur fade" id="st-site-edit-dialog" tabindex="-1" aria-labelledby="st-site-edit-title" aria-hidden="true" data-fleet-fill data-st-site-edit{% if edit_form %} data-ui-open data-st-url="{% url 'fleet:settings-sites' %}"{% endif %}>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:site-edit' %}" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="site" value="{{ edit_form.instance.pk|default_if_none:'' }}" data-fleet-field="site">
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-site-edit-title">{% translate "Edit site" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="st-site-edit-name">{% translate "Name" %}</label>
+          <input class="form-control{% if edit_form.name.errors %} is-invalid{% endif %}" id="st-site-edit-name" name="name" value="{{ edit_form.name.value|default:'' }}" maxlength="255" autocomplete="off" required aria-describedby="st-site-edit-name-hint" data-fleet-field="name"{% if edit_form.name.errors %} aria-invalid="true"{% endif %}>
+          <div class="invalid-feedback">{% for error in edit_form.name.errors %}{{ error }} {% endfor %}</div>
+          <div class="form-hint" id="st-site-edit-name-hint">{% translate "Endpoints, members and API tokens stay. The API reports the new name, so update scripts that use the old one." %}</div>
+        </div>
+        <label class="form-label" for="st-site-edit-desc">{% translate "Description" %} <span class="fnx-muted fw-normal">{% translate "(optional)" %}</span></label>
+        <textarea class="form-control" id="st-site-edit-desc" name="description" rows="2" data-fleet-field="description">{{ edit_form.description.value|default:'' }}</textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% translate "Save" %}</button>
       </div>
     </form>
   </div>

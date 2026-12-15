@@ -65,6 +65,7 @@ NAVIGATION = (
             "fleet:member-save",
             "fleet:token-create",
             "fleet:site-create",
+            "fleet:site-edit",
             "fleet:user-create",
         ),
     ),

@@ -195,6 +195,15 @@ def create_site(name: str, description: str) -> Site:
     return site
 
 
+def update_site(site: Site, name: str, description: str) -> Site:
+    old_name = site.name
+    site.name, site.description = name, description
+    site.save(update_fields=["name", "description"])
+    if name != old_name:
+        audit.site_renamed(site, old_name)
+    return site
+
+
 @transaction.atomic
 def create_user(form, *, site: Site | None, role: str, fleet_access: bool, superuser: bool):
     """Save a user creation form and the optional first membership."""

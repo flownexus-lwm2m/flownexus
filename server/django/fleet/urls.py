@@ -42,6 +42,7 @@ urlpatterns = [
     path("settings/tokens/create/", views.token_create, name="token-create"),
     path("settings/tokens/revoke/", views.token_revoke, name="token-revoke"),
     path("settings/sites/create/", views.site_create, name="site-create"),
+    path("settings/sites/edit/", views.site_edit, name="site-edit"),
     path("settings/users/create/", views.user_create, name="user-create"),
     path("settings/users/superuser/", views.user_superuser, name="user-superuser"),
     path("settings/endpoints/move/", views.endpoints_move, name="endpoints-move"),

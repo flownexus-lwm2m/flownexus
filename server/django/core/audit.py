@@ -184,6 +184,18 @@ def site_created(site: Any, *, actor: str | None = None) -> None:
     )
 
 
+def site_renamed(site: Any, old_name: str, *, actor: str | None = None) -> None:
+    log_audit(
+        "admin.site_renamed",
+        f"Renamed site {old_name} to {site.name}",
+        outcome="success",
+        actor=actor,
+        site_id=site.id,
+        site_name=site.name,
+        old_site_name=old_name,
+    )
+
+
 def _on_user_logged_in(sender, request, user, **kwargs) -> None:
     log_audit(
         "auth.login_succeeded",

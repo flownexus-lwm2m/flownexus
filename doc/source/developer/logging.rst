@@ -114,6 +114,6 @@ flownexus emits ``category: "audit"`` events for four domains:
 - **Access and administration:** ``auth.login_succeeded``,
   ``auth.login_failed``, ``auth.logout``, ``auth.permission_denied`` (HTTP
   403), ``auth.password_changed``, ``admin.user_created``,
-  ``admin.site_created``, ``access.membership_created``,
+  ``admin.site_created``, ``admin.site_renamed``, ``access.membership_created``,
   ``access.membership_updated``, ``access.membership_revoked``,
   ``device.site_assigned``, and ``device.site_transferred``.

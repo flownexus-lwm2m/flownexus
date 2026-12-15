@@ -171,6 +171,8 @@
       openToken(dialog);
     } else if (dialog.matches("[data-st-move]")) {
       openMove(dialog, trigger);
+    } else if (dialog.matches("[data-st-site-edit]")) {
+      clearErrors(dialog.querySelector("form"));
     } else if (dialog.matches("[data-st-reset]")) {
       const form = dialog.querySelector("form");
       resetForm(form);
