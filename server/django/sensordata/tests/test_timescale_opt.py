@@ -75,9 +75,9 @@ class TestTimescaleOptimizationConfig:
         assert len(policy_rows) == 1
         proc_name, raw_config = policy_rows[0]
         assert proc_name == "policy_compression"
-        assert _parse_json_config(raw_config)["compress_after"] == "7 days"
+        assert _parse_json_config(raw_config)["compress_after"] == "2 days"
 
-    def test_default_timestamp_created_index_is_kept_and_endpoint_index_omitted(self):
+    def test_default_timestamp_created_index_is_kept_and_redundant_fk_indexes_omitted(self):
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'sensordata_resource'"
@@ -85,6 +85,7 @@ class TestTimescaleOptimizationConfig:
             indexes = dict(cursor.fetchall())
         assert "sensordata_resource_timestamp_created_idx" in indexes
         assert not any(name.startswith("sensordata_resource_endpoint_id_") for name in indexes)
+        assert not any(name.startswith("sensordata_resource_resource_type_id_") for name in indexes)
 
     def test_continuous_aggregates_and_refresh_policies(self):
         with connection.cursor() as cursor:

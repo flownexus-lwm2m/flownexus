@@ -190,7 +190,7 @@ class TestTimescaleSchemaAndConstraints:
             )
             dim = cursor.fetchone()
         assert row == ("sensordata_resource", 1)
-        assert dim == ("timestamp_created", timedelta(days=7))
+        assert dim == ("timestamp_created", timedelta(days=1))
 
     def test_resource_composite_primary_key_and_no_inbound_fks(self):
         assert isinstance(Resource._meta.pk, models.CompositePrimaryKey)

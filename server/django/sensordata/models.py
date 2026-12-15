@@ -215,7 +215,7 @@ class Resource(models.Model):
         "timestamp_created",
     )
     endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT, db_index=False)
-    resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT)
+    resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT, db_index=False)
     instance_id = models.IntegerField(default=0)
     resource_instance_id = models.IntegerField(default=-1)
     event = models.ForeignKey(
