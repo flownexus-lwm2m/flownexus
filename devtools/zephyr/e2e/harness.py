@@ -481,7 +481,7 @@ class DjangoApi:
     base_url: str
     endpoint: str
     api_token: str = ""
-    auth: tuple[str, str] = ("admin", "password")
+    auth: tuple[str, str] = ("admin", "admin")
     _session: requests.Session = field(init=False, repr=False)
     _internal: requests.Session = field(init=False, repr=False)
 

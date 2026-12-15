@@ -73,7 +73,7 @@ Verify these credentials and secret files on a production host (see
 :ref:`ref-host-paths` for all host paths):
 
 - **Default admin password:** On first boot with an empty database, migrations
-  create an ``admin`` superuser with the default password ``password``. Change
+  create an ``admin`` superuser with the default password ``admin``. Change
   it immediately after the first deployment on the host with
   ``podman exec -it flownexus-django python manage.py changepassword admin``,
   or through the profile page or Django admin.
