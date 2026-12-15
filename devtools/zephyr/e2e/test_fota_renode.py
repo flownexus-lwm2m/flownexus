@@ -163,7 +163,7 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
 def test_renode_mcuboot_fota_happy_path(renode_env: RenodeEnv) -> None:
     """Real HTTP pull, STM32H7 flash write, MCUboot RSA-2048 swap, and confirm."""
 
-    update = renode_env.api.create_firmware_update("2.0.0", renode_env.v2_bin.read_bytes())
+    update = renode_env.api.create_firmware_update("v2.0.0", renode_env.v2_bin.read_bytes())
 
     # Device downloads ~234 KB over HTTP, flashes slot1, requests upgrade, and reboots.
     renode_env.wait_boot(r"Swap type: test", r"Image version: v2\.0\.0")
@@ -172,7 +172,7 @@ def test_renode_mcuboot_fota_happy_path(renode_env: RenodeEnv) -> None:
     renode_env.start_client(ready_pattern=r"MCUboot image confirmed")
 
     finished = renode_env.wait_update(update["id"], "Renode FOTA success", status="SUCCEEDED")
-    assert finished["firmware"]["version"] == "2.0.0"
+    assert finished["firmware"]["version"] == "v2.0.0"
 
 
 def test_renode_mcuboot_rejects_corrupt_signature(renode_env: RenodeEnv) -> None:
@@ -183,7 +183,7 @@ def test_renode_mcuboot_rejects_corrupt_signature(renode_env: RenodeEnv) -> None
     tampered[2048] ^= 0xFF
     tampered[2049] ^= 0xAA
 
-    update = renode_env.api.create_firmware_update("2.0.1", bytes(tampered))
+    update = renode_env.api.create_firmware_update("v2.0.1", bytes(tampered))
 
     renode_env.wait_boot(r"Image in the secondary slot is not valid", r"Image version: v1\.0\.0")
     renode_env.start_client()
@@ -196,7 +196,7 @@ def test_renode_mcuboot_reverts_unconfirmed_image(renode_env: RenodeEnv) -> None
     """Unconfirmed v2.0.0 reverts to v1.0.0 on hard reset; Django marks update FAILED."""
 
     update = renode_env.api.create_firmware_update(
-        "2.0.2", renode_env.v2_unconfirmed_bin.read_bytes()
+        "v2.0.2", renode_env.v2_unconfirmed_bin.read_bytes()
     )
 
     renode_env.wait_boot(r"Swap type: test", r"Image version: v2\.0\.0")
