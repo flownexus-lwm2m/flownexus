@@ -10,8 +10,9 @@ server with a Django backend, Celery task queue, TimescaleDB database, Tabler
 web interface, and VictoriaLogs observability stack, with no external cloud
 broker or SaaS dependencies.
 
-.. mgram:: diagrams/overview.mgram
-   :caption: flownexus system architecture (select marked components for detail diagrams)
+.. mgram:: diagrams/architecture_stack.mgram
+   :theme: diagrams/theme_stack.toml
+   :caption: flownexus architecture stack (telemetry uplink on the highlighted left column, downlink in the middle; select documented components to open their guide)
 
 Where to Start
 --------------
@@ -50,6 +51,7 @@ Choose the section that matches your role:
    devices/zephyr_client
    devices/fota
    devices/access_control
+   devices/fleet_ui
 
 .. toctree::
    :maxdepth: 1
@@ -65,6 +67,7 @@ Choose the section that matches your role:
 
    developer/setup_and_testing
    developer/architecture
+   developer/customer_apps
    developer/logging
 
 .. toctree::

@@ -41,6 +41,11 @@ Sites.
    * - Manage Firmware (upload/delete)
      - No
      - No
+     - No
+     - Yes
+   * - Manage members, roles, and API tokens of the Site
+     - No
+     - No
      - Yes
      - Yes
    * - Settings (Sites & Users) and Django ``/admin/``
@@ -53,7 +58,7 @@ Sites.
      - No
      - Admin of both Sites
      - Yes
-   * - Create users and assign roles
+   * - Create users
      - No
      - No
      - No

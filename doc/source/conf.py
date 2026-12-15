@@ -3,9 +3,14 @@
 # For a full list of options see:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import base64
+import hashlib
+import io
 import json
 import os
 import subprocess
+import tarfile
+import urllib.request
 
 import yaml
 
@@ -41,6 +46,17 @@ html_css_files = [
     "custom.css",
 ]
 
+mgram_theme = "diagrams/theme.toml"
+
+
+def mgram_ref_resolver(app, fromdocname, ref):
+    docname, _, anchor = ref.partition("#")
+    if docname not in app.env.all_docs:
+        return None
+    uri = app.builder.get_relative_uri(fromdocname, docname)
+    return f"{uri}#{anchor}" if anchor else uri
+
+
 # The HTML build replaces reference/api_redoc and reference/public_api_redoc with
 # standalone ReDoc pages that embed the generated OpenAPI schemas. Other
 # builders keep the placeholder text.
@@ -54,7 +70,7 @@ openapi_specs = {
         "../build/generated/openapi-public-schema.yaml",
     ),
 }
-redoc_uri = "https://cdn.jsdelivr.net/npm/redoc@2.5.0/bundles/redoc.standalone.js"
+redoc_uri = "../_static/vendor/redoc/redoc.standalone.js"
 
 
 def redoc_pages(app):
@@ -65,7 +81,44 @@ def redoc_pages(app):
         yield page, context, "redoc.html"
 
 
+REDOC_VERSION = "2.5.0"
+REDOC_INTEGRITY = (
+    "sha512-NpYsOZ1PD9qFdjbLVBZJWptqE+4Y6TkUuvEOqPUmoH7AKOmPcE+"
+    "hYjotLxQNTqVoWL4z0T2uxILmcc8JGDci+Q=="
+)
+REDOC_TARBALL = f"https://registry.npmjs.org/redoc/-/redoc-{REDOC_VERSION}.tgz"
+REDOC_LOGO_URL = "https://cdn.redoc.ly/redoc/logo-mini.svg"
+
+
+def vendor_redoc(app):
+    """Fetch the pinned ReDoc bundle so visitors load it from our own host.
+
+    The Redocly logo URL is replaced so viewing the API pages makes no
+    third-party request. The result is gitignored.
+    """
+    out = os.path.join(app.confdir, "_static", "vendor", "redoc")
+    target = os.path.join(out, "redoc.standalone.js")
+    if os.path.exists(target):
+        return
+    with urllib.request.urlopen(REDOC_TARBALL, timeout=60) as response:
+        tarball = response.read()
+    digest = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode()
+    if digest != REDOC_INTEGRITY:
+        raise RuntimeError(f"redoc@{REDOC_VERSION}: tarball integrity mismatch ({digest})")
+    with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz") as archive:
+        bundle = archive.extractfile("package/bundles/redoc.standalone.js").read()
+        license_text = archive.extractfile("package/LICENSE").read()
+    if bundle.count(REDOC_LOGO_URL.encode()) != 1:
+        raise RuntimeError("redoc bundle: logo URL not found exactly once")
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "LICENSE"), "wb") as f:
+        f.write(license_text)
+    with open(target, "wb") as f:
+        f.write(bundle.replace(REDOC_LOGO_URL.encode(), b"data:,"))
+
+
 def setup(app):
+    app.connect("builder-inited", vendor_redoc)
     app.connect("html-collect-pages", redoc_pages)
 
 

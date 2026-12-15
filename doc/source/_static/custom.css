@@ -18,25 +18,141 @@
 :root {
     --pst-font-family-base: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --pst-font-family-heading: var(--pst-font-family-base);
+    --pst-font-family-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --pst-font-size-h1: 1.875rem;
+    --pst-font-size-h2: 1.375rem;
+    --pst-font-size-h3: 1.125rem;
+    --pst-font-size-h4: 1rem;
+    --pst-font-weight-heading: 600;
+    --fnx-accent: #f59d18;
+    --fnx-n-h: 75;
+    --fnx-n-c: 0.004;
+    --fnx-nd-h: 75;
+    --fnx-nd-c: 0.006;
 }
 
 body {
     font-feature-settings: "cv03", "cv04", "cv11";
 }
 
+/* Aligned with server/django/ui/static/ui/tokens.css and ui/COLOR-GUIDE.md. */
+html[data-theme="light"],
+html[data-theme="dark"] {
+    --pst-color-on-surface: var(--pst-color-heading);
+    --pst-color-link: var(--pst-color-heading);
+    --pst-color-link-hover: var(--pst-color-primary);
+    --pst-color-link-higher-contrast: var(--pst-color-heading);
+    --pst-color-inline-code: var(--pst-color-heading);
+    --pst-color-table: var(--pst-color-text-base);
+    --pst-color-table-inner-border: var(--pst-color-border);
+    --pst-color-target: color-mix(in oklab, var(--fnx-accent) 22%, var(--pst-color-background));
+}
+
 html[data-theme="light"] {
-    --pst-color-primary: #206bc4;
-    --pst-color-secondary: #f37726;
-    --pst-color-text-base: #182433;
+    --pst-color-primary: oklch(from var(--fnx-accent) min(l, 0.5) min(c, 0.11) h);
+    --pst-color-primary-text: #ffffff;
+    --pst-color-primary-bg: color-mix(in oklab, var(--fnx-accent) 12%, transparent);
+    --pst-color-secondary: oklch(from var(--fnx-accent) 0.42 min(c, 0.11) h);
+    --pst-color-secondary-text: #ffffff;
+    --pst-color-accent: var(--pst-color-primary);
+
+    --pst-color-background: oklch(100% 0 0);
+    --pst-color-on-background: oklch(100% 0 0);
+    --pst-color-surface: oklch(96.4% var(--fnx-n-c) var(--fnx-n-h));
+    --pst-color-heading: oklch(26% var(--fnx-n-c) var(--fnx-n-h));
+    --pst-color-text-base: oklch(31% var(--fnx-n-c) var(--fnx-n-h));
+    --pst-color-text-muted: oklch(50% var(--fnx-n-c) var(--fnx-n-h));
+    --pst-color-border: oklch(91.5% var(--fnx-n-c) var(--fnx-n-h));
+    --pst-color-border-muted: oklch(91.5% var(--fnx-n-c) var(--fnx-n-h) / 0.6);
+    --pst-color-blockquote-notch: oklch(60% var(--fnx-n-c) var(--fnx-n-h));
+    --pst-color-table-row-hover-bg: color-mix(in oklab, var(--fnx-accent) 10%, transparent);
+
+    --fnx-link-underline: oklch(76% var(--fnx-n-c) var(--fnx-n-h));
+    --fnx-link-underline-hover: var(--fnx-accent);
 }
 
 html[data-theme="dark"] {
-    --pst-color-primary: #5b9cf0;
-    --pst-color-secondary: #f5944d;
+    --pst-color-primary: var(--fnx-accent);
+    --pst-color-primary-text: oklch(21% 0 0);
+    --pst-color-primary-bg: color-mix(in oklab, var(--fnx-accent) 14%, var(--pst-color-background));
+    --pst-color-secondary: oklch(from var(--fnx-accent) max(l, 0.84) min(c, 0.15) h);
+    --pst-color-secondary-text: oklch(21% 0 0);
+    --pst-color-accent: oklch(96% 0 0);
+
+    /* Match flownexus card surface (24.5%) since Sphinx has no cards. */
+    --pst-color-background: oklch(24.5% var(--fnx-nd-c) var(--fnx-nd-h));
+    --pst-color-on-background: oklch(27% var(--fnx-nd-c) var(--fnx-nd-h));
+    --pst-color-surface: oklch(30% var(--fnx-nd-c) var(--fnx-nd-h));
+    --pst-color-heading: oklch(91% calc(2 * var(--fnx-nd-c)) var(--fnx-nd-h));
+    --pst-color-text-base: oklch(84% var(--fnx-nd-c) var(--fnx-nd-h));
+    --pst-color-text-muted: oklch(75% var(--fnx-nd-c) var(--fnx-nd-h));
+    --pst-color-border: oklch(35% var(--fnx-nd-c) var(--fnx-nd-h));
+    --pst-color-border-muted: oklch(35% var(--fnx-nd-c) var(--fnx-nd-h) / 0.6);
+    --pst-color-blockquote-notch: oklch(63% var(--fnx-nd-c) var(--fnx-nd-h));
+    --pst-color-table-row-hover-bg: oklch(100% 0 0 / 0.06);
+
+    --fnx-link-underline: var(--pst-color-blockquote-notch);
+    --fnx-link-underline-hover: color-mix(in oklab, var(--fnx-accent) 55%, transparent);
+}
+
+.bd-article-container {
+    max-width: 52rem;
+}
+
+h1, h2, h3, h4 {
+    letter-spacing: -0.01em;
+}
+
+code.literal {
+    border: none;
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+}
+
+.bd-article li::marker {
+    color: var(--pst-color-text-muted);
+}
+
+a {
+    text-decoration-color: var(--fnx-link-underline);
+    text-underline-offset: 0.2em;
+}
+
+a:hover,
+.nav-link:hover,
+.prev-next-area a p.prev-next-title:hover {
+    text-decoration-color: var(--fnx-link-underline-hover);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.2em;
+}
+
+svg.mg a {
+    text-decoration: none;
+}
+
+svg.mg a.mg-ref:is(:hover, .mg-hover) :is(rect, path, polygon, circle):not(.halo, .gap, .mg-hit) {
+    stroke: var(--fnx-accent);
+}
+
+svg.mg a.mg-ref:is(:hover, .mg-hover) text.b:not(.halo) {
+    fill: var(--pst-color-link-hover);
+}
+
+svg.mg a.mg-ref:is(:hover, .mg-hover) text:not(.halo) {
+    text-decoration: none;
+}
+
+/* Match mgram's scroll-shadow cover to our theme background instead of browser Canvas. */
+figure.mgram > div.mgram {
+    background:
+        linear-gradient(to right, var(--pst-color-background) 30%, transparent) left center / 2em 100% no-repeat local,
+        linear-gradient(to left, var(--pst-color-background) 30%, transparent) right center / 2em 100% no-repeat local,
+        radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.25), transparent) left center / 1em 100% no-repeat,
+        radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.25), transparent) right center / 1em 100% no-repeat !important;
 }
 
 .highlight .gp {
-    color: #ffa200;
+    color: var(--pst-color-primary);
     font-weight: bold;
 }
 

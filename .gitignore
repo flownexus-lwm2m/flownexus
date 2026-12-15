@@ -49,6 +49,7 @@ firmware/
 
 # Database files
 *.sqlite3
+server/data/
 
 # Environment files (may contain secrets)
 .env
@@ -65,3 +66,8 @@ backups/
 CLAUDE.md
 devtools/zephyr/e2e-artifacts/
 devtools/fleet_sim/logs/
+
+flownexus_meta/
+
+# fetched at docs build time (doc/source/conf.py)
+doc/source/_static/vendor/

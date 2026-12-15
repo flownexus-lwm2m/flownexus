@@ -10,6 +10,9 @@ flownexus separates protocol handling from application logic by placing a
 stateless Eclipse Leshan LwM2M server in front of a Django backend and Celery
 task queue.
 
+.. mgram:: ../diagrams/overview.mgram
+   :caption: flownexus runtime component interactions (select marked components for detail diagrams)
+
 Components
 ----------
 
@@ -77,6 +80,8 @@ Django owns:
   failures, it stops retrying and shows "Live updates stopped since HH:MM" with
   a Reload button.
 
+.. _dev-valkey:
+
 Celery Worker and Valkey
 ........................
 
@@ -88,6 +93,21 @@ Because tasks wait up to 10 s for Leshan HTTP responses, tasks release open
 database connections back to the pool (``core.db.release_db_connections``,
 outside ``transaction.atomic()``) before each Leshan call, and close pools on
 ``worker_shutdown``.
+
+Valkey has two roles:
+
+- **Celery broker and result backend:** ``CELERY_BROKER_URL`` and
+  ``CELERY_RESULT_BACKEND``.
+- **Live update bus:** Django publishes events over pub/sub
+  (``FLOWNEXUS_EVENTS_URL``, default: the broker URL; see
+  :ref:`dev-live-updates`).
+
+Valkey keeps no data on disk (``save ""``, ``appendonly no``) and rejects
+writes at its 64 MB limit (``noeviction``), so it needs no backup. A restart
+loses the queued Celery tasks, but not the operations: they stay in
+:term:`EndpointOperation` and are sent at the next
+``process_pending_operations`` run (see :ref:`dev-downlink`). Open streams get
+a ``resync`` event and the browsers refetch their pages.
 
 .. _dev-downlink:
 
@@ -138,7 +158,9 @@ carries only a topic and endpoint IDs, never data.
   most one message per topic per second to each open stream (or once per
   ``FLOWNEXUS_EVENTS_SUMMARY_SECONDS`` for ``summary`` topics).
 - **No replay:** Valkey keeps no event history. After a Valkey outage, each
-  stream gets a ``resync`` event and the browser refetches all data.
+  stream gets a ``resync`` event and the browser refetches all data. The
+  browser also refetches once after a stream first opens, because events
+  published between page render and stream open are lost.
 - **Limits:** Each open stream holds one thread in its worker, so a worker
   accepts at most 500 streams and nginx at most 30 per IP address. A stream
   ends after about 10 minutes, and the browser reconnects with a new

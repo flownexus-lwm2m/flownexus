@@ -733,7 +733,7 @@ dev = [
     { name = "ruff" },
 ]
 docs = [
-    { name = "mgram", specifier = ">=0.2.0" },
+    { name = "mgram", specifier = ">=0.3.0" },
     { name = "sphinx", specifier = ">=9.1.0" },
     { name = "sphinx-autobuild", specifier = ">=2025.8.25" },
     { name = "sphinx-book-theme", specifier = ">=1.1.4" },
@@ -1027,11 +1027,11 @@ wheels = [
 
 [[package]]
 name = "mgram"
-version = "0.2.1"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9a/1e/0c9bda953c5164fb6ebfda0c1b9fbcf2164b00c4a02d399a826dffc5fcd6/mgram-0.2.1.tar.gz", hash = "sha256:adcf2aa25e6d33802f52771d5352139be77bab8c3ae1a2496e1620802db94cb7", size = 218470, upload-time = "2026-12-02T16:04:06.123Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c8/b0/0014dda1eeb7e9abb46f88ffbcf21a518417b7da77b7565934f5da6cbcd4/mgram-0.3.0.tar.gz", hash = "sha256:1781d09596581d39f279344b441c08c611275ad9b0cafd62ce33792d797210c4", size = 246104, upload-time = "2026-12-15T18:43:39.71Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/31/2c/e022497a49816369d72bc31e46f05b9ad29192373a6cb4bb3aed4930590b/mgram-0.2.1-py3-none-any.whl", hash = "sha256:aa709b50bb07ae527948f883e1a4234feadc02a6d30800b59ce934ede24006c1", size = 140690, upload-time = "2026-12-02T16:04:05.085Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/69/2d3c376f73f21c0df1f952316bc1d34aa9e9cb2d6214acf7bf4956700b32/mgram-0.3.0-py3-none-any.whl", hash = "sha256:ca05dfaee051a4fa28ef3b5a97d9c7dbf3f4d0a3c435fa535ca1c6c2c060cdf1", size = 158168, upload-time = "2026-12-15T18:43:38.077Z" },
 ]
 
 [[package]]

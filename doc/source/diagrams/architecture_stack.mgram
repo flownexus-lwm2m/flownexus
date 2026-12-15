@@ -1,0 +1,42 @@
+stack
+size medium
+# flownexus architecture stack: uplink telemetry flows bottom to top along the
+# highlighted left column; the middle column is the downlink path.
+
+layer : Interfaces | browsers, scripts {
+  block highlight ref=devices/fleet_ui : Fleet UI | /fleet/, HTMX, SSE
+  block ref=reference/public_api : REST API | /api/v1/, site token
+  block ref=developer/customer_apps : Customer Apps | /apps/<slug>/
+}
+
+layer : Storage | ↑ SQL queries {
+  block highlight ref=developer/architecture#dev-database : TimescaleDB | resource hypertable | PostgreSQL 17
+  block ref=developer/architecture#dev-valkey : Valkey | task broker, pub/sub
+  block ref=devices/fota : Firmware Store | binaries volume
+}
+
+layer : Backend | ↑ ORM writes {
+  block highlight ref=reference/apis : Ingest API | /flownexus/ingest/ | token auth
+  block ref=developer/architecture#dev-downlink : Celery Workers | ↓ downlink queue | retries, timeouts
+  block ref=developer/architecture : Domain Services | endpoints, FOTA | live events
+}
+
+layer : Protocol Edge | ↑ JSON over HTTP {
+  group span=2 : Leshan | stateless {
+    block highlight ref=devices/lwm2m_guide : LwM2M Server | CoAP / UDP :5683
+    block ref=reference/leshan_contract : Command API | ↓ :8080, internal
+  }
+  block ref=admin/deployment : nginx | TLS :443 | firmware download
+}
+
+layer shade : Devices | ↑ LwM2M Send {
+  block highlight span=2 ref=devices/zephyr_client : Zephyr LwM2M Client | ↑ Send, Notify · ↓ Write, Execute | native_sim, Nucleo H753ZI
+  block ref=devices/fota : MCUboot | FOTA image swap
+}
+
+aside shade : Tooling & Ops {
+  block ref=admin/deployment : Deployment | Podman Compose, Ansible
+  block ref=admin/observability : Observability | Vector, VictoriaLogs
+  block ref=developer/setup_and_testing : Testing | Twister, Renode, fleet simulator
+  block ref=reference/apis : Contracts | Leshan JSON, OpenAPI
+}

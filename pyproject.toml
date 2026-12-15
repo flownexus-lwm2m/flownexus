@@ -57,7 +57,7 @@ dev = [
 
 # Documentation build - heavy deps, not needed in production
 docs = [
-    "mgram>=0.2.0",
+    "mgram>=0.3.0",
     "sphinx-autobuild>=2025.8.25",
     "sphinx-book-theme>=1.1.4",
     "sphinx-copybutton>=0.5.2",

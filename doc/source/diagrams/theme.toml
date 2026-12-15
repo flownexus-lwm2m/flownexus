@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Jonas Remmert
+# SPDX-License-Identifier: Apache-2.0
+
+# flownexus mgram theme aligned with server/django/ui/static/ui/tokens.css
+# and doc/source/_static/custom.css.
+
+[palette]
+fg = "#252422"
+muted = "#656361"
+bg = "#FFFFFF"
+surface = "#F5F3F0"
+line = "#D4D1CD"
+highlight = "#F59D18"
+highlight-fill = "#FEF3DF"
+
+[palette.dark]
+fg = "#E6E0D9"
+muted = "#B0ADAA"
+bg = "#22201D"
+surface = "#302D2B"
+line = "#4D4A46"
+highlight = "#F59D18"
+highlight-fill = "#3A2F1E"
+
+[fonts]
+html = "'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"

@@ -1,0 +1,197 @@
+.. SPDX-License-Identifier: Apache-2.0
+   Copyright (c) 2026 Jonas Remmert
+
+.. _fleet-ui:
+
+Fleet UI
+========
+
+The fleet UI at ``/fleet/`` shows the endpoints of your sites and queues
+operations and firmware updates for them. What you can change depends on your
+role in the site: Viewer reads and exports CSV, Operator also writes, executes,
+reboots, and starts and cancels firmware updates, Admin also manages members and
+API tokens (see :doc:`access_control`).
+
+Sites and Navigation
+--------------------
+
+- **Site switcher (top bar):** Selects the site that all pages show. Users with
+  more than one site also get **All sites**, which is read-only: switch to a
+  single site to write, execute, reboot, or start updates.
+- **Soon:** Pages and tabs with this label (Issues, Logs & Metrics, Rollouts,
+  Audit, and the endpoint tabs Config, Logs & Metrics, Coredumps) are not
+  available yet.
+- **User menu:** Profile (password, time zone, memberships), theme (light,
+  dark, system), and log out. Times use the time zone of the browser; the
+  tooltip of a time shows UTC.
+
+Overview
+--------
+
+.. figure:: /_static/fleet_ui/overview.webp
+   :alt: Fleet overview with endpoint counts, firmware versions, telemetry activity, firmware updates, and operations health
+
+   Overview of one site
+
+The tiles count all, online, sleeping, and offline endpoints and open the
+filtered endpoint list. **Anomalies** counts endpoints with a failed firmware
+update, independent of their reachability. The widgets show the firmware versions that endpoints
+report in ``/3/0/3``, readings per day, active and finished firmware updates,
+and the share of confirmed operations in the last 7 days.
+
+Endpoints
+---------
+
+- **Filter:** By status tile, firmware version, and name.
+- **Export CSV:** Downloads the filtered list or the selection.
+- **Move to site…:** Moves the selected endpoints to another site. It needs the
+  Admin role in both sites, or a superuser.
+- **New endpoints:** Join the default site when they register.
+
+Endpoint Detail
+---------------
+
+.. figure:: /_static/fleet_ui/endpoint.webp
+   :alt: Endpoint detail with status badges, registration and device cards, and latest values
+
+   Endpoint detail during a firmware update
+
+The header shows the reachability and an active firmware update.
+**Start update…** and **Reboot** (Execute ``/3/0/4``) act on this endpoint.
+The tabs are:
+
+- **Overview:** Registration (``/1/0``), device information (``/3/0``), and the
+  latest values of the application objects.
+- **Firmware:** The reported version and the firmware updates of this
+  endpoint.
+- **Operations:** The writes and executes of this endpoint with their status.
+- **LwM2M:** All resources of the endpoint. **Current** shows the last value of
+  each resource, **History** every reported value.
+
+.. figure:: /_static/fleet_ui/lwm2m.webp
+   :alt: LwM2M tab with the resources of object 3 and Write and Execute buttons
+
+   LwM2M tab, current values
+
+In the LwM2M tab, **Write** and **Execute** open a dialog and queue an
+operation; they do not wait for the endpoint. The history icon opens the
+reported values of the resource. Until the endpoint confirms, the row shows the status of
+the operation. For a sleeping endpoint the operation waits for the next
+wake-up, for an offline endpoint for the next registration (see
+:ref:`dev-downlink`). The firmware object (``/5``) is not writable here; use
+firmware updates instead.
+
+Operations
+----------
+
+The Operations page lists the writes and executes of all endpoints in the site,
+newest first, with status, actor, and confirmation time. It also lists reboots
+and the package URI writes (``/5/0/1``) of firmware updates.
+
+Firmware
+--------
+
+.. figure:: /_static/fleet_ui/updates.webp
+   :alt: Firmware updates tab with three updates in progress
+
+   Active firmware updates
+
+- **Images:** Firmware images that endpoints can update to. All sites share
+  them; only superusers upload, delete, and restore images (max. 1 MB per
+  image).
+- **Updates:** Firmware updates of the site with status, target and previous
+  version, and the reported result (``/5/0/5``). **Start update…** asks for
+  one endpoint and an image; for a sleeping or offline endpoint the update
+  starts at its next wake-up or registration. **Cancel…** stops an active
+  update. See :doc:`fota` for the lifecycle and failure handling.
+- **Rollouts:** Not available yet.
+
+Settings
+--------
+
+.. figure:: /_static/fleet_ui/settings.webp
+   :alt: Settings members tab listing users with roles and access
+
+   Members of a site
+
+Settings needs the Admin role in the site.
+
+- **Members:** Adds existing users to the site and sets their role.
+  **Access** is **Fleet** or **Apps only**; with Apps only, the member sees only
+  the customer apps of the site (see :doc:`/developer/customer_apps`).
+- **API tokens:** Tokens for the public API of the site (see
+  :doc:`/reference/public_api`). A token is shown only once.
+- **Sites & Users:** Superusers only. Creates and renames sites and creates
+  users.
+- **Audit:** Not available yet.
+
+Status Reference
+----------------
+
+.. list-table:: Endpoint reachability
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Status
+     - Meaning
+   * - Online
+     - Registered and reachable now.
+   * - Sleeping
+     - Queue mode: requests wait until the next wake-up.
+   * - Offline
+     - The registration lifetime expired.
+   * - Never registered
+     - Known to flownexus, but never registered.
+
+.. list-table:: Operation status (Write, Execute)
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Status
+     - Meaning
+   * - Queued
+     - Waits to be sent. Shown as **Waits for wake-up** or **Waits for
+       registration** when the endpoint sleeps or is offline.
+   * - Sending
+     - Sent to the endpoint; flownexus waits for its response.
+   * - Confirmed
+     - The endpoint confirmed the operation.
+   * - Failed
+     - The endpoint rejected the operation, or it was not delivered after 3
+       attempts.
+   * - Unconfirmed
+     - Sent, but the endpoint did not respond before the timeout. It may have
+       applied the operation; check the reported value.
+   * - Cancelled
+     - Cancelled before it was sent.
+
+.. list-table:: Firmware update status
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Status
+     - Meaning
+   * - Pending
+     - The package URI is about to be sent, or the update waits for the next
+       wake-up.
+   * - URI sent
+     - The endpoint received the package URI (``/5/0/1``).
+   * - Downloading
+     - The endpoint downloads the image.
+   * - Downloaded
+     - Installation starts with Execute ``/5/0/2``.
+   * - Installing
+     - The endpoint installs the image and reboots.
+   * - Succeeded
+     - The endpoint reports the new version.
+   * - Failed
+     - The update failed; the reason is shown.
+   * - Cancelled
+     - A user cancelled the update.
+
+Live Updates
+------------
+
+Pages update without a reload when data changes. If the connection is lost,
+the top bar shows **Reconnecting…**; if it stays lost or the session expired,
+it shows **Reload** (see :ref:`dev-live-updates`).
