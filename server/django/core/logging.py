@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -153,14 +154,28 @@ def actor_from_user(user: Any) -> str:
     return "user:anonymous"
 
 
+def anonymize_ip(value: str | None) -> str | None:
+    """Truncate to IPv4 /24 or IPv6 /48; unparsable input yields None."""
+    if not value:
+        return None
+    try:
+        addr = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    prefix = 24 if addr.version == 4 else 48
+    return str(ipaddress.ip_network(f"{addr}/{prefix}", strict=False).network_address)
+
+
 def client_ip(request: Any) -> str | None:
-    """Extract client IP, trusting the first X-Forwarded-For hop set by nginx."""
+    """Truncated client IP, trusting the first X-Forwarded-For hop set by nginx."""
     if request is None:
         return None
     forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
     if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR") or None
+        return anonymize_ip(forwarded.split(",")[0])
+    return anonymize_ip(request.META.get("REMOTE_ADDR"))
 
 
 def _is_sensitive_key(key: str) -> bool:

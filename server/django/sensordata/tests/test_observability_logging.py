@@ -20,6 +20,8 @@ from django.urls import reverse
 from core.celery import _on_task_postrun, _on_task_prerun, _propagate_request_id
 from core.logging import (
     JsonFormatter,
+    anonymize_ip,
+    client_ip,
     get_device_id,
     get_logger,
     get_request_id,
@@ -677,3 +679,29 @@ class TestFirmwareFotaAndCommandAuditEvents:
         assert deleted_fw[0]["actor"] == "user:bulkroot"
         assert len(revoked) == 1
         assert revoked[0]["target_user"] == "bulkmember"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("203.0.113.77", "203.0.113.0"),
+        ("2001:db8:1:2::9", "2001:db8:1::"),
+        ("::ffff:10.1.2.3", "10.1.2.0"),
+        ("not-an-ip", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_anonymize_ip(raw, expected):
+    assert anonymize_ip(raw) == expected
+
+
+def test_client_ip_is_truncated():
+    request = MagicMock()
+    request.META = {
+        "HTTP_X_FORWARDED_FOR": "198.51.100.23, 10.0.0.1",
+        "REMOTE_ADDR": "10.0.0.1",
+    }
+    assert client_ip(request) == "198.51.100.0"
+    request.META = {"REMOTE_ADDR": "192.0.2.200"}
+    assert client_ip(request) == "192.0.2.0"
