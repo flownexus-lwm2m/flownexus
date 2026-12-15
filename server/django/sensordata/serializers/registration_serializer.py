@@ -53,24 +53,31 @@ class RegistrationEventSerializer(serializers.Serializer):
             res_type = ResourceType.objects.get(
                 object_id=10240, resource_id=EVENT_RESOURCE_IDS[event]
             )
-            try:
-                with transaction.atomic():
-                    resource = Resource.objects.create(
-                        endpoint=endpoint,
-                        resource_type=res_type,
-                        instance_id=0,
-                        resource_instance_id=-1,
-                        int_value=time_ms,
-                        timestamp_created=event_time,
-                    )
-                    latest.record([resource])
-            except IntegrityError:
+            existing = Resource.objects.filter(
+                endpoint=endpoint,
+                resource_type=res_type,
+                instance_id=0,
+                resource_instance_id=-1,
+                timestamp_created=event_time,
+            ).exists()
+            if existing:
                 ep_log.debug(
                     "device.registration_duplicate",
                     f"Ignoring duplicate {event} of {endpoint.endpoint} at "
                     f"{event_time.isoformat()}",
                 )
                 return endpoint
+
+            resource = Resource(
+                endpoint=endpoint,
+                resource_type=res_type,
+                instance_id=0,
+                resource_instance_id=-1,
+                int_value=time_ms,
+                timestamp_created=event_time,
+            )
+            Resource.objects.bulk_create([resource], ignore_conflicts=True)
+            latest.record([resource])
 
             if (
                 endpoint.last_registration_event_at is not None
