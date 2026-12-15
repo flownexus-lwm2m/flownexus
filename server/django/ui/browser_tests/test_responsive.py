@@ -28,6 +28,7 @@ from sensordata.models import (
     FirmwareUpdate,
     ResourceType,
     SiteMembership,
+    UserProfile,
 )
 from ui.browser_tests.test_fleet import _with_strict_csp
 
@@ -161,7 +162,7 @@ def fleet_pages(transactional_db, login, client):
     session = client.session
     session["current_site_id"] = depot.id
     session.save()
-    return SimpleNamespace(alpha=alpha)
+    return SimpleNamespace(alpha=alpha, admin=admin)
 
 
 @pytest.mark.parametrize("viewport", VIEWPORTS)
@@ -184,4 +185,41 @@ def test_fleet_page_no_horizontal_overflow(
     assert overflow["scrollWidth"] <= overflow["clientWidth"], (
         f"{url_name} overflows at {viewport}: {overflow['scrollWidth']} > {overflow['clientWidth']}"
     )
+    assert console_errors == []
+
+
+# Controls cut by their own box (nowrap, not a deliberate ellipsis) or pushed out of the
+# viewport; scrolling containers (tables, tabs) are exempt.
+CLIPPED_CONTROLS = """() => [...document.querySelectorAll(
+    '.btn, .nav-link, .dropdown-item, .form-label, .page-title, th, .badge'
+  )].filter((el) => {
+    if (!el.offsetParent || el.closest('.table-responsive, .fnx-tabs, .modal, .dropdown-menu')) {
+      return false;
+    }
+    const box = el.getBoundingClientRect();
+    const clipped = el.scrollWidth > el.clientWidth + 1
+      && getComputedStyle(el).textOverflow !== 'ellipsis';
+    return clipped || box.left < -1 || box.right > window.innerWidth + 1;
+  })
+  .map((el) => el.textContent.trim().slice(0, 60))"""
+
+
+@pytest.mark.parametrize("viewport", VIEWPORTS)
+@pytest.mark.parametrize(("url_name", "args"), PAGES)
+def test_fleet_page_in_german_fits(
+    page, console_errors, live_server, fleet_pages, viewport, url_name, args
+):
+    UserProfile.objects.create(user=fleet_pages.admin, language="de")
+    page.set_viewport_size(viewport)
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    response = page.goto(f"{live_server.url}{reverse(url_name, args=args)}")
+    assert response is not None and response.status < 400
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("html")).to_have_attribute("lang", "de")
+
+    overflow = page.evaluate(
+        "() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]"
+    )
+    assert overflow[0] <= overflow[1], f"{url_name} overflows in German at {viewport}"
+    assert page.evaluate(CLIPPED_CONTROLS) == []
     assert console_errors == []
