@@ -82,7 +82,7 @@ assert_contains "$rendered/flownexus-timescaledb.container" "HealthCmd=pg_isread
 assert_contains "$rendered/flownexus-timescaledb.container" "HealthStartPeriod=60s"
 assert_contains "$rendered/flownexus-timescaledb.container" "HealthOnFailure=stop"
 assert_contains "$rendered/flownexus-timescaledb.container" "MemoryMax=512M"
-assert_contains "$rendered/flownexus-leshan.container" "Environment=JAVA_TOOL_OPTIONS=-Xms64m -Xmx192m"
+assert_contains "$rendered/flownexus-leshan.container" 'Environment="JAVA_TOOL_OPTIONS=-Xms64m -Xmx192m"'
 assert_contains "$rendered/flownexus-leshan.container" "MemoryMax=320M"
 assert_contains "$rendered/flownexus-leshan.container" "SuccessExitStatus=143"
 assert_contains "$rendered/flownexus-django.container" "MemoryMax=384M"
