@@ -29,3 +29,6 @@ mock) talk LwM2M to a Leshan server, which forwards data to a Django backend
 - New Python files need the Apache SPDX header.
 - Commit migrations; never commit SQLite DB files.
 - Commits: `git commit -s`, lowercase conventional subjects (`fix(fota): ...`).
+- Mark new UI strings (`gettext`, `{% translate %}`; JS via `ui_client_strings`).
+- Run `make translations`, translate the new `de` entries following the terminology
+  in `doc/source/developer/translations.rst`, and pass `make check-translations`.

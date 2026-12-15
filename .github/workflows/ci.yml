@@ -68,6 +68,12 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Check translations
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gettext
+          make check-translations
+
       - name: Cache Maven repository
         uses: actions/cache@v6
         with:

@@ -69,6 +69,7 @@ Choose the section that matches your role:
    developer/architecture
    developer/customer_apps
    developer/logging
+   developer/translations
 
 .. toctree::
    :maxdepth: 1

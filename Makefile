@@ -18,7 +18,7 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-native_sim)
 
 .PHONY: test-all checks system-test \
-	test-django test-browser test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
+	test-django test-browser translations check-translations test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
 	checkpatch build-native_sim test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site run-fleet-sim run-native_sim vendor-frontend server-build server-run \
@@ -30,7 +30,7 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-native_sim)
 test-all: checks system-test
 
 # ci.yml (checks job): everything that needs only the source checkout
-checks: test-unit test-browser compliance docs-html deploy-test
+checks: check-translations test-unit test-browser compliance docs-html deploy-test
 
 # ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
 system-test: checkpatch build-native_sim test-sim leshan-image django-image valkey-image \
@@ -95,6 +95,14 @@ test-unit: test-django test-leshan
 	PYTHONPATH=.:server/django uv run --extra test --group mock pytest \
 		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release \
 		devtools.fleet_sim.test_fleet_sim -n 0
+
+# Extract marked UI strings into server/django/locale and compile the catalogs
+translations:
+	devtools/translations update
+
+# Fail on outdated catalogs, untranslated or fuzzy entries, or stale .mo files (needs gettext)
+check-translations:
+	devtools/translations check
 
 # Run compliance checks (linting, formatting, git history)
 compliance:

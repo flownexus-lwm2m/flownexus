@@ -1,0 +1,99 @@
+#!/bin/sh
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: translations {update|check}
+
+  update  Extract the marked strings of server/django into the catalogs of
+          server/django/locale (makemessages) and compile them (compilemessages).
+  check   Fail if a catalog is outdated against the sources, has untranslated
+          or fuzzy entries, or its committed .mo file does not match the .po file.
+          Leaves the working tree unchanged.
+
+Needs GNU gettext (msgfmt, msgattrib, msgunfmt).
+EOF
+}
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+django="$root/server/django"
+locale="$django/locale"
+languages=$(find "$locale" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | sort)
+
+manage() {
+    (cd "$django" && DJANGO_DB_POOL_MAX_SIZE=0 uv run python manage.py "$@")
+}
+
+makemessages() {
+    for lang in $languages; do
+        manage makemessages --locale "$lang" --domain django --no-location --no-obsolete \
+            --ignore tests --ignore browser_tests --ignore 'test_*.py' --ignore tests.py \
+            --ignore venv --ignore logs --ignore media --ignore static_collect \
+            --ignore staticfiles --verbosity 0
+    done
+}
+
+# The extraction time changes on every run; compare without it.
+strip_date() {
+    grep -v '^"POT-Creation-Date:' "$1"
+}
+
+check() {
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    status=0
+    for lang in $languages; do
+        cp "$locale/$lang/LC_MESSAGES/django.po" "$tmp/$lang.po"
+    done
+    makemessages
+    for lang in $languages; do
+        po="$locale/$lang/LC_MESSAGES/django.po"
+        strip_date "$tmp/$lang.po" > "$tmp/$lang.before"
+        strip_date "$po" > "$tmp/$lang.after"
+        if ! diff -u "$tmp/$lang.before" "$tmp/$lang.after"; then
+            echo "$lang: catalog is outdated; run make translations and translate the new entries" >&2
+            status=1
+        fi
+        cp "$tmp/$lang.po" "$po"
+        if [ -n "$(msgattrib --untranslated --no-obsolete "$po")" ]; then
+            echo "$lang: untranslated entries:" >&2
+            msgattrib --untranslated --no-obsolete "$po" >&2
+            status=1
+        fi
+        if [ -n "$(msgattrib --only-fuzzy --no-obsolete "$po")" ]; then
+            echo "$lang: fuzzy entries:" >&2
+            msgattrib --only-fuzzy --no-obsolete "$po" >&2
+            status=1
+        fi
+        msgfmt --check --statistics -o "$tmp/$lang.mo" "$po" || status=1
+        mo="$locale/$lang/LC_MESSAGES/django.mo"
+        if [ ! -f "$mo" ] ||
+            [ "$(msgunfmt "$tmp/$lang.mo" | sha256sum)" != "$(msgunfmt "$mo" | sha256sum)" ]; then
+            echo "$lang: django.mo does not match django.po; run make translations" >&2
+            status=1
+        fi
+    done
+    return $status
+}
+
+case "${1:-}" in
+update)
+    makemessages
+    for lang in $languages; do
+        manage compilemessages --locale "$lang" --verbosity 0
+    done
+    ;;
+check)
+    check
+    ;;
+*)
+    usage
+    exit 2
+    ;;
+esac
