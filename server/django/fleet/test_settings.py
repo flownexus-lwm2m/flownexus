@@ -16,7 +16,7 @@ from django.utils import timezone
 from api.models import ApiToken, hash_token
 from fleet.test_endpoints import HOSTILE, use_site
 from sensordata.factories import EndpointFactory, SiteFactory, SiteMembershipFactory, UserFactory
-from sensordata.models import Endpoint, Site, SiteMembership
+from sensordata.models import Endpoint, Site, SiteMembership, UserProfile
 from ui.views import ALL_SITES_KEY
 
 Role = SiteMembership.Role
@@ -557,3 +557,73 @@ class TestProfile:
         post_resp = client.post(PROFILE, {})
         assert post_resp.status_code == 302
         assert reverse("login") in post_resp.url
+
+
+class TestProfilePreferences:
+    def test_form_offers_browser_default_languages_and_zones(self, client, site):
+        client.force_login(member(site).user)
+        response = client.get(PROFILE)
+        form = response.context["preferences_form"]
+        assert list(form.fields["language"].choices) == [
+            ("", "Browser default"),
+            ("en", "English"),
+            ("de", "Deutsch"),
+        ]
+        zones = [value for value, _ in form.fields["time_zone"].choices]
+        assert zones[:2] == ["", "UTC"] and "Europe/Berlin" in zones
+        assert not UserProfile.objects.exists()
+
+    def test_save_applies_from_the_next_request(self, client, site):
+        user = member(site).user
+        client.force_login(user)
+        response = client.post(
+            PROFILE, {"form": "preferences", "language": "de", "time_zone": "Europe/Berlin"}
+        )
+        assert response.status_code == 302
+        profile = UserProfile.objects.get(user=user)
+        assert (profile.language, profile.time_zone) == ("de", "Europe/Berlin")
+
+        page = html(client.get(PROFILE))
+        assert "Sprache und Zeitzone gespeichert." in page
+        assert '<option value="Europe/Berlin" selected>' in page
+        assert '<option value="de" selected lang="de">' in page
+
+    def test_empty_values_return_to_browser_defaults(self, client, site):
+        user = member(site).user
+        UserProfile.objects.create(user=user, language="de", time_zone="Asia/Tokyo")
+        client.force_login(user)
+        response = client.post(
+            PROFILE,
+            {"form": "preferences", "language": "", "time_zone": ""},
+            headers={"accept-language": "en"},
+        )
+        assert response.status_code == 302
+        profile = UserProfile.objects.get(user=user)
+        assert (profile.language, profile.time_zone) == (None, None)
+        assert "Language and time zone saved." in html(client.get(PROFILE))
+
+    @pytest.mark.parametrize(
+        "data", [{"language": "fr"}, {"time_zone": "Mars/Base"}, {"time_zone": "US/Eastern"}]
+    )
+    def test_invalid_values_are_rejected(self, client, site, data):
+        user = member(site).user
+        client.force_login(user)
+        response = client.post(PROFILE, {"form": "preferences", **data})
+        assert response.status_code == 400
+        assert "is-invalid" in html(response)
+        assert not UserProfile.objects.filter(user=user).exclude(language=None).exists()
+
+    def test_password_form_still_works_beside_preferences(self, client, site):
+        user = member(site).user
+        client.force_login(user)
+        response = client.post(
+            PROFILE, {"old_password": "nope", "new_password1": "x", "new_password2": "x"}
+        )
+        assert response.status_code == 400
+        assert not UserProfile.objects.filter(user=user).exists()
+
+    def test_user_menu_links_to_preferences_with_current_language(self, client, site):
+        client.force_login(member(site).user)
+        page = html(client.get(PROFILE, headers={"accept-language": "de"}))
+        assert f'href="{PROFILE}#preferences"' in page
+        assert '<span class="ms-auto ps-3 small text-secondary" lang="de">Deutsch</span>' in page

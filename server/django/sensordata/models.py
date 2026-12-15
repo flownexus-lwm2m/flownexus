@@ -13,6 +13,8 @@ from django.db.models.lookups import LessThanOrEqual
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from core.timezones import is_time_zone
+
 DEFAULT_SITE_NAME = "Default"
 
 
@@ -144,6 +146,37 @@ class SiteMembership(models.Model):
         lambda self: self.has_legacy_permission("can_perform_operations")
     )
     can_manage_firmware = property(lambda self: self.has_legacy_permission("can_manage_firmware"))
+
+
+def language_choices():
+    return settings.LANGUAGES
+
+
+def validate_time_zone(value):
+    if value and not is_time_zone(value):
+        raise ValidationError(_("Choose a valid time zone."), code="invalid_time_zone")
+
+
+class UserProfile(models.Model):
+    """Per-user UI preferences; empty values follow the browser."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile"
+    )
+    language = models.CharField(
+        max_length=10, choices=language_choices, null=True, blank=True, default=None
+    )
+    time_zone = models.CharField(
+        max_length=64, null=True, blank=True, default=None, validators=[validate_time_zone]
+    )
+
+    def __str__(self):
+        return f"{self.user.get_username()} profile"
+
+    @classmethod
+    def of(cls, user) -> UserProfile | None:
+        """Return the stored profile without creating one."""
+        return cls.objects.filter(user=user).first()
 
 
 class Endpoint(models.Model):

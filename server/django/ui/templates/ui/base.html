@@ -19,6 +19,7 @@
     <script src="{% static 'vendor/tabler/tabler.min.js' %}" defer></script>
     <script src="{% static 'ui/ui.js' %}" defer></script>
     {{ ui_client_strings|json_script:"ui-strings" }}
+    {{ ui_client_config|json_script:"ui-config" }}
     {% block head %}{% endblock %}
   </head>
   <body>

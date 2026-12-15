@@ -7,19 +7,23 @@
 
 All lists share the query contract of the fleet UI and ``/api/v1/``: ``cursor`` and
 ``limit`` for pages, ``period`` (``24h``, ``7d``, ``30d``, ``custom``) with ISO-8601
-instants in ``from`` and ``to`` for a time range. Any change of the query resets the cursor.
+times in ``from`` and ``to`` for a time range. Times without UTC offset are local to the IANA
+zone in ``tz``, else to the profile time zone, else UTC. Any change of the query resets the
+cursor.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from core.timezones import get_zone, profile_time_zone
 from sensordata.errors import InvalidRequest
 from sensordata.pagination import Listing
 
@@ -42,13 +46,20 @@ def query_url(request, **changes: Any) -> str:
     return f"{request.path}?{query}" if query else request.path
 
 
-def parse_instant(raw: str | None) -> datetime | None:
-    """Parse an ISO-8601 instant with a UTC offset; local times without offset are invalid."""
+def parse_instant(raw: str | None, zone: ZoneInfo | None = None) -> datetime | None:
+    """Parse an ISO-8601 time; one without UTC offset is local to zone, or invalid without zone.
+
+    A local time in a DST gap or overlap resolves with fold=0 (the offset before the change).
+    """
     try:
         value = datetime.fromisoformat(raw or "")
     except ValueError:
         return None
-    return value if value.tzinfo is not None else None
+    if value.tzinfo is None:
+        if zone is None:
+            return None
+        value = value.replace(tzinfo=zone)
+    return value.astimezone(UTC)
 
 
 @dataclass(frozen=True)
@@ -59,13 +70,21 @@ class Period:
     error: str = ""
 
     @classmethod
-    def from_params(cls, params, *, now: datetime | None = None) -> Period:
+    def for_request(cls, request, **kwargs) -> Period:
+        return cls.from_params(request.GET, default_zone=profile_time_zone(request), **kwargs)
+
+    @classmethod
+    def from_params(
+        cls, params, *, now: datetime | None = None, default_zone: str | None = None
+    ) -> Period:
         key = params.get("period", "")
         if key in PERIODS:
             return cls(key, (now or timezone.now()) - PERIODS[key])
         if key != CUSTOM_PERIOD:
             return cls()
-        start, end = parse_instant(params.get("from")), parse_instant(params.get("to"))
+        zone = get_zone(params.get("tz")) or get_zone(default_zone) or ZoneInfo("UTC")
+        start = parse_instant(params.get("from"), zone)
+        end = parse_instant(params.get("to"), zone)
         if start and end and start > end:
             return cls(key, start, end, str(_("The start must be before the end.")))
         return cls(key, start, end)

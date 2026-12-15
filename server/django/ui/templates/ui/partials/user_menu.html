@@ -18,7 +18,7 @@
       <button type="button" class="btn btn-sm" data-ui-theme="dark" aria-pressed="false" title="{% translate 'Dark' %}">{% icon "moon" %}<span class="visually-hidden">{% translate "Dark" %}</span></button>
       <button type="button" class="btn btn-sm" data-ui-theme="auto" aria-pressed="false" title="{% translate 'System' %}">{% icon "device-desktop" %}<span class="visually-hidden">{% translate "System" %}</span></button>
     </div>
-    <span class="dropdown-item disabled" aria-disabled="true">{% icon "language" "dropdown-item-icon" %}{% translate "Language" %}<span class="ms-auto fnx-tab-soon">{% translate "Soon" %}</span></span>
+    {% if ui_preferences_url %}{% get_current_language as ui_language %}{% get_language_info for ui_language as ui_language_info %}<a class="dropdown-item" href="{{ ui_preferences_url }}">{% icon "language" "dropdown-item-icon" %}{% translate "Language" %}<span class="ms-auto ps-3 small text-secondary" lang="{{ ui_language_info.code }}">{{ ui_language_info.name_local }}</span></a>{% endif %}
     {% if ui_shells %}
     <div class="dropdown-divider"></div>
     <h6 class="dropdown-header">{% translate "Switch to" %}</h6>

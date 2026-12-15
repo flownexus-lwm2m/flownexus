@@ -347,7 +347,7 @@ def _lwm2m(request, endpoint, detail) -> dict:
             "values": current_values(principal, endpoint, q, url),
         }
     path = (request.GET.get("path") or "").strip()
-    period = Period.from_params(request.GET)
+    period = Period.for_request(request)
     path_error = ""
     try:
         rows = services.resource_history(principal, endpoint.endpoint, path=path or None)

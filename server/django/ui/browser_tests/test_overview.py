@@ -215,7 +215,9 @@ def test_live_refresh_preserves_custom_period_range(
     expect(range_box).to_be_visible()
     expect(page.get_by_label("From")).to_have_value("2026-01-15T08:30:15")
     hidden_from = page.locator("input[type='hidden'][name='from']").input_value()
-    assert hidden_from.endswith("Z")
+    assert hidden_from == "2026-01-15T08:30:15"
+    zone = page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+    assert page.locator("input[type='hidden'][name='tz']").input_value() == zone
     assert console_errors == []
 
 

@@ -207,7 +207,7 @@ def firmware_updates(request):
                 period="7d",
                 q=None,
                 fw=None,
-                **{"from": None, "to": None},
+                **{"from": None, "to": None, "tz": None},
             ),
             "has_endpoints": scope.exists(),
             "all_sites": request.current_site_key == ALL_SITES_KEY,

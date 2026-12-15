@@ -55,6 +55,10 @@ class membership col=3 row=4 : SiteMembership
   | role: Role
   | fleet_access: bool
 
+class profile col=1 row=4 : UserProfile
+  | language: str
+  | time_zone: str
+
 class site col=3 row=2 : Site
   | name: str
   | is_active: bool
@@ -76,6 +80,7 @@ directed fw_update.e -> firmware.w to=1
 directed endpoint.e -> site.w to=0..1
 directed membership -> site to=1
 directed membership -> user to=1
+directed profile -> user to=1
 directed latest -> endpoint to=1
 directed latest -> res_type to=1
 directed operation -> api_token to=0..1

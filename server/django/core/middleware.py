@@ -8,6 +8,8 @@ import logging
 import re
 import time
 
+from django.utils import translation
+
 from core.logging import (
     actor_from_user,
     client_ip,
@@ -16,7 +18,7 @@ from core.logging import (
     log_context,
     validate_request_id,
 )
-from sensordata.models import Site, SiteMembership
+from sensordata.models import Site, SiteMembership, UserProfile
 
 log = get_logger("core.request_logging")
 
@@ -89,6 +91,26 @@ class RequestLoggingMiddleware:
                 duration_ms=duration_ms,
             )
             return response
+
+
+class UserPreferencesMiddleware:
+    """Activate the profile language of a signed-in user over LocaleMiddleware's choice.
+
+    Sets request.user_profile (or None) for the time zone of the UI and date filters.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        request.user_profile = None
+        if request.user.is_authenticated:
+            profile = UserProfile.of(request.user)
+            request.user_profile = profile
+            if profile and profile.language and translation.check_for_language(profile.language):
+                translation.activate(profile.language)
+                request.LANGUAGE_CODE = translation.get_language()
+        return self.get_response(request)
 
 
 class SiteContextMiddleware:

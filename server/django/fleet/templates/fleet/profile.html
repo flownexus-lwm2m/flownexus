@@ -17,7 +17,7 @@
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Email" %}</div><div class="datagrid-content text-break">{% if user.email %}{{ user.email }}{% else %}{% translate "No email address" as reason %}{% missing reason %}{% endif %}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Account" %}</div><div class="datagrid-content">{% if user.is_superuser %}<span class="badge fnx-chip" title="{% translate 'Access to every site, including Sites & Users' %}">{% translate "Superuser" %}</span>{% else %}{% translate "User" %}{% endif %}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Member since" %}</div><div class="datagrid-content">{% ui_time user.date_joined "date" %}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{% translate "Time zone" %}</div><div class="datagrid-content"><span data-st-tz>UTC</span><span class="fnx-muted d-block small">{% translate "From your browser. All times use it; UTC is in the tooltips." %}</span></div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Time zone" %}</div><div class="datagrid-content">{% if ui_time_zone %}<span class="text-break">{{ ui_time_zone }}</span><span class="fnx-muted d-block small">{% translate "From your profile. All times use it; UTC is in the tooltips." %}</span>{% else %}<span data-st-tz>UTC</span><span class="fnx-muted d-block small">{% translate "From your browser. All times use it; UTC is in the tooltips." %}</span>{% endif %}</div></div>
         </div>
         <p class="fnx-muted small mt-3 mb-0">{% translate "A superuser changes the username and email address." %}</p>
       </div>
@@ -49,6 +49,37 @@
       <div class="card-footer d-flex flex-wrap align-items-center gap-2">
         <button type="submit" class="btn btn-primary">{% translate "Change password" %}</button>
         <span class="fnx-muted small">{% translate "You stay signed in here; other sessions end." %}</span>
+      </div>
+    </form>
+  </div>
+  <div class="col-12">
+    <form class="card" id="preferences" method="post" action="{% url 'fleet:profile' %}" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="form" value="preferences">
+      <div class="card-header"><h2 class="card-title">{% translate "Language and time zone" %}</h2></div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label" for="pf-language">{% translate "Language" %}</label>
+            <select class="form-select{% if preferences_form.language.errors %} is-invalid{% endif %}" id="pf-language" name="language" aria-describedby="pf-language-hint"{% if preferences_form.language.errors %} aria-invalid="true"{% endif %}>
+              {% for value, label in preferences_form.fields.language.choices %}<option value="{{ value }}"{% if value == preferences_form.language.value|default_if_none:"" %} selected{% endif %}{% if value %} lang="{{ value }}"{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <div class="invalid-feedback">{% for error in preferences_form.language.errors %}{{ error }} {% endfor %}</div>
+            <div class="form-hint" id="pf-language-hint">{% translate "Browser default follows the language setting of your browser." %}</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label" for="pf-time-zone">{% translate "Time zone" %}</label>
+            <select class="form-select{% if preferences_form.time_zone.errors %} is-invalid{% endif %}" id="pf-time-zone" name="time_zone" aria-describedby="pf-time-zone-hint"{% if preferences_form.time_zone.errors %} aria-invalid="true"{% endif %}>
+              {% for value, label in preferences_form.fields.time_zone.choices %}<option value="{{ value }}"{% if value == preferences_form.time_zone.value|default_if_none:"" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <div class="invalid-feedback">{% for error in preferences_form.time_zone.errors %}{{ error }} {% endfor %}</div>
+            <div class="form-hint" id="pf-time-zone-hint">{% translate "Used for displayed times and date filters. Browser default uses the time zone of this device." %}</div>
+          </div>
+        </div>
+      </div>
+      <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+        <button type="submit" class="btn btn-primary">{% translate "Save" %}</button>
+        <span class="fnx-muted small">{% translate "Dates and numbers keep the format of your browser." %}</span>
       </div>
     </form>
   </div>

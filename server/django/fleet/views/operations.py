@@ -29,7 +29,7 @@ from ..operations import operation_list
 from ..summary import Tile
 
 FAILED_PERIOD = "7d"
-CLEAR_PERIOD = {"period": None, "from": None, "to": None}
+CLEAR_PERIOD = {"period": None, "from": None, "to": None, "tz": None}
 
 
 def _tile(request, key: str, label: str, value: int, state: str, pressed: bool, target: dict):

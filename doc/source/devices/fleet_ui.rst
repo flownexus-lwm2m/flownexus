@@ -21,9 +21,31 @@ Sites and Navigation
 - **Soon:** Pages and tabs with this label (Issues, Logs & Metrics, Rollouts,
   Audit, and the endpoint tabs Config, Logs & Metrics, Coredumps) are not
   available yet.
-- **User menu:** Profile (password, time zone, memberships), theme (light,
-  dark, system), and log out. Times use the time zone of the browser; the
-  tooltip of a time shows UTC.
+- **User menu:** Profile (password, language, time zone, memberships), theme
+  (light, dark, system), language, and log out. The tooltip of a time shows
+  UTC.
+
+Language and Time Zone
+----------------------
+
+Users with fleet UI access set the language and time zone in the **Language
+and time zone** card of the profile. A new value applies from the next page
+load. **Browser default** follows the browser:
+
+- **Language:** English or German. Without a profile language, the UI uses the
+  ``Accept-Language`` header of the browser, and English if the header names
+  no supported language. The sign-in page always uses ``Accept-Language``.
+- **Time zone:** Any IANA time zone, for example ``Europe/Berlin``. It applies
+  to the displayed times and to the custom range of the period filters. Without
+  a profile time zone, the UI uses the time zone of the browser.
+
+Date and number formats always follow the browser locale, also when the UI
+language differs. Users of customer apps only do not have this card, so for
+them the browser settings apply.
+
+The custom range sends local times in ``from`` and ``to`` and the IANA zone in
+``tz``. The server reads the times in that zone, so a day in the range is one
+calendar day of that zone, also on days with a daylight saving time change.
 
 Overview
 --------

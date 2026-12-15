@@ -207,7 +207,7 @@ STATUS_OPTIONS = (
     ("cancelled", _("Cancelled")),
 )
 DEFAULT_UPDATE_SORT = "-started"
-UPDATE_FILTER_KEYS = ("q", "status", "fw", "period", "from", "to")
+UPDATE_FILTER_KEYS = ("q", "status", "fw", "period", "from", "to", "tz")
 
 
 def update_query(params: Mapping[str, Any], period: Period) -> UpdateQuery:
@@ -253,7 +253,7 @@ def update_list(
     Retry is offered on the newest update of an endpoint when it failed and its image is
     not deleted; Cancel on active updates. Both need can_write.
     """
-    period = Period.from_params(request.GET)
+    period = Period.for_request(request)
     query = update_query(request.GET, period)
     listing = services.query_updates(principal, query, endpoints=endpoints)
     page = cursor_list(request, listing)

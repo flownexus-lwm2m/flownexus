@@ -7,6 +7,7 @@
 from django.urls import NoReverseMatch, reverse
 from django.utils.translation import gettext as _
 
+from core.timezones import profile_time_zone
 from sensordata.models import SiteMembership
 
 from . import customer_apps
@@ -74,9 +75,24 @@ def _profile_url(request) -> str:
     return reverse("password_change")
 
 
+def _preferences_url(request) -> str:
+    if not has_fleet_access(request):
+        return ""
+    try:
+        return reverse("fleet:profile") + "#preferences"
+    except NoReverseMatch:
+        return ""
+
+
 def ui(request):
     """Provide shell, site, and role context to the templates of the ui base."""
-    context = {"ui_client_strings": _client_strings(), "ui_version": app_version()}
+    time_zone = profile_time_zone(request)
+    context = {
+        "ui_client_strings": _client_strings(),
+        "ui_client_config": {"timeZone": time_zone},
+        "ui_time_zone": time_zone,
+        "ui_version": app_version(),
+    }
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return context
@@ -101,6 +117,7 @@ def ui(request):
             "ui_home_url": _home_url(namespaces, current_app),
             "ui_all_sites": current_key == ALL_SITES_KEY,
             "ui_profile_url": _profile_url(request),
+            "ui_preferences_url": _preferences_url(request),
             "ui_site_choices": choices if len(choices) > 1 else [],
             "ui_current_site_key": current_key,
             "ui_current_site_label": current_label,

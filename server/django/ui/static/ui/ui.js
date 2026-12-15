@@ -16,6 +16,7 @@
     liveStoppedSince: "Live updates stopped since %(time)s",
     ...JSON.parse(document.getElementById("ui-strings")?.textContent || "{}"),
   };
+  const config = JSON.parse(document.getElementById("ui-config")?.textContent || "{}");
   const meta = (name) => document.querySelector(`meta[name="${name}"]`)?.content;
   const within = (root, selector) => [
     ...(root.matches?.(selector) ? [root] : []),
@@ -68,22 +69,58 @@
   }
 
   // ---------- formatting ----------
-  // Browser locale and timezone, 24-hour clock. Recency is compact relative under 24 h and
-  // compact absolute after; events are absolute to the second. Tooltips give full local time.
+  // Browser locale; the profile time zone, else the browser's. 24-hour clock. Recency is
+  // compact relative under 24 h and compact absolute after; events are absolute to the second.
+  // Tooltips give the full local time.
 
   const DAY_MS = 86400000;
-  const H23 = { hourCycle: "h23" };
   const pad = (n) => String(n).padStart(2, "0");
+
+  function validZone(name) {
+    if (!name) {
+      return undefined;
+    }
+    try {
+      new Intl.DateTimeFormat(undefined, { timeZone: name });
+      return name;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const timeZone = validZone(config.timeZone);
+  const zoneName = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const H23 = { hourCycle: "h23", timeZone };
+  // Numeric wall-clock fields in the display zone; the fixed locale only selects digits.
+  const wallFormat = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+    hourCycle: "h23",
+  });
+  function wall(date) {
+    const parts = {};
+    for (const part of wallFormat.formatToParts(date)) {
+      parts[part.type] = Number(part.value);
+    }
+    return { ...parts, hour: parts.hour % 24 };
+  }
   const withYear = (date, options) =>
-    date.getFullYear() === new Date().getFullYear() ? options : { ...options, year: "numeric" };
+    wall(date).year === wall(new Date()).year ? options : { ...options, year: "numeric" };
 
   const fmt = {
+    timeZone: zoneName,
     absolute(date) {
-      const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+      const zone = new Intl.DateTimeFormat(undefined, { timeZone, timeZoneName: "short" })
         .formatToParts(date)
         .find((part) => part.type === "timeZoneName")?.value;
-      const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-      const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+      const w = wall(date);
+      const day = `${w.year}-${pad(w.month)}-${pad(w.day)}`;
+      const time = `${pad(w.hour)}:${pad(w.minute)}:${pad(w.second)}`;
       return zone ? `${day} ${time} ${zone}` : `${day} ${time}`;
     },
     event(date) {
@@ -111,7 +148,7 @@
         : relative.format(sign * Math.round(abs / 3600000), "hour");
     },
     date(date) {
-      return date.toLocaleDateString(undefined, withYear(date, { month: "short", day: "numeric" }));
+      return date.toLocaleDateString(undefined, withYear(date, { month: "short", day: "numeric", timeZone }));
     },
     clock(date, seconds = true) {
       return date.toLocaleTimeString(undefined, {
@@ -171,11 +208,13 @@
   }
 
   // ---------- period filter ----------
-  // The custom range is entered in browser-local time and sent as ISO instants (from, to).
+  // The custom range is entered and sent as local times (from, to) of the display zone (tz);
+  // the server reads them in that zone. The server renders instants with offset.
 
-  const localInput = (date) =>
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  const localInput = (date) => {
+    const w = wall(date);
+    return `${w.year}-${pad(w.month)}-${pad(w.day)}T${pad(w.hour)}:${pad(w.minute)}:${pad(w.second)}`;
+  };
 
   function initPeriods(root) {
     for (const select of within(root, "select[data-ui-period]")) {
@@ -188,7 +227,12 @@
         const date = new Date(hidden?.value || "");
         if (!Number.isNaN(date.getTime())) {
           input.value = localInput(date);
+          hidden.value = input.value;
         }
+      }
+      const zone = select.form.elements.tz;
+      if (zone) {
+        zone.value = zoneName;
       }
     }
   }
@@ -201,8 +245,10 @@
     if (!hidden) {
       return;
     }
-    const date = new Date(input.value);
-    hidden.value = input.value && !Number.isNaN(date.getTime()) ? date.toISOString() : "";
+    hidden.value = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(input.value) ? input.value : "";
+    if (input.form.elements.tz) {
+      input.form.elements.tz.value = zoneName;
+    }
   }
 
   function syncPeriods(root) {
@@ -243,7 +289,8 @@
       const form = event.target;
       const period = form.querySelector?.("select[data-ui-period]");
       const unused = [...form.querySelectorAll("input[type=hidden][name]")].filter(
-        (input) => (input.name === "from" || input.name === "to") && (!input.value || period?.value !== "custom"),
+        (input) =>
+          ["from", "to", "tz"].includes(input.name) && (!input.value || period?.value !== "custom"),
       );
       unused.forEach((input) => {
         input.disabled = true;

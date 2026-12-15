@@ -290,7 +290,7 @@ a:not([class]):hover, .btn-link:hover { color: var(--fnx-link-hover-text); text-
   .fnx-filterbar .fnx-filter-reset { justify-self: start; }
   .fnx-filterbar .fnx-filter-wide { grid-column: 1 / -1; }
   .fnx-filterbar .fnx-result-count { justify-self: start; align-self: center; }
-  .fnx-filterbar .fnx-export { justify-self: end; }
+  .fnx-filterbar .fnx-export { justify-self: end; max-width: 100%; white-space: normal; text-align: start; }
 }
 .fnx-selbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem 1rem; border-bottom: 1px solid var(--fnx-border);
   background: var(--fnx-selected-bg); }

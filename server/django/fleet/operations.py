@@ -34,7 +34,7 @@ from .endpoints import fleet_states
 from .values import Value, display_value
 
 DEFAULT_SORT = "-created"
-FILTER_KEYS = ("q", "status", "type", "endpoint", "period", "from", "to")
+FILTER_KEYS = ("q", "status", "type", "endpoint", "period", "from", "to", "tz")
 STATUS_OPTIONS = (
     ("pending", gettext_lazy("Pending")),
     ("confirmed", gettext_lazy("Confirmed")),
@@ -144,7 +144,7 @@ def operation_list(
     Without wait_for, queued operations wait for what their endpoint's fleet state implies.
     With endpoint_options, the endpoint parameter narrows the list to one of them.
     """
-    period = Period.from_params(request.GET)
+    period = Period.for_request(request)
     query = operation_query(request.GET, period)
     endpoint = (request.GET.get("endpoint") or "").strip()
     if endpoint not in endpoint_options:

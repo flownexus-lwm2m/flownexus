@@ -5,7 +5,7 @@
 #
 """Fleet-wide Operations page (step 3.4)."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.urls import reverse
@@ -19,7 +19,7 @@ from sensordata.factories import (
     SiteMembershipFactory,
     UserFactory,
 )
-from sensordata.models import EndpointOperation, ResourceType, SiteMembership
+from sensordata.models import EndpointOperation, ResourceType, SiteMembership, UserProfile
 
 Role = SiteMembership.Role
 Status = EndpointOperation.Status
@@ -163,3 +163,27 @@ def test_hostile_values_are_escaped(client, fleet):
     login(client, Role.VIEWER, site=site)
     for params in ({}, {"q": HOSTILE, "endpoint": HOSTILE}, {"endpoint": HOSTILE}):
         assert HOSTILE not in html(client.get(URL, params))
+
+
+def test_custom_period_uses_the_day_boundaries_of_the_profile_time_zone(client, fleet):
+    site, alpha, _, _ = fleet
+    times = {
+        "before": datetime(2026, 12, 14, 22, 30, tzinfo=UTC),
+        "first": datetime(2026, 12, 14, 23, 30, tzinfo=UTC),
+        "last": datetime(2026, 12, 15, 22, 30, tzinfo=UTC),
+        "after": datetime(2026, 12, 15, 23, 30, tzinfo=UTC),
+    }
+    ops = {}
+    for key, when in times.items():
+        ops[key] = op(alpha)
+        EndpointOperation.objects.filter(pk=ops[key].pk).update(timestamp_created=when)
+    membership = login(client, Role.VIEWER, site=site)
+    UserProfile.objects.create(user=membership.user, time_zone="Europe/Berlin")
+    day = {"period": "custom", "from": "2026-12-15T00:00", "to": "2026-12-15T23:59:59"}
+
+    assert rows(client.get(URL, day)) == [ops["last"], ops["first"]]
+    utc = rows(client.get(URL, {**day, "tz": "UTC"}))
+    assert utc == [ops["after"], ops["last"]]
+    response = client.get(URL, day)
+    assert 'name="tz" value="Europe/Berlin"' in html(response)
+    assert "Europe/Berlin" in html(response)
