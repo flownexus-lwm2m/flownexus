@@ -250,6 +250,58 @@ tests:
           - type: vrl
             source: |
               .level == "INFO" && .service == "host-metrics" && .event == "host.metrics" && .mem_used_mib == 1024 && .disk_used_pct == 10.2
+
+  - name: nginx error truncates IPv4 client address to /24
+    inputs:
+      - insert_at: parse_nginx_error
+        type: log
+        log_fields:
+          message: '2026/12/15 21:00:00 [error] 123#123: *1 limiting requests, client: 203.0.113.77, server: dashboard.example.com'
+    outputs:
+      - extract_from: parse_nginx_error
+        conditions:
+          - type: vrl
+            source: |
+              .event == "nginx.error" && contains(string!(.msg), "client: 203.0.113.0,") && !contains(string!(.msg), "203.0.113.77")
+
+  - name: nginx error truncates IPv6 client address to /48
+    inputs:
+      - insert_at: parse_nginx_error
+        type: log
+        log_fields:
+          message: '2026/12/15 21:00:00 [error] 123#123: *2 limiting requests, client: 2001:db8:1:2::9, server: dashboard.example.com'
+    outputs:
+      - extract_from: parse_nginx_error
+        conditions:
+          - type: vrl
+            source: |
+              .event == "nginx.error" && contains(string!(.msg), "client: 2001:db8:1::,") && !contains(string!(.msg), "2001:db8:1:2::9")
+
+  - name: nginx error truncates IPv4-mapped IPv6 client address to /24
+    inputs:
+      - insert_at: parse_nginx_error
+        type: log
+        log_fields:
+          message: '2026/12/15 21:00:00 [error] 123#123: *3 limiting requests, client: ::ffff:198.51.100.42, server: dashboard.example.com'
+    outputs:
+      - extract_from: parse_nginx_error
+        conditions:
+          - type: vrl
+            source: |
+              .event == "nginx.error" && contains(string!(.msg), "client: 198.51.100.0,") && !contains(string!(.msg), "198.51.100.42")
+
+  - name: nginx error without client address passes through unchanged
+    inputs:
+      - insert_at: parse_nginx_error
+        type: log
+        log_fields:
+          message: '2026/12/15 21:00:00 [warn] 123#123: worker process exited'
+    outputs:
+      - extract_from: parse_nginx_error
+        conditions:
+          - type: vrl
+            source: |
+              .event == "nginx.error" && .msg == "2026/12/15 21:00:00 [warn] 123#123: worker process exited"
 EOF
 
 printf '%s\n' "== unit tests vector.yaml.j2"

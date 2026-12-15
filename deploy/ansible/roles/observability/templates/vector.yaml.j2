@@ -238,6 +238,23 @@ transforms:
       if strip_whitespace(raw_msg) == "" {
         abort
       }
+      client_match, client_err = parse_regex(raw_msg, r'client: (?P<ip>[^,\s]+)')
+      if client_err == null {
+        raw_ip = string(client_match.ip) ?? ""
+        anon_ip = if is_ipv4(raw_ip) {
+          ip_subnet(raw_ip, "/24") ?? "anonymized"
+        } else if is_ipv6(raw_ip) {
+          v4, v4_err = ipv6_to_ipv4(raw_ip)
+          if v4_err == null {
+            ip_subnet(v4, "/24") ?? "anonymized"
+          } else {
+            ip_subnet(raw_ip, "/48") ?? "anonymized"
+          }
+        } else {
+          "anonymized"
+        }
+        raw_msg = replace(raw_msg, "client: " + raw_ip, "client: " + anon_ip, count: 1)
+      }
       . = {
         "ts": format_timestamp!(now(), format: "%Y-%m-%dT%H:%M:%S%.3fZ"),
         "level": "ERROR",
