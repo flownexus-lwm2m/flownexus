@@ -2,207 +2,206 @@
 <html lang="en">
   <head>
     <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-    <meta http-equiv="X-UA-Compatible" content="ie=edge"/>
-    <title>flownexus - LwM2M device management</title>
-    <meta
-      name="description"
-      content="flownexus is an open-source, LwM2M platform for Zephyr-based IoT deployments with FOTA, device operations, and a Django web UI."
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>flownexus - self-hosted LwM2M device management for Zephyr</title>
+    <meta name="description" content="flownexus is an open-source, self-hosted LwM2M device management stack for Zephyr devices: Leshan, Django, TimescaleDB, FOTA, and a fleet UI. The whole stack runs locally."/>
     <link rel="icon" href="assets/flownexus_favicon.svg" type="image/svg+xml"/>
-    <link rel="stylesheet" href="assets/tabler.min.css"/>
     <link rel="stylesheet" href="assets/site.css"/>
   </head>
   <body>
-    <div class="site-shell">
-      <header class="landing-nav">
-        <div class="container-xl">
-          <a class="brand-lockup" href="#top" aria-label="flownexus home">
-            <span class="brand-mark">
-              <img src="assets/flownexus_favicon.svg" alt=""/>
-            </span>
-            <span class="brand-copy">
-              <strong>flownexus</strong>
-              <span>Open Source LwM2M server for Zephyr IoT devices</span>
-            </span>
-          </a>
-          <nav class="nav-links" aria-label="Primary">
-            <a href="https://docs.flownexus.org" target="_blank" rel="noreferrer">Docs</a>
-            <a href="https://github.com/flownexus-lwm2m/flownexus" target="_blank" rel="noreferrer">GitHub</a>
-            <a class="btn btn-primary" href="https://dashboard.flownexus.org" target="_blank" rel="noreferrer">Dashboard</a>
-          </nav>
+    <header class="nav">
+      <div class="wrap nav-row">
+        <a class="brand" href="#top">
+          <img src="assets/flownexus_favicon.svg" alt="" width="28" height="28"/>
+          <span>flownexus</span>
+        </a>
+        <nav aria-label="Primary">
+          <a href="#architecture">Architecture</a>
+          <a href="#quickstart">Quickstart</a>
+          <a href="https://docs.flownexus.org/">Docs</a>
+          <a href="https://github.com/flownexus-lwm2m/flownexus">GitHub</a>
+          <a class="btn" href="https://dashboard.flownexus.org">Demo</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="wrap">
+          <p class="eyebrow"><span>Zephyr</span><span>LwM2M</span><span>Leshan</span><span>Django</span><span>TimescaleDB</span><span>Apache-2.0</span></p>
+          <h1>Self-hosted LwM2M device management for Zephyr</h1>
+          <p class="lead">
+            flownexus connects Zephyr devices over LwM2M to a Leshan server and a Django
+            backend. It stores telemetry in TimescaleDB, runs firmware updates and device
+            operations, and serves a fleet UI and a REST API. The complete stack, including
+            simulated devices, runs on one development machine and deploys unchanged to a
+            single server.
+          </p>
+          <div class="actions">
+            <a class="btn btn-lg" href="#quickstart">Run it locally</a>
+            <a class="btn btn-lg btn-ghost" href="https://docs.flownexus.org/">Documentation</a>
+          </div>
+          <figure class="shot">
+            <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:8000/fleet/endpoints/urn:imei:14/</span></div>
+            <img src="assets/endpoint_detail.webp" width="1440" height="900"
+                 alt="Endpoint detail page of the fleet UI: registration, device information, and latest sensor values with their LwM2M paths"/>
+          </figure>
         </div>
-      </header>
+      </section>
 
-      <main id="top">
-        <section class="hero">
-          <div class="container-xl">
-            <div class="hero-content">
-              <h1>Manage Zephyr devices via LwM2M</h1>
-              <p class="hero-lead">
-                flownexus combines a Leshan LwM2M server, a Django backend, and a Tabler UI into a
-                local-first platform for data, firmware rollouts, device operations, and
-                multi-site access control.
-              </p>
-              <div class="hero-actions">
-                <a class="btn btn-primary btn-lg" href="https://dashboard.flownexus.org" target="_blank" rel="noreferrer">Dashboard</a>
-                <a class="btn btn-outline-secondary btn-lg" href="https://docs.flownexus.org" target="_blank" rel="noreferrer">Docs</a>
-              </div>
-              <div class="hero-meta" aria-label="Highlights">
-                <span class="meta-pill">Runs on a single core VPS</span>
-                <span class="meta-pill">Developer Friendly, simulate everything locally</span>
-                <span class="meta-pill">Firmware OTA Updates</span>
-              </div>
-
-            </div>
-
-            <div class="hero-screenshot">
-              <div class="screenshot-frame">
-                <div class="browser-header">
-                  <div class="window-controls">
-                    <span class="win-btn close"></span>
-                  </div>
-                </div>
-                <img
-                  src="assets/flownexus_screenshot.png"
-                  alt="flownexus dashboard showing telemetry cards, device overview, and charts"
-                  loading="eager"
-                />
-              </div>
-            </div>
+      <section class="section" id="architecture">
+        <div class="wrap arch">
+          <div class="arch-text">
+            <p class="kicker">01 · Architecture</p>
+            <h2>One stack, from device to browser</h2>
+            <ol class="flow">
+              <li><b>Device</b> sends LwM2M data over CoAP/UDP.</li>
+              <li><b>Leshan</b> forwards it as JSON over HTTP.</li>
+              <li><b>Django</b> ingests it and writes to TimescaleDB.</li>
+              <li><b>Fleet UI</b> and REST API read it; SSE pushes changes.</li>
+            </ol>
+            <p class="note-text">
+              Downlink commands go through a Celery queue, so sleeping devices receive
+              them when they next register.
+            </p>
+            <p class="legend"><span class="swatch"></span>Uplink path · select a block to open its documentation</p>
+            <a class="more" href="https://docs.flownexus.org/developer/architecture.html">System architecture <span aria-hidden="true">→</span></a>
           </div>
-        </section>
+          <figure class="diagram">
+            <svg role="img" aria-labelledby="stack-title" xmlns="http://www.w3.org/2000/svg" class="mg" viewBox="-14 -14 720 436" width="720" height="436" role="img" aria-label="architecture_stack"><title id="stack-title">flownexus architecture stack: devices, protocol edge, backend, storage and interfaces, with tooling and operations alongside</title><style>
+.mg .t{font-family:inherit;font-size:13.5px;fill:#252422}
+.mg .b{font-weight:600}
+.mg .small{font-size:12px}
+.mg .muted{fill:#656361}
+.mg .stack-layer{fill:#F5F3F0;stroke:#D4D1CD;stroke-width:1.2}
+.mg .stack-layer-shade{fill:#FFFFFF;stroke:#D4D1CD;stroke-width:1.2;stroke-dasharray:5 3}
+.mg .stack-group{fill:none;stroke:#D4D1CD;stroke-width:1}
+.mg .stack-block{fill:#FFFFFF;stroke:#D4D1CD;stroke-width:1}
+.mg .stack-block-highlight{fill:#FEF3DF;stroke:#F59D18;stroke-width:1.5}
+.mg .stack-block-shade{fill:#F5F3F0;stroke:#D4D1CD;stroke-width:1}
+</style><rect x="-14" y="-14" width="720" height="436" fill="#FFFFFF"/><g data-id="@6"><rect x="0" y="0" width="561" height="73.5" rx="6" ry="6" class="stack-layer"/><text x="6" y="24.5" text-anchor="start" class="t b">Interfaces</text><text x="6" y="41" text-anchor="start" class="t small muted">browsers,</text><text x="6" y="57.5" text-anchor="start" class="t small muted">scripts</text></g><g data-id="@7"><rect x="91.1" y="6" width="149.3" height="61.5" rx="4" ry="4" class="stack-block-highlight"/><text x="97.1" y="24.5" text-anchor="start" class="t b">Fleet UI</text><text x="97.1" y="41" text-anchor="start" class="t small">/fleet/, HTMX, SSE</text></g><g data-id="@8" data-refs="reference/public_api"><rect x="248.4" y="6" width="149.3" height="61.5" rx="4" ry="4" class="stack-block"/><text x="254.4" y="24.5" text-anchor="start" class="t b">REST API</text><text x="254.4" y="41" text-anchor="start" class="t small">/api/v1/, site token</text></g><g data-id="@9"><rect x="405.7" y="6" width="149.3" height="61.5" rx="4" ry="4" class="stack-block"/><text x="411.7" y="24.5" text-anchor="start" class="t b">Customer Apps</text><text x="411.7" y="41" text-anchor="start" class="t small">/apps/&lt;slug&gt;/</text></g><g data-id="@12"><rect x="0" y="79.5" width="561" height="73.5" rx="6" ry="6" class="stack-layer"/><text x="6" y="104" text-anchor="start" class="t b">Storage</text><text x="6" y="120.5" text-anchor="start" class="t small muted">↑ SQL</text><text x="6" y="137" text-anchor="start" class="t small muted">queries</text></g><g data-id="@13" data-refs="developer/architecture#dev-database"><rect x="91.1" y="85.5" width="149.3" height="61.5" rx="4" ry="4" class="stack-block-highlight"/><text x="97.1" y="104" text-anchor="start" class="t b">TimescaleDB</text><text x="97.1" y="120.5" text-anchor="start" class="t small">resource hypertable</text><text x="97.1" y="137" text-anchor="start" class="t small">PostgreSQL 17</text></g><g data-id="@14"><rect x="248.4" y="85.5" width="149.3" height="61.5" rx="4" ry="4" class="stack-block"/><text x="254.4" y="104" text-anchor="start" class="t b">Valkey</text><text x="254.4" y="120.5" text-anchor="start" class="t small">task broker, pub/sub</text></g><g data-id="@15" data-refs="devices/fota"><rect x="405.7" y="85.5" width="149.3" height="61.5" rx="4" ry="4" class="stack-block"/><text x="411.7" y="104" text-anchor="start" class="t b">Firmware Store</text><text x="411.7" y="120.5" text-anchor="start" class="t small">binaries volume</text></g><g data-id="@18"><rect x="0" y="159" width="561" height="73.5" rx="6" ry="6" class="stack-layer"/><text x="6" y="183.5" text-anchor="start" class="t b">Backend</text><text x="6" y="200" text-anchor="start" class="t small muted">↑ ORM</text><text x="6" y="216.5" text-anchor="start" class="t small muted">writes</text></g><g data-id="@19" data-refs="reference/apis"><rect x="91.1" y="165" width="149.3" height="61.5" rx="4" ry="4" class="stack-block-highlight"/><text x="97.1" y="183.5" text-anchor="start" class="t b">Ingest API</text><text x="97.1" y="200" text-anchor="start" class="t small">/flownexus/ingest/</text><text x="97.1" y="216.5" text-anchor="start" class="t small">token auth</text></g><g data-id="@20" data-refs="developer/architecture#dev-downlink"><rect x="248.4" y="165" width="149.3" height="61.5" rx="4" ry="4" class="stack-block"/><text x="254.4" y="183.5" text-anchor="start" class="t b">Celery Workers</text><text x="254.4" y="200" text-anchor="start" class="t small">↓ downlink queue</text><text x="254.4" y="216.5" text-anchor="start" class="t small">retries, timeouts</text></g><g data-id="@21" data-refs="developer/architecture"><rect x="405.7" y="165" width="149.3" height="61.5" rx="4" ry="4" class="stack-block"/><text x="411.7" y="183.5" text-anchor="start" class="t b">Domain Services</text><text x="411.7" y="200" text-anchor="start" class="t small">endpoints, FOTA</text><text x="411.7" y="216.5" text-anchor="start" class="t small">live events</text></g><g data-id="@24"><rect x="0" y="238.5" width="561" height="90" rx="6" ry="6" class="stack-layer"/><text x="6" y="263" text-anchor="start" class="t b">Protocol</text><text x="6" y="279.5" text-anchor="start" class="t b">Edge</text><text x="6" y="296" text-anchor="start" class="t small muted">↑ JSON over</text><text x="6" y="312.5" text-anchor="start" class="t small muted">HTTP</text></g><g data-id="@25"><rect x="91.1" y="244.5" width="306.6" height="78" rx="6" ry="6" class="stack-group"/><text x="97.1" y="262" text-anchor="start" class="t b">Leshan</text><text x="391.7" y="262" text-anchor="end" class="t small muted">stateless</text></g><g data-id="@26" data-refs="devices/lwm2m_guide"><rect x="97.1" y="269" width="143.3" height="47.5" rx="4" ry="4" class="stack-block-highlight"/><text x="103.1" y="287.5" text-anchor="start" class="t b">LwM2M Server</text><text x="103.1" y="304" text-anchor="start" class="t small">CoAP / UDP :5683</text></g><g data-id="@27" data-refs="reference/leshan_contract"><rect x="248.4" y="269" width="143.3" height="47.5" rx="4" ry="4" class="stack-block"/><text x="254.4" y="287.5" text-anchor="start" class="t b">Command API</text><text x="254.4" y="304" text-anchor="start" class="t small">↓ :8080, internal</text></g><g data-id="@29" data-refs="admin/deployment"><rect x="405.7" y="244.5" width="149.3" height="78" rx="4" ry="4" class="stack-block"/><text x="411.7" y="263" text-anchor="start" class="t b">nginx</text><text x="411.7" y="279.5" text-anchor="start" class="t small">TLS :443</text><text x="411.7" y="296" text-anchor="start" class="t small">firmware download</text></g><g data-id="@32"><rect x="0" y="334.5" width="561" height="73.5" rx="6" ry="6" class="stack-layer-shade"/><text x="6" y="359" text-anchor="start" class="t b">Devices</text><text x="6" y="375.5" text-anchor="start" class="t small muted">↑ LwM2M</text><text x="6" y="392" text-anchor="start" class="t small muted">Send</text></g><g data-id="@33" data-refs="devices/zephyr_client"><rect x="91.1" y="340.5" width="306.6" height="61.5" rx="4" ry="4" class="stack-block-highlight"/><text x="97.1" y="359" text-anchor="start" class="t b">Zephyr LwM2M Client</text><text x="97.1" y="375.5" text-anchor="start" class="t small">↑ Send, Notify · ↓ Write, Execute</text><text x="97.1" y="392" text-anchor="start" class="t small">native_sim, Nucleo H753ZI</text></g><g data-id="@34" data-refs="devices/fota"><rect x="405.7" y="340.5" width="149.3" height="61.5" rx="4" ry="4" class="stack-block-shade"/><text x="411.7" y="359" text-anchor="start" class="t b">MCUboot</text><text x="411.7" y="375.5" text-anchor="start" class="t small">FOTA image swap</text></g><g data-id="@37"><rect x="567" y="0" width="125" height="408" rx="6" ry="6" class="stack-layer-shade"/><text x="573" y="24.5" text-anchor="start" class="t b">Tooling &amp; Ops</text></g><g data-id="@38" data-refs="admin/deployment"><rect x="573" y="31.5" width="113" height="78" rx="4" ry="4" class="stack-block-shade"/><text x="579" y="50" text-anchor="start" class="t b">Deployment</text><text x="579" y="66.5" text-anchor="start" class="t small">Podman</text><text x="579" y="83" text-anchor="start" class="t small">Compose,</text><text x="579" y="99.5" text-anchor="start" class="t small">Ansible</text></g><g data-id="@39" data-refs="admin/observability"><rect x="573" y="117.5" width="113" height="61.5" rx="4" ry="4" class="stack-block-shade"/><text x="579" y="136" text-anchor="start" class="t b">Observability</text><text x="579" y="152.5" text-anchor="start" class="t small">Vector,</text><text x="579" y="169" text-anchor="start" class="t small">VictoriaLogs</text></g><g data-id="@40" data-refs="developer/setup_and_testing"><rect x="573" y="187" width="113" height="61.5" rx="4" ry="4" class="stack-block-shade"/><text x="579" y="205.5" text-anchor="start" class="t b">Testing</text><text x="579" y="222" text-anchor="start" class="t small">Twister, Renode,</text><text x="579" y="238.5" text-anchor="start" class="t small">fleet simulator</text></g><g data-id="@41" data-refs="reference/apis"><rect x="573" y="256.5" width="113" height="61.5" rx="4" ry="4" class="stack-block-shade"/><text x="579" y="275" text-anchor="start" class="t b">Contracts</text><text x="579" y="291.5" text-anchor="start" class="t small">Leshan JSON,</text><text x="579" y="308" text-anchor="start" class="t small">OpenAPI</text></g><a href="https://docs.flownexus.org/devices/fleet_ui.html" class="mg-link"><title>Fleet UI: documentation</title><rect x="91.1" y="6" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/developer/customer_apps.html" class="mg-link"><title>Customer Apps: documentation</title><rect x="405.7" y="6" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/developer/architecture.html#dev-valkey" class="mg-link"><title>Valkey: documentation</title><rect x="248.4" y="85.5" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/reference/public_api.html" class="mg-link"><title>REST API: documentation</title><rect x="248.4" y="6" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/developer/architecture.html#dev-database" class="mg-link"><title>TimescaleDB: documentation</title><rect x="91.1" y="85.5" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/devices/fota.html" class="mg-link"><title>Firmware Store: documentation</title><rect x="405.7" y="85.5" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/reference/apis.html" class="mg-link"><title>Ingest API: documentation</title><rect x="91.1" y="165" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/developer/architecture.html#dev-downlink" class="mg-link"><title>Celery Workers: documentation</title><rect x="248.4" y="165" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/developer/architecture.html" class="mg-link"><title>Domain Services: documentation</title><rect x="405.7" y="165" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/devices/lwm2m_guide.html" class="mg-link"><title>LwM2M Server: documentation</title><rect x="97.1" y="269" width="143.3" height="47.5" rx="4"/></a><a href="https://docs.flownexus.org/reference/leshan_contract.html" class="mg-link"><title>Command API: documentation</title><rect x="248.4" y="269" width="143.3" height="47.5" rx="4"/></a><a href="https://docs.flownexus.org/admin/deployment.html" class="mg-link"><title>nginx: documentation</title><rect x="405.7" y="244.5" width="149.3" height="78" rx="4"/></a><a href="https://docs.flownexus.org/devices/zephyr_client.html" class="mg-link"><title>Zephyr LwM2M Client: documentation</title><rect x="91.1" y="340.5" width="306.6" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/devices/fota.html" class="mg-link"><title>MCUboot: documentation</title><rect x="405.7" y="340.5" width="149.3" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/admin/deployment.html" class="mg-link"><title>Deployment: documentation</title><rect x="573" y="31.5" width="113" height="78" rx="4"/></a><a href="https://docs.flownexus.org/admin/observability.html" class="mg-link"><title>Observability: documentation</title><rect x="573" y="117.5" width="113" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/developer/setup_and_testing.html" class="mg-link"><title>Testing: documentation</title><rect x="573" y="187" width="113" height="61.5" rx="4"/></a><a href="https://docs.flownexus.org/reference/apis.html" class="mg-link"><title>Contracts: documentation</title><rect x="573" y="256.5" width="113" height="61.5" rx="4"/></a></svg>
 
-        <section class="section-block">
-          <div class="container-xl">
-            <div class="kpi-strip">
-              <div class="kpi">
-                <strong>Zephyr</strong>
-                <span>Works with Zephyr targets, simulations, and example firmware</span>
-              </div>
-              <div class="kpi">
-                <strong>LwM2M</strong>
-                <span>Built around device-native management and observation flows</span>
-              </div>
-              <div class="kpi">
-                <strong>SQL DB</strong>
-                <span>SQL Database that is accessed through ORM for simplicity</span>
-              </div>
-              <div class="kpi">
-                <strong>Django</strong>
-                <span>Stores telemetry, powers APIs, and provides the web interface</span>
-              </div>
-            </div>
-          </div>
-        </section>
+          </figure>
+        </div>
+      </section>
 
-        <section class="section-block" id="capabilities">
-          <div class="container-xl">
-            <div class="section-heading">
-              <span class="section-kicker">Capabilities</span>
-              <h2>An Open Source IoT Server that focuses on user experience and iteration speed!</h2>
-              <p>
-                flownexus focuses on the real work of device operations: observing resources,
-                writing configuration, tracking firmware updates, visualizing events, and keeping
-                site-level access under control.
-              </p>
-            </div>
-
-            <div class="capability-grid">
-              <article class="glass-card">
-                <div class="icon-badge bg-blue-soft">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z"/></svg>
-                </div>
-                <h3>Build on your own machine</h3>
-                <p>
-                  Build and simulate the whole stack on a single machine allows for fast iteration.
-                </p>
-                <div class="feature-points">
-                  <span>Mock Sensors</span>
-                  <span>Simulate devices on Zephyr native_sim</span>
-                  <span>Co-Develop Firmware and Server infrastructure!</span>
-                </div>
-              </article>
-
-              <article class="glass-card">
-                <div class="icon-badge bg-orange-soft">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12"/><path stroke-linecap="round" stroke-linejoin="round" d="M8 11l4 4l4 -4"/><path stroke-linecap="round" stroke-linejoin="round" d="M5 21h14"/></svg>
-                </div>
-                <h3>Firmware delivery with tracked state</h3>
-                <p>
-                  Manage OTA updates through the LwM2M firmware object, follow each device through
-                  download and update states, and keep rollout results visible in the database.
-                </p>
-                <div class="feature-points">
-                  <span>Package URI based HTTP(S) pull updates</span>
-                  <span>Result and state tracking per endpoint</span>
-                  <span>Mock simulation support for fast verification</span>
-                </div>
-              </article>
-
-              <article class="glass-card">
-                <div class="icon-badge bg-green-soft">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M7 12a5 5 0 0 1 10 0"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 17v.01"/><path stroke-linecap="round" stroke-linejoin="round" d="M5 19h14"/><path stroke-linecap="round" stroke-linejoin="round" d="M3 10a9 9 0 0 1 18 0"/></svg>
-                </div>
-                <h3>Direct device operations</h3>
-                <p>
-                  Use LwM2M-centric interactions to write resources, observe changes, and queue
-                  endpoint operations without inventing a parallel control plane.
-                </p>
-                <div class="feature-points">
-                  <span>Write and observe workflows rooted in the protocol</span>
-                  <span>Queued operations with explicit status tracking</span>
-                  <span>Certificate-based authentication and encryption</span>
-                </div>
-              </article>
-
-              <article class="glass-card">
-                <div class="icon-badge bg-slate-soft">
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7l6 -3l6 3l6 -3v13l-6 3l-6 -3l-6 3v-13"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 4v13"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 7v13"/></svg>
-                </div>
-                <h3>Multi-site access control</h3>
-                <p>
-                  Segment devices into sites, assign users by role, and give operators only the
-                  firmware, device, and administrative permissions they actually need.
-                </p>
-                <div class="feature-points">
-                  <span>Site user, site admin, and global admin roles</span>
-                  <span>Scoped access to device data and operations</span>
-                  <span>Designed for practical single-deployment teams</span>
-                </div>
-              </article>
-            </div>
-          </div>
-        </section>
-
-
-
-      </main>
-
-      <footer class="footer">
-        <div class="container-xl">
-          <div class="footer-grid">
-            <div class="footer-card">
-              <strong class="footer-title">Links</strong>
-              <div class="footer-links">
-                <a href="https://docs.flownexus.org" target="_blank" rel="noreferrer">Docs</a>
-                <a href="https://github.com/flownexus-lwm2m/flownexus" target="_blank" rel="noreferrer">GitHub</a>
-                <a href="https://dashboard.flownexus.org" target="_blank" rel="noreferrer">Dashboard</a>
-              </div>
-            </div>
-            <div class="footer-card impressum">
-              <strong class="footer-title">Impressum</strong>
-              <p>
-                Jonas Remmert<br>
-                c/o Tech22 GmbH<br>
-                Insterburgallee 15<br>
-                14055 Berlin, Deutschland<br>
-                E-Mail: webmaster@flownexus.org<br>
-              </p>
-            </div>
+      <section class="section" id="details">
+        <div class="wrap">
+          <p class="kicker">02 · Features</p>
+          <h2>What it covers</h2>
+          <div class="grid">
+        <article class="card">
+          <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9l3 3l-3 3"/><path d="M13 15h3"/><path d="M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z"/></svg><h3>Local development</h3></div>
+          <p class="card-sum">The full IoT stack on one machine, inspectable end to end.</p>
+          <ul>
+            <li>One command starts the server stack with mock devices; Zephyr <code>native_sim</code> and Renode run real firmware against it.</li>
+            <li>Operational and audit logs are queryable locally in VictoriaLogs.</li>
+            <li>Unit, browser, contract, and end-to-end tests (including FOTA on Renode) run locally with the same targets as CI.</li>
+          </ul>
+          <a class="more" href="https://docs.flownexus.org/developer/setup_and_testing.html">Setup and testing <span aria-hidden="true">→</span></a>
+        </article>
+        <article class="card">
+          <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6h-6z"/><path d="M4 14h6v6h-6z"/><path d="M14 14h6v6h-6z"/><path d="M14 7h6"/><path d="M17 4v6"/></svg><h3>Applications on top</h3></div>
+          <p class="card-sum">Extend the platform without changing it.</p>
+          <ul>
+            <li>A Django app registered under the <code>flownexus.apps</code> entry point is mounted at <code>/apps/&lt;slug&gt;/</code>.</li>
+            <li>Apps reuse the login, site context, and UI shell, and can set their own theme and logo.</li>
+            <li>The REST API at <code>/api/v1/</code> uses site-scoped tokens and an OpenAPI schema.</li>
+          </ul>
+          <a class="more" href="https://docs.flownexus.org/reference/public_api.html">Public API <span aria-hidden="true">→</span></a>
+        </article>
+        <article class="card">
+          <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v14h-14z"/><path d="M9 9h6v6h-6z"/><path d="M3 10h2M3 14h2M10 3v2M14 3v2M21 10h-2M21 14h-2M14 21v-2M10 21v-2"/></svg><h3>Devices</h3></div>
+          <p class="card-sum">LwM2M as the device model, not an adapter.</p>
+          <ul>
+            <li>Send, Observe, Write, and Execute; Queue Mode for sleeping devices.</li>
+            <li>New LwM2M objects are added as data, without database migrations.</li>
+            <li>Firmware updates through the LwM2M Firmware object and MCUboot, tracked per device.</li>
+          </ul>
+          <a class="more" href="https://docs.flownexus.org/devices/lwm2m_guide.html">LwM2M guide <span aria-hidden="true">→</span></a>
+        </article>
+        <article class="card">
+          <div class="card-head"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v7h-18z"/><path d="M3 13h18v7h-18z"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><h3>Operation</h3></div>
+          <p class="card-sum">Runs on any host you control.</p>
+          <ul>
+            <li>Ansible deploys Podman Quadlets behind nginx with TLS to one Debian host (1 CPU, 2 GB RAM minimum).</li>
+            <li>No cloud broker or SaaS dependency.</li>
+            <li>Sites group devices, with Viewer, Operator, and Admin roles per site.</li>
+          </ul>
+          <a class="more" href="https://docs.flownexus.org/admin/deployment.html">Deployment <span aria-hidden="true">→</span></a>
+        </article>
           </div>
         </div>
-      </footer>
-    </div>
+      </section>
+
+      <section class="section" id="quickstart">
+        <div class="wrap">
+          <p class="kicker">03 · Quickstart</p>
+          <h2>Run it locally</h2>
+          <h3 class="qs-path"><span>A</span>With mock devices</h3>
+          <p class="after qs-note">The fastest way to explore the fleet UI. Python mock devices send data directly to Django.</p>
+          <div class="term">
+            <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<pre><code><span class="p">$</span> git clone https://github.com/flownexus-lwm2m/flownexus
+<span class="p">$</span> cd flownexus
+<span class="p">$</span> make run-mock   <span class="c"># needs uv and Podman or Docker</span>
+<span class="c"># fleet UI on http://localhost:8000, login admin / admin</span></code></pre>
+          </div>
+          <h3 class="qs-path"><span>B</span>With a Zephyr device</h3>
+          <p class="after qs-note">
+            Real LwM2M client firmware on <code>native_sim</code> against the production container
+            stack. Separate checkout: <code>west</code> fetches Zephyr next to flownexus.
+          </p>
+          <h4 class="qs-sub">1 · Start the server</h4>
+          <div class="term">
+            <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<pre><code><span class="p">$</span> west init -m https://github.com/flownexus-lwm2m/flownexus zephyrproject
+<span class="p">$</span> cd zephyrproject &amp;&amp; west update &amp;&amp; cd flownexus
+<span class="p">$</span> make server-run   <span class="c"># Leshan, Django, TimescaleDB, Valkey</span>
+<span class="c"># fleet UI on http://localhost:8000, login admin / admin</span></code></pre>
+          </div>
+          <h4 class="qs-sub">2 · Connect a <code>native_sim</code> device</h4>
+          <p class="after qs-note">
+            In a second terminal: build the LwM2M client firmware and run it as a Linux process.
+            <code>ENDPOINT=name</code> sets the endpoint name.
+            Needs the
+            <a href="https://docs.zephyrproject.org/latest/develop/toolchains/zephyr_sdk.html">Zephyr SDK</a>, see the
+            <a href="https://docs.zephyrproject.org/latest/develop/getting_started/index.html">Zephyr Getting Started Guide</a>.
+          </p>
+          <div class="term">
+            <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+<pre><code><span class="p">$</span> make run-native_sim   <span class="c"># builds the client, registers at boot</span>
+<span class="c"># log shows "Registration complete"</span>
+<span class="c"># native-sim-demo appears on http://localhost:8000, login admin / admin</span></code></pre>
+          </div>
+          <p class="after">
+            Real hardware, FOTA, and server deployment: see the
+            <a href="https://docs.flownexus.org/getting_started/quickstart.html">quickstart guide</a>.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap footer-row">
+        <nav aria-label="Footer">
+          <a href="https://docs.flownexus.org/">Docs</a>
+          <a href="https://github.com/flownexus-lwm2m/flownexus">GitHub</a>
+          <a href="https://dashboard.flownexus.org">Demo</a>
+        </nav>
+        <div class="note">
+          <p>flownexus is pre-1.0; interfaces can still change.</p>
+          <p class="nocookies">No cookies, no trackers, no third-party requests.</p>
+        </div>
+        <address>
+          <strong>Impressum</strong><br>
+          Jonas Remmert<br>
+          c/o Tech22 GmbH<br>
+          Insterburgallee 15<br>
+          14055 Berlin, Deutschland<br>
+          E-Mail: webmaster@flownexus.org
+        </address>
+      </div>
+    </footer>
   </body>
 </html>
