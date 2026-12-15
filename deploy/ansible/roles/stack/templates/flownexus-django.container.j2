@@ -29,6 +29,7 @@ HealthStartPeriod=30s
 HealthOnFailure=kill
 
 [Service]
+MemoryMax={{ flownexus_django_memory_max }}
 Restart=always
 RestartSec=10
 

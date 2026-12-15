@@ -16,6 +16,7 @@ Network=podman-flownexus-network
 PublishPort=0.0.0.0:5683:5683/udp
 Environment=DATA_SENDER_URI=http://flownexus-django:8000
 Environment=LOG_LEVEL={{ flownexus_log_level }}
+Environment=JAVA_TOOL_OPTIONS={{ flownexus_leshan_java_opts }}
 EnvironmentFile={{ flownexus_config_dir }}/leshan.env
 HealthCmd=curl -fsS http://127.0.0.1:8080/health
 HealthInterval=30s
@@ -25,6 +26,8 @@ HealthStartPeriod=20s
 HealthOnFailure=kill
 
 [Service]
+MemoryMax={{ flownexus_leshan_memory_max }}
+SuccessExitStatus=143
 Restart=always
 RestartSec=10
 

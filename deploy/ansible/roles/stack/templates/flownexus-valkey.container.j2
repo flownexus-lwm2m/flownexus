@@ -21,6 +21,7 @@ HealthStartPeriod=10s
 HealthOnFailure=kill
 
 [Service]
+MemoryMax={{ flownexus_valkey_memory_max }}
 Restart=always
 RestartSec=10
 

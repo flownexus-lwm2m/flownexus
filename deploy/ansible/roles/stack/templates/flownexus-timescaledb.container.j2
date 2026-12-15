@@ -29,6 +29,7 @@ HealthStartPeriod=60s
 HealthOnFailure=stop
 
 [Service]
+MemoryMax={{ flownexus_timescaledb_memory_max }}
 Restart=always
 RestartSec=10
 

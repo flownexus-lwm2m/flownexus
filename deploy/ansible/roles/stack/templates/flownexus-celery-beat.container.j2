@@ -21,6 +21,7 @@ EnvironmentFile={{ flownexus_config_dir }}/leshan.env
 EnvironmentFile={{ flownexus_config_dir }}/db.env
 
 [Service]
+MemoryMax={{ flownexus_celery_beat_memory_max }}
 Restart=always
 RestartSec=10
 
