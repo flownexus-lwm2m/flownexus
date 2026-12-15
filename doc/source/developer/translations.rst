@@ -64,12 +64,14 @@ Terminology
   Registration, Lifetime, Binding, Queue Mode, Observe, Send, Object,
   Resource, Instance, Endpoint, Write, Execute, Package URI.
 - Keep technical terms that are common in English: Firmware, Image, Update,
-  Rollout, Dashboard, Token, Log, Coredump, Superuser, Admin.
+  Rollout, Dashboard, Token, Log, Coredump, Superuser, Admin, Operation
+  (plural *Operations*).
 - Do not translate device-provided names (LwM2M object and resource names)
   and native language names (``English``, ``Deutsch``).
 - Keep placeholders (``%(name)s``, ``%%(count)s``, ``{name}``), HTML markup
   and plural forms exactly.
-- German: address the user with *Sie*. Use these terms: Standort (site),
+- German: address the user informally with lowercase *du* (*dein*, *dich*,
+  *dir*). Use these terms: Standort (site), Default-Standort (default site),
   Mitglied (member), Betrachter, Bediener, Admin (roles), Flotte (fleet),
   Kunden-Apps (customer apps), Zeitraum (period), Aufwachen (wake-up),
   eingereiht (queued).

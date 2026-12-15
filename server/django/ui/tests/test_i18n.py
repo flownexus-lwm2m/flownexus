@@ -45,7 +45,7 @@ class TestLanguage:
         assert response.status_code == 200
         assert response.headers["Content-Language"] == "de"
         assert '<html lang="de"' in html(response)
-        assert "Bei Ihrem Konto anmelden" in html(response)
+        assert "Bei deinem Konto anmelden" in html(response)
 
     def test_unsupported_accept_language_falls_back_to_english(self, client):
         response = client.get(LOGIN, headers={"accept-language": "fr-FR,fr"})
