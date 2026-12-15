@@ -195,8 +195,9 @@ def test_stream_rollover_fires_resync_once(page, live_server, member, strict_csp
         route.fulfill(status=200, content_type="text/event-stream", body=body)
 
     page.route(EVENTS, rollover)
-    page.goto(f"{live_server.url}{SAMPLE_PATH}")
-    page.wait_for_function("() => window.uiResyncs >= 1")
+    with page.expect_response(lambda r: r.request.headers.get("hx-request") == "true"):
+        page.goto(f"{live_server.url}{SAMPLE_PATH}")
+        page.wait_for_function("() => window.uiResyncs >= 1")
 
     assert requests_seen >= 2
     assert resync_count() == 1
