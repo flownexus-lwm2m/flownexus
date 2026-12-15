@@ -16,7 +16,7 @@ from django.urls import reverse
 
 from sensordata.factories import EndpointFactory, FirmwareFactory, ResourceTypeFactory
 from sensordata.fota import start_firmware_update
-from sensordata.models import Endpoint, EndpointOperation, Event, Resource, ResourceType
+from sensordata.models import Endpoint, EndpointOperation, Event, Resource, ResourceType, Site
 
 
 @pytest.mark.django_db
@@ -545,7 +545,7 @@ class TestRegistrationDeduplicationAndStaleCheck:
     ):
         from sensordata.models import EndpointOperation
 
-        ep = Endpoint.objects.create(endpoint="urn:imei:reg-pending")
+        ep = Endpoint.objects.create(site=Site.default(), endpoint="urn:imei:reg-pending")
         rt = ResourceType.objects.get(object_id=3, resource_id=4)
         url = reverse("post-registration-event")
         proc_target = (

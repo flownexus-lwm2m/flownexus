@@ -1,4 +1,4 @@
-{% load i18n ui %}{# Create site, Create user, and Move endpoints dialogs of Sites & Users (superusers). #}
+{% load i18n ui %}{# Create site, Create user, superuser rights, and Move endpoints dialogs of Sites & Users (superusers). #}
 <div class="modal modal-blur fade" id="st-site-dialog" tabindex="-1" aria-labelledby="st-site-title" aria-hidden="true"{% if site_form %} data-ui-open data-st-url="{% url 'fleet:settings-sites' %}"{% endif %} data-st-reset>
   <div class="modal-dialog modal-dialog-centered">
     <form class="modal-content" method="post" action="{% url 'fleet:site-create' %}" novalidate>
@@ -74,8 +74,10 @@
             </div>
           </div>
           <label class="form-check form-switch mt-2 mb-0"><input class="form-check-input" type="checkbox" name="fleet_access" id="st-user-fleet" data-st-membership{% if not user_form or not user_form.site.value or user_form.fleet_access.value %} checked{% endif %}{% if not user_form.site.value %} disabled{% endif %}><span class="form-check-label">{% translate "Fleet UI access" %}</span></label>
-          <div class="form-hint">{% translate "Site admins can add the user to their sites later. Superuser rights are set in the Django admin only." %}</div>
+          <div class="form-hint">{% translate "Site admins can add the user to their sites later." %}</div>
         </fieldset>
+        <label class="form-check form-switch mt-3 mb-0"><input class="form-check-input" type="checkbox" name="is_superuser" id="st-user-superuser"{% if user_form.is_superuser.value %} checked{% endif %}><span class="form-check-label">{% translate "Superuser" %}</span></label>
+        <div class="form-hint">{% translate "Full access to every site, to Sites & Users, and to the Django admin, without a membership." %}</div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
@@ -85,13 +87,51 @@
   </div>
 </div>
 
-{% if sites %}
+<div class="modal modal-blur fade" id="st-grant-dialog" tabindex="-1" aria-labelledby="st-grant-title" aria-hidden="true" data-fleet-fill>
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:user-superuser' %}">
+      {% csrf_token %}
+      <input type="hidden" name="user" value="" data-fleet-field="user">
+      <input type="hidden" name="superuser" value="1">
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-grant-title">{% blocktranslate %}Make <span data-fleet-text="member"></span> a superuser?{% endblocktranslate %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body"><p class="mb-0">{% blocktranslate %}<strong class="text-break" data-fleet-text="member"></strong> gets full access to every site, to Sites &amp; Users, and to the Django admin, and can grant and revoke superuser rights.{% endblocktranslate %}</p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-danger">{% translate "Make superuser" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal modal-blur fade" id="st-revoke-dialog" tabindex="-1" aria-labelledby="st-revoke-title" aria-hidden="true" data-fleet-fill>
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:user-superuser' %}">
+      {% csrf_token %}
+      <input type="hidden" name="user" value="" data-fleet-field="user">
+      <input type="hidden" name="superuser" value="">
+      <div class="modal-header">
+        <h2 class="modal-title" id="st-revoke-title">{% blocktranslate %}Revoke superuser rights of <span data-fleet-text="member"></span>?{% endblocktranslate %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body"><p class="mb-0">{% blocktranslate %}<strong class="text-break" data-fleet-text="member"></strong> keeps the account and only the access of their site memberships.{% endblocktranslate %}</p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-danger">{% translate "Revoke" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if sites|length > 1 %}
 <div class="modal modal-blur fade" id="st-move-dialog" tabindex="-1" aria-labelledby="st-move-title" aria-hidden="true" data-st-move>
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <form class="modal-content" method="post" action="{% url 'fleet:endpoints-move' %}" novalidate>
       {% csrf_token %}
       <div class="modal-header">
-        <h2 class="modal-title" id="st-move-title"><span data-st-when="assign">{% translate "Assign endpoints to a site" %}</span><span data-st-when="move" hidden>{% translate "Move endpoints" %}</span></h2>
+        <h2 class="modal-title" id="st-move-title">{% translate "Move endpoints" %}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
       </div>
       <div class="modal-body">
@@ -99,8 +139,7 @@
           <div class="col-sm-6">
             <label class="form-label" for="st-move-from">{% translate "From" %}</label>
             <select class="form-select" id="st-move-from" name="source" data-st-move-from>
-              {% if unassigned %}<option value="" data-name="{% translate 'No site' %}">{% blocktranslate with count=unassigned %}No site ({{ count }}){% endblocktranslate %}</option>{% endif %}
-              {% if sites|length > 1 %}{% for site in sites %}{% if site.endpoint_count %}<option value="{{ site.pk }}" data-name="{{ site.name }}">{{ site.name }} ({{ site.endpoint_count }})</option>{% endif %}{% endfor %}{% endif %}
+              {% for site in sites %}{% if site.endpoint_count %}<option value="{{ site.pk }}" data-name="{{ site.name }}">{{ site.name }} ({{ site.endpoint_count }})</option>{% endif %}{% endfor %}
             </select>
           </div>
           <div class="col-sm-6">
@@ -127,14 +166,13 @@
         <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">
           {% icon "info-circle" %}
           <div class="fnx-callout-body">
-            <span data-st-when="assign">{% blocktranslate %}Members of <strong data-st-move-text="to"></strong> get access to the endpoints and their stored data.{% endblocktranslate %}</span>
-            <span data-st-when="move" hidden>{% blocktranslate %}Members of <strong data-st-move-text="to"></strong> get access to the endpoints and their stored data; members of <strong data-st-move-text="from"></strong> lose it. Running firmware updates continue.{% endblocktranslate %}</span>
+            {% blocktranslate %}Members of <strong data-st-move-text="to"></strong> get access to the endpoints and their stored data; members of <strong data-st-move-text="from"></strong> lose it. Running firmware updates continue.{% endblocktranslate %}
           </div>
         </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
-        <button type="submit" class="btn btn-primary">{% icon "arrows-exchange" %}<span data-st-when="assign">{% translate "Assign endpoints" %}</span><span data-st-when="move" hidden>{% translate "Move endpoints" %}</span></button>
+        <button type="submit" class="btn btn-primary">{% icon "arrows-exchange" %}{% translate "Move endpoints" %}</button>
       </div>
     </form>
   </div>

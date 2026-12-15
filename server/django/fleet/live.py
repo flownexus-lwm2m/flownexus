@@ -10,7 +10,6 @@ from __future__ import annotations
 from django.urls import reverse
 from django.utils.http import urlencode
 
-from core.middleware import UNASSIGNED_SITE_KEY
 from ui.views import ALL_SITES_KEY
 
 # Same cap as core.sse.MAX_TOPICS; a topic belongs to one site and kind.
@@ -21,8 +20,6 @@ def _site_keys(request) -> list[str]:
     key = request.current_site_key
     if key == ALL_SITES_KEY:
         return [str(site.id) for site in getattr(request, "shell_sites", [])]
-    if key == UNASSIGNED_SITE_KEY:
-        return [UNASSIGNED_SITE_KEY]
     site = getattr(request, "site", None)
     return [str(site.id)] if site is not None else []
 
@@ -41,10 +38,9 @@ def live_url(request, *kinds: str) -> str:
     return f"{reverse('events')}?{urlencode({'topics': ','.join(topics)})}"
 
 
-def site_live_url(site_id: int | None, *kinds: str) -> str:
-    """Return the /events/ URL for a single site (or unassigned) and kinds."""
+def site_live_url(site_id: int, *kinds: str) -> str:
+    """Return the /events/ URL for a single site and kinds."""
     if not kinds:
         return ""
-    key = UNASSIGNED_SITE_KEY if site_id is None else str(site_id)
-    topics = [f"site.{key}.{kind}" for kind in kinds][:MAX_TOPICS]
+    topics = [f"site.{site_id}.{kind}" for kind in kinds][:MAX_TOPICS]
     return f"{reverse('events')}?{urlencode({'topics': ','.join(topics)})}"

@@ -88,7 +88,7 @@ class TestReviewScenario:
         assert states["urn:imei:900003"] == "offline"
         assert states["urn:imei:900004"] == "never"
         assert states["urn:imei:900007"] == "online"
-        assert Endpoint.objects.get(endpoint="urn:imei:900007").site_id is None
+        assert Endpoint.objects.get(endpoint="urn:imei:900007").site.is_default
         assert Site.objects.filter(name="Empty Depot").exists()
         assert not Endpoint.objects.filter(site__name="Empty Depot").exists()
 

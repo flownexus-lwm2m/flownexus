@@ -7,7 +7,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from ..models import Endpoint
+from ..models import Endpoint, Site
 from .base import HandleResourceMixin, ResourceDataSerializer
 
 
@@ -25,7 +25,7 @@ class SingleResourceSerializer(HandleResourceMixin, serializers.Serializer):
         instance_id = validated_data["instance_id"]
         val = validated_data["val"]
 
-        endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep)
+        endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
         self.handle_resource(endpoint, obj_id, val, ts=timezone.now(), instance_id=instance_id)
         self.flush_resources()
         self.flush_fota(endpoint, from_registration_read=False)

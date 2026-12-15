@@ -47,6 +47,7 @@ class EndpointFactory(DjangoModelFactory):
 
     endpoint = factory.Sequence(lambda n: f"urn:imei:10000000000000{n}")
     registered = True
+    site = factory.LazyFunction(Site.default)
 
 
 class ResourceTypeFactory(DjangoModelFactory):

@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from api.models import ApiToken
 from sensordata.factories import EndpointFactory, SiteFactory, SiteMembershipFactory, UserFactory
-from sensordata.models import Endpoint, SiteMembership
+from sensordata.models import Endpoint, Site, SiteMembership
 from ui.browser_tests.test_fleet import _with_strict_csp
 
 expect = pytest.importorskip("playwright.sync_api").expect
@@ -97,24 +97,23 @@ def test_members_and_tokens_dialogs(page, console_errors, live_server, login, de
 def test_sites_and_users_dialogs(page, console_errors, live_server, login, depot):
     login(UserFactory(is_superuser=True, username="root"))
     yard = SiteFactory(name="Yard")
-    EndpointFactory(site=None, endpoint="loose-1")
-    EndpointFactory(site=None, endpoint="loose-2")
+    EndpointFactory(endpoint="loose-1")
+    EndpointFactory(endpoint="loose-2")
     EndpointFactory(site=yard, endpoint="yard-1")
     _open(page, live_server, "fleet:settings-sites")
 
     expect(page.locator(".fnx-callout.fnx-tone-warning")).to_contain_text(
-        "2 endpoints have registered without a site"
+        "2 endpoints are in the default site Default"
     )
-    page.get_by_role("button", name="Assign…").click()
+    page.get_by_role("button", name="Move…").click()
     move = page.locator("#st-move-dialog")
     expect(move).to_be_visible()
-    expect(move.get_by_role("heading", name="Assign endpoints to a site")).to_be_visible()
+    expect(move.get_by_role("heading", name="Move endpoints")).to_be_visible()
     list_ = move.locator("[data-st-move-list]")
     expect(list_.locator("label:visible")).to_have_count(2)
-    move.get_by_role("button", name="Assign endpoints").click()
+    move.get_by_role("button", name="Move endpoints").click()
     expect(move.locator("[data-st-move-to]")).to_have_class(re.compile("is-invalid"))
     move.get_by_label("From").select_option(label="Yard (1)")
-    expect(move.get_by_role("heading", name="Move endpoints")).to_be_visible()
     expect(list_.locator("label:visible")).to_have_text(["yard-1"])
     move.get_by_label("From").select_option(index=0)
     move.get_by_label("To").select_option(label="Depot")
@@ -122,8 +121,8 @@ def test_sites_and_users_dialogs(page, console_errors, live_server, login, depot
     move.get_by_label("Select all shown").check()
     expect(move.locator("[data-st-move-count]")).to_have_text("2 / 2")
     with page.expect_navigation(wait_until="load"):
-        move.get_by_role("button", name="Assign endpoints").click()
-    expect(page.locator("#ui-toasts")).to_contain_text("2 endpoints assigned to Depot.")
+        move.get_by_role("button", name="Move endpoints").click()
+    expect(page.locator("#ui-toasts")).to_contain_text("2 endpoints moved to Depot.")
     assert Endpoint.objects.filter(site=depot).count() == 2
 
     page.get_by_role("button", name="Create user…").click()
@@ -147,6 +146,33 @@ def test_sites_and_users_dialogs(page, console_errors, live_server, login, depot
     expect(user.get_by_label("Username")).to_have_value("")
     expect(user.locator(".is-invalid")).to_have_count(0)
     assert console_errors == [BAD_REQUEST]
+
+
+def test_admin_moves_endpoints_from_the_default_site(
+    page, console_errors, live_server, login, depot
+):
+    admin = UserFactory(username="alex")
+    SiteMembershipFactory(site=depot, role=Role.ADMIN, user=admin, fleet_access=True)
+    SiteMembershipFactory(site=Site.default(), role=Role.ADMIN, user=admin, fleet_access=True)
+    EndpointFactory(endpoint="loose-1")
+    EndpointFactory(endpoint="loose-2")
+    login(admin)
+    _open(page, live_server, "fleet:endpoints")
+    page.locator("[data-ui-site-switcher] .fnx-site-btn").click()
+    with page.expect_navigation(wait_until="load"):
+        page.locator(".fnx-site-menu").get_by_role("button", name="Default").click()
+
+    page.get_by_role("checkbox", name="Select loose-1").check()
+    page.get_by_role("button", name="Move to site…").click()
+    dialog = page.get_by_role("dialog", name="Move endpoints to another site")
+    expect(dialog).to_contain_text("Selected endpoints of Default: 1")
+    dialog.get_by_label("To").select_option(label="Depot")
+    with page.expect_navigation(wait_until="load"):
+        dialog.get_by_role("button", name="Move endpoints").click()
+    expect(page.locator("#ui-toasts")).to_contain_text("1 endpoint moved to Depot.")
+    assert Endpoint.objects.get(endpoint="loose-1").site == depot
+    assert Endpoint.objects.get(endpoint="loose-2").site.is_default
+    assert console_errors == []
 
 
 def test_profile_password_and_time_zone(page, console_errors, live_server, login, depot):

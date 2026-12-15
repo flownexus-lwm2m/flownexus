@@ -30,6 +30,7 @@ from sensordata.models import (
     FirmwareUpdate,
     Resource,
     ResourceType,
+    Site,
 )
 from sensordata.tasks import read_firmware_object, send_operation
 
@@ -204,7 +205,7 @@ class TestSend:
         ]
 
     def test_fota_state_and_result_transitions_active_update(self, leshan_client):
-        endpoint = Endpoint.objects.create(endpoint=ENDPOINT, registered=True)
+        endpoint = Endpoint.objects.create(site=Site.default(), endpoint=ENDPOINT, registered=True)
         firmware = Firmware.objects.create(
             version="2.0.0",
             binary=SimpleUploadedFile("app.bin", b"FW:2.0.0"),
@@ -250,7 +251,9 @@ def test_every_command_golden_file_is_covered():
 @pytest.mark.django_db
 class TestCommandResults:
     def operation(self, object_id, resource_id, value=None):
-        endpoint, _ = Endpoint.objects.get_or_create(endpoint=ENDPOINT)
+        endpoint, _ = Endpoint.objects.get_or_create(
+            endpoint=ENDPOINT, defaults={"site": Site.default}
+        )
         resource_type = ResourceType.objects.get(object_id=object_id, resource_id=resource_id)
         field = resource_type.get_value_field()
         return EndpointOperation.objects.create(
@@ -292,7 +295,7 @@ class TestCommandResults:
         assert operation.transmit_counter == 1
 
     def test_read_firmware_object_reconciles_ambiguous_uri_write(self):
-        endpoint = Endpoint.objects.create(endpoint=ENDPOINT, registered=True)
+        endpoint = Endpoint.objects.create(site=Site.default(), endpoint=ENDPOINT, registered=True)
         firmware = Firmware.objects.create(
             version="2.0.1",
             binary=SimpleUploadedFile("app.bin", b"FW:2.0.1"),

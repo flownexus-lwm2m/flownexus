@@ -11,7 +11,6 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import QuerySet
 from django.shortcuts import redirect
 
-from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata.models import Endpoint, SiteMembership
 from sensordata.services import Capability, Principal
 from ui.access import fleet_sites, has_site_role
@@ -92,11 +91,8 @@ def capabilities(request) -> Capabilities:
         for m in getattr(request, "available_site_memberships", [])
     )
     can_admin = has_site and has_site_role(request, Role.ADMIN)
-    can_write_scope = has_site or (key == UNASSIGNED_SITE_KEY and request.user.is_superuser)
     return Capabilities(
-        can_write=(
-            can_write_scope and key != ALL_SITES_KEY and has_site_role(request, Role.OPERATOR)
-        ),
+        can_write=has_site and key != ALL_SITES_KEY and has_site_role(request, Role.OPERATOR),
         can_admin=can_admin,
         can_manage_firmware=request.user.is_superuser,
         can_view_settings=(
@@ -114,8 +110,6 @@ def scoped_endpoints(request, capability: Capability = Capability.READ) -> Query
     key = request.current_site_key
     if key == ALL_SITES_KEY:
         return endpoints.filter(site__in=request.shell_sites)
-    if key == UNASSIGNED_SITE_KEY and request.user.is_superuser:
-        return endpoints.filter(site__isnull=True)
     site = getattr(request, "site", None)
     if site is None or site not in request.shell_sites:
         return endpoints.none()

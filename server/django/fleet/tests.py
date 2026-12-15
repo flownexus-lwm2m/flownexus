@@ -23,7 +23,7 @@ from sensordata.factories import (
     SiteMembershipFactory,
     UserFactory,
 )
-from sensordata.models import SiteMembership
+from sensordata.models import Site, SiteMembership
 from sensordata.services import Capability
 
 Role = SiteMembership.Role
@@ -250,11 +250,6 @@ class TestCapabilitiesAndScope:
         assert caps_empty.can_view_settings
         assert caps_empty.can_manage_firmware
 
-        caps_unassigned = self._caps(su, "unassigned")
-        assert not caps_unassigned.can_admin
-        assert caps_unassigned.can_write
-        assert caps_unassigned.can_view_settings
-
     def test_scoped_endpoints_respects_shell_sites_and_capability(self):
         user = UserFactory()
         s1, s2 = SiteFactory(), SiteFactory()
@@ -262,7 +257,7 @@ class TestCapabilitiesAndScope:
         SiteMembershipFactory(user=user, site=s2, role=Role.VIEWER, fleet_access=True)
         ep1 = EndpointFactory(endpoint="ep-1", site=s1)
         ep2 = EndpointFactory(endpoint="ep-2", site=s2)
-        EndpointFactory(endpoint="ep-unassigned", site=None)
+        EndpointFactory(endpoint="ep-default")
 
         result = {}
 
@@ -280,8 +275,8 @@ class TestCapabilitiesAndScope:
         assert result["read"] == [ep1]
 
         su = UserFactory(is_superuser=True)
-        _call_with_site_context(capture, su, "unassigned")
-        assert [e.endpoint for e in result["read"]] == ["ep-unassigned"]
+        _call_with_site_context(capture, su, str(Site.default().id))
+        assert [e.endpoint for e in result["read"]] == ["ep-default"]
 
 
 @pytest.mark.django_db

@@ -32,7 +32,7 @@ from sensordata.factories import (
     UserFactory,
 )
 from sensordata.fota import cancel_firmware_update, start_firmware_update
-from sensordata.models import EndpointOperation
+from sensordata.models import EndpointOperation, Site
 from sensordata.tasks import send_operation
 
 
@@ -64,7 +64,6 @@ def _collect(topics, action):
 class TestTopics:
     def test_site_topic(self):
         assert events.site_topic(3, "data") == "site.3.data"
-        assert events.site_topic(None, "endpoints") == "site.unassigned.endpoints"
         with pytest.raises(ValueError):
             events.site_topic(3, "unknown")
 
@@ -72,7 +71,7 @@ class TestTopics:
         ("topic", "expected"),
         [
             ("site.12.operations", ("12", "operations")),
-            ("site.unassigned.firmware", ("unassigned", "firmware")),
+            ("site.unassigned.firmware", None),
             ("site.12.unknown", None),
             ("site.x.data", None),
             ("site.1.data.extra", None),
@@ -398,8 +397,8 @@ class TestPublishHooks:
 
         assert resp.status_code == 201
         assert sent == [
-            ("site.unassigned.data", [endpoint.pk]),
-            ("site.unassigned.summary", []),
+            (f"site.{endpoint.site_id}.data", [endpoint.pk]),
+            (f"site.{endpoint.site_id}.summary", []),
         ]
 
     def test_operation_status_changes_publish(self, sent, django_capture_on_commit_callbacks):
@@ -487,42 +486,42 @@ class TestSiteTransferEvents:
             ]
         )
 
-    def test_assign_publishes_unassigned_and_new_site(
+    def test_assign_publishes_default_and_new_site(
         self, admin_client, sent, django_capture_on_commit_callbacks
     ):
         site = SiteFactory()
-        endpoint = EndpointFactory(site=None)
+        endpoint = EndpointFactory()
         data = {
-            "source": "",
+            "source": Site.default().pk,
             "target": site.pk,
             "endpoints": [endpoint.endpoint],
         }
         self._post(admin_client, data, django_capture_on_commit_callbacks)
         assert sorted(sent) == sorted(
             [
-                ("site.unassigned.endpoints", [endpoint.pk]),
-                ("site.unassigned.summary", []),
+                (f"site.{Site.default().pk}.endpoints", [endpoint.pk]),
+                (f"site.{Site.default().pk}.summary", []),
                 (f"site.{site.pk}.endpoints", [endpoint.pk]),
                 (f"site.{site.pk}.summary", []),
             ]
         )
 
-    def test_bulk_assign_publishes_unassigned_and_new_site(
+    def test_bulk_assign_publishes_default_and_new_site(
         self, admin_client, sent, django_capture_on_commit_callbacks
     ):
         site = SiteFactory()
-        endpoints = [EndpointFactory(site=None), EndpointFactory(site=None)]
+        endpoints = [EndpointFactory(), EndpointFactory()]
         ids = sorted(e.pk for e in endpoints)
         data = {
-            "source": "",
+            "source": Site.default().pk,
             "target": site.pk,
             "endpoints": [e.endpoint for e in endpoints],
         }
         self._post(admin_client, data, django_capture_on_commit_callbacks)
         assert sorted(sent) == sorted(
             [
-                ("site.unassigned.endpoints", ids),
-                ("site.unassigned.summary", []),
+                (f"site.{Site.default().pk}.endpoints", ids),
+                (f"site.{Site.default().pk}.summary", []),
                 (f"site.{site.pk}.endpoints", ids),
                 (f"site.{site.pk}.summary", []),
             ]
@@ -563,7 +562,9 @@ class TestEventStreamView:
         own = {"topics": f"site.{site.pk}.data,site.{site.pk}.operations"}
         assert self._get(user, own).status_code == 200
         assert self._get(user, {"topics": f"site.{other.pk}.data"}).status_code == 403
-        assert self._get(user, {"topics": "site.unassigned.data"}).status_code == 403
+        default = {"topics": f"site.{Site.default().pk}.data"}
+        assert self._get(user, default).status_code == 403
+        assert self._get(user, {"topics": "site.unassigned.data"}).status_code == 400
 
     def test_inactive_site_is_denied(self):
         membership = SiteMembershipFactory(site=SiteFactory(is_active=False), user=UserFactory())
@@ -571,7 +572,7 @@ class TestEventStreamView:
         assert self._get(membership.user, query).status_code == 403
 
     def test_superuser_gets_any_site(self, admin_user):
-        response = self._get(admin_user, {"topics": "site.unassigned.data,site.999.firmware"})
+        response = self._get(admin_user, {"topics": "site.1.data,site.999.firmware"})
         assert response.status_code == 200
         assert response["Content-Type"] == "text/event-stream"
         assert response["X-Accel-Buffering"] == "no"

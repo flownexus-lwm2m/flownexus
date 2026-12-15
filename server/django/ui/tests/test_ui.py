@@ -75,12 +75,16 @@ class TestSwitchSite:
 
         assert client.session["current_site_id"] == membership.site.id
 
-    def test_superuser_switches_to_unassigned(self, client):
-        client.force_login(UserFactory(is_superuser=True))
+    def test_stale_session_key_falls_back_to_a_site(self, client):
+        membership = SiteMembershipFactory()
+        client.force_login(membership.user)
+        session = client.session
+        session["current_site_id"] = "unassigned"
+        session.save()
 
-        client.post(reverse("ui:switch_site"), {"site": "unassigned"})
+        client.get(reverse("fleet:index"))
 
-        assert client.session["current_site_id"] == "unassigned"
+        assert client.session["current_site_id"] == membership.site.id
 
     @pytest.mark.parametrize(
         ("next_url", "secure", "expected"),
@@ -205,7 +209,7 @@ class TestUiContext:
         assert response.context["ui_role_label"] == "Operator"
         assert "data-ui-site-switcher" not in response.content.decode()
 
-    def test_superuser_choices_include_all_and_unassigned(self, client):
+    def test_superuser_choices_include_all_sites(self, client):
         SiteFactory(name="Alpha")
         SiteFactory(name="Beta")
         client.force_login(UserFactory(is_superuser=True))
@@ -213,7 +217,7 @@ class TestUiContext:
         response = client.get(SAMPLE_URL)
 
         assert response.context["ui_site_choices"][0] == ("all", "All sites")
-        assert response.context["ui_site_choices"][-1] == ("unassigned", "Unassigned endpoints")
+        assert "unassigned" not in dict(response.context["ui_site_choices"])
         assert response.context["ui_role_label"] == "Global admin"
         assert "data-ui-site-switcher" in response.content.decode()
 

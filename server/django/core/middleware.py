@@ -19,7 +19,6 @@ from core.logging import (
 from sensordata.models import Site, SiteMembership
 
 log = get_logger("core.request_logging")
-UNASSIGNED_SITE_KEY = "unassigned"
 
 
 class RequestLoggingMiddleware:
@@ -130,11 +129,9 @@ class SiteContextMiddleware:
                     request.site = None
                     request.site_membership = None
                     request.current_site_key = "all"
-                # Verify user has access to this site
-                elif request.is_global_admin and site_id == UNASSIGNED_SITE_KEY:
-                    request.site = None
-                    request.site_membership = None
-                    request.current_site_key = UNASSIGNED_SITE_KEY
+                # Sessions of older releases can hold keys that are no site ID.
+                elif not str(site_id).isdigit():
+                    request.site = self._get_default_site(request)
                 elif request.is_global_admin:
                     try:
                         request.site = Site.objects.get(id=site_id, is_active=True)

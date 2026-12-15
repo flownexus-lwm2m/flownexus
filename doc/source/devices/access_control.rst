@@ -48,18 +48,28 @@ Sites.
      - No
      - No
      - Yes
-   * - Assign or transfer devices between Sites
+   * - Transfer devices between Sites
      - No
      - No
-     - No
+     - Admin of both Sites
      - Yes
    * - Create users and assign roles
      - No
      - No
      - No
      - Yes
+   * - Grant or revoke Global Admin rights
+     - No
+     - No
+     - No
+     - Yes
 
 Only Global Admins manage memberships.
+
+Global Admins grant and revoke Global Admin rights in the Sites & Users tab of
+the fleet settings, also when they create a user. Global Admin rights include
+access to Django ``/admin/``. A Global Admin cannot change their own rights, so
+at least one Global Admin stays.
 
 Each membership also has a ``fleet_access`` flag. Users with the flag use the
 fleet UI at ``/fleet/`` for that Site, and the fleet UI lists only these Sites.
@@ -87,16 +97,23 @@ Site Behavior and Device Routing
   Site. Users can belong to multiple Sites and switch active Site context from
   the navigation bar (or select "All Sites" to view aggregated data across
   their assigned Sites).
-- **Unassigned devices:** Devices without a Site remain operational and
-  continue to ingest telemetry, create events, and execute Lightweight M2M
-  (LwM2M) commands. Their data is visible only to Global Admins until assigned
-  to a Site.
+- **Default Site:** New devices join the default Site when they first
+  register or send data. Migration ``sensordata.0009`` creates this Site
+  named "Default" (or adopts an existing Site with this name) and moves all
+  devices without a Site into it. The default Site cannot be deactivated or deleted. Like any other
+  Site, it has members: give a Site Admin the Admin role in the default Site
+  to let them move new devices into their own Site.
+- **Device transfer:** Global Admins and users with the Admin role in both
+  Sites transfer devices, from the Sites & Users tab or from the Endpoints page
+  of the source Site. Members of the source Site lose access to the devices
+  and their stored data, and members of the target Site get it.
 - **Shared firmware catalog:** Uploaded :term:`Firmware` binaries can be shared
   across Sites within the same deployment; :term:`FirmwareUpdate` history is
   filtered by Site.
 - **Permissions tab:** Global Admins manage user roles, fleet access per Site,
-  and device routing (including bulk assignment of unassigned devices) from the
-  Permissions tab. All users can change their own password on the profile page.
+  and device routing (including bulk transfer of devices from the default
+  Site) from the Permissions tab. All users can change their own password on
+  the profile page.
 
 To exercise Role-Based Access Control (RBAC) locally across multiple Sites and
 roles, run ``make run-mock-multi-site`` (see :ref:`quickstart-mock`).

@@ -4,7 +4,7 @@
 {% block tab %}
 {% if has_site or all_sites %}<p class="fnx-muted fnx-panel-note">{% if all_sites %}{% translate "Members of all sites you administer (read-only). Select a site to add or change members." %}{% else %}{% blocktranslate with scope=scope_name %}Members of {{ scope }} and their roles. Superusers can access every site and are listed only with a membership.{% endblocktranslate %}{% endif %}</p>{% endif %}
 {% if not has_site and not all_sites %}
-{% translate "Members belong to a site" as title %}{% translate "Endpoints without a site have no members. Select a site to manage its members." as text %}
+{% translate "Members belong to a site" as title %}{% translate "Select a site to manage its members." as text %}
 {% empty_state "users" title text %}
 {% elif not total %}
 <div class="card">

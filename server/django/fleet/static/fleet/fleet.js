@@ -1,4 +1,4 @@
-// Dialogs of the endpoint detail and the firmware pages. The trigger button carries the
+// Dialogs of the endpoint pages, the firmware pages and Settings. The trigger button carries the
 // values in data attributes; the server enforces every action again.
 (() => {
   "use strict";
@@ -134,11 +134,41 @@
     select.value = option ? wanted : fallback;
   }
 
+  // A dialog with data-fleet-picked submits the endpoints checked in the selection
+  // container of its trigger.
+  function fillPicked(dialog, trigger) {
+    const form = dialog.querySelector("form");
+    for (const input of form.querySelectorAll("input[data-fleet-picked]")) {
+      input.remove();
+    }
+    const root = trigger.closest("[data-ui-selection]") || document;
+    const names = [...root.querySelectorAll("input[data-ui-select]:checked")].map((box) => box.value);
+    for (const name of names) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "endpoints";
+      input.value = name;
+      input.dataset.fleetPicked = "";
+      form.append(input);
+    }
+    for (const text of dialog.querySelectorAll("[data-fleet-picked-count]")) {
+      text.textContent = String(names.length);
+    }
+    const target = form.querySelector("select[name=target]");
+    if (target) {
+      target.value = "";
+      target.classList.remove("is-invalid");
+    }
+  }
+
   document.addEventListener("show.bs.modal", (event) => {
     const dialog = event.target;
     const trigger = event.relatedTarget;
     if (!trigger) {
       return;
+    }
+    if (dialog.matches("[data-fleet-picked]")) {
+      fillPicked(dialog, trigger);
     }
     if (dialog.matches("[data-fleet-dialog]") && trigger.dataset.path) {
       fillWrite(dialog, trigger.dataset);

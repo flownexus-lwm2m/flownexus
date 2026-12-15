@@ -9,7 +9,6 @@ from django.shortcuts import redirect
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata.models import Site, SiteMembership
 
 from . import customer_apps
@@ -36,9 +35,6 @@ def switch_site(request):
     if key == ALL_SITES_KEY:
         if len(getattr(request, "available_sites", [])) > 1:
             request.session["current_site_id"] = ALL_SITES_KEY
-    elif key == UNASSIGNED_SITE_KEY:
-        if user.is_superuser:
-            request.session["current_site_id"] = UNASSIGNED_SITE_KEY
     elif key.isdigit():
         sites = Site.objects.filter(id=int(key), is_active=True)
         if not user.is_superuser:

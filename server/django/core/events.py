@@ -33,7 +33,6 @@ log = get_logger(__name__)
 
 CHANNEL_PREFIX = "flownexus:events:"
 KINDS = ("endpoints", "data", "operations", "firmware", "summary")
-UNASSIGNED = "unassigned"
 RESYNC = "resync"
 COALESCE_SECONDS = 1.0
 RECONNECT_SECONDS = 2.0
@@ -45,7 +44,7 @@ KEEPALIVE_OPTIONS = {
     for name, value in (("TCP_KEEPIDLE", 30), ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 3))
     if hasattr(socket, name)
 }
-_TOPIC_RE = re.compile(rf"site\.([0-9]+|{UNASSIGNED})\.({'|'.join(KINDS)})")
+_TOPIC_RE = re.compile(rf"site\.([0-9]+)\.({'|'.join(KINDS)})")
 
 
 class Event(NamedTuple):
@@ -53,14 +52,14 @@ class Event(NamedTuple):
     ids: list[int]
 
 
-def site_topic(site_id: int | None, kind: str) -> str:
+def site_topic(site_id: int, kind: str) -> str:
     if kind not in KINDS:
         raise ValueError(f"Unknown event kind {kind!r}")
-    return f"site.{UNASSIGNED if site_id is None else site_id}.{kind}"
+    return f"site.{site_id}.{kind}"
 
 
 def parse_topic(topic: str) -> tuple[str, str] | None:
-    """Return (site key, kind) of a valid topic; the site key is an ID or UNASSIGNED."""
+    """Return (site ID, kind) of a valid topic."""
     match = _TOPIC_RE.fullmatch(topic)
     return (match[1], match[2]) if match else None
 

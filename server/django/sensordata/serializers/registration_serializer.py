@@ -11,7 +11,7 @@ from core.logging import get_logger
 
 from .. import latest
 from ..live_events import publish_endpoint_change
-from ..models import Endpoint, EndpointOperation, Resource, ResourceType
+from ..models import Endpoint, EndpointOperation, Resource, ResourceType, Site
 from ..tasks import process_pending_operations, read_device_object
 
 log = get_logger(__name__)
@@ -44,7 +44,7 @@ class RegistrationEventSerializer(serializers.Serializer):
             if endpoint is None:
                 try:
                     with transaction.atomic():
-                        Endpoint.objects.create(endpoint=ep_name)
+                        Endpoint.objects.create(endpoint=ep_name, site=Site.default())
                 except IntegrityError:
                     pass
                 endpoint = Endpoint.objects.select_for_update().get(endpoint=ep_name)

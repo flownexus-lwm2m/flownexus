@@ -14,7 +14,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from api.models import ApiToken, hash_token
-from core.middleware import UNASSIGNED_SITE_KEY
 from fleet.test_endpoints import HOSTILE, use_site
 from sensordata.factories import EndpointFactory, SiteFactory, SiteMembershipFactory, UserFactory
 from sensordata.models import Endpoint, Site, SiteMembership
@@ -90,7 +89,7 @@ class TestAccess:
         assert client.post(reverse(url_name), data).status_code == 403
 
     @pytest.mark.parametrize(
-        "url_name", ["fleet:site-create", "fleet:user-create", "fleet:endpoints-move"]
+        "url_name", ["fleet:site-create", "fleet:user-create", "fleet:user-superuser"]
     )
     def test_site_admin_cannot_manage_sites_and_users(self, client, admin, url_name):
         assert client.get(SITES).status_code == 404
@@ -216,14 +215,6 @@ class TestMembers:
         assert "<th>Site</th>" in html(response)
         assert client.post(reverse("fleet:member-save"), {"role": "VIEWER"}).status_code == 403
 
-    def test_superuser_in_unassigned_sees_empty_state(self, client, superuser):
-        use_site(client, UNASSIGNED_SITE_KEY)
-
-        response = client.get(MEMBERS)
-
-        assert response.status_code == 200
-        assert "Members belong to a site" in html(response)
-
 
 class TestTokens:
     def test_create_shows_the_raw_token_once(self, client, admin, site):
@@ -291,8 +282,8 @@ class TestTokens:
 
 
 class TestSitesAndUsers:
-    def test_page_lists_sites_users_and_unassigned(self, client, superuser, site):
-        EndpointFactory(site=None, endpoint="loose")
+    def test_page_lists_sites_users_and_default_site(self, client, superuser, site):
+        EndpointFactory(endpoint="loose")
         EndpointFactory(site=site, endpoint="placed")
         member(site, Role.ADMIN, username=HOSTILE)
         token(site)
@@ -302,12 +293,13 @@ class TestSitesAndUsers:
         response = client.get(SITES)
 
         assert response.status_code == 200
-        row = response.context["sites"][0]
+        default, row = response.context["sites"]
+        assert default.is_default
         assert (row.endpoint_count, row.member_count, row.token_count) == (1, 1, 1)
         content = html(response)
-        assert "1 endpoint has registered without a site" in content
+        assert "1 endpoint is in the default site Default" in content
         assert HOSTILE not in content
-        assert 'data-from="">' in content
+        assert f'data-from="{default.pk}">' in content
         assert 'value="loose"' in content
 
     def test_create_site(self, client, superuser, site):
@@ -367,10 +359,11 @@ class TestSitesAndUsers:
         user = User.objects.get(username="no-site-operator")
         assert user.check_password(password)
         assert not user.site_memberships.exists()
+        assert not user.is_superuser
 
     def test_move_endpoints(self, client, superuser, site, django_capture_on_commit_callbacks):
         other = SiteFactory(name="Other")
-        loose = EndpointFactory(site=None, endpoint="loose")
+        loose = EndpointFactory(endpoint="loose")
         placed = EndpointFactory(site=site, endpoint="placed")
         stays = EndpointFactory(site=other, endpoint="stays")
         move = reverse("fleet:endpoints-move")
@@ -379,8 +372,11 @@ class TestSitesAndUsers:
             mock.patch("fleet.administration.publish_site_transfer") as publish,
             django_capture_on_commit_callbacks(execute=True),
         ):
-            client.post(move, {"source": "", "target": site.pk, "endpoints": ["loose", "stays"]})
-        publish.assert_called_once_with([loose.pk], None, site.pk)
+            client.post(
+                move,
+                {"source": Site.default().pk, "target": site.pk, "endpoints": ["loose", "stays"]},
+            )
+        publish.assert_called_once_with([loose.pk], Site.default().pk, site.pk)
         loose.refresh_from_db()
         stays.refresh_from_db()
         assert (loose.site, stays.site) == (site, other)
@@ -409,11 +405,77 @@ class TestSitesAndUsers:
         placed.refresh_from_db()
         assert placed.site == other
 
+    def test_superuser_rights(self, client, superuser):
+        password = "correct-horse-battery"
+        data = {"username": "pat", "password1": password, "password2": password}
+        client.post(reverse("fleet:user-create"), {**data, "is_superuser": "on"})
+        user = User.objects.get(username="pat")
+        assert (user.is_superuser, user.is_staff) == (True, True)
+
+        url = reverse("fleet:user-superuser")
+        with mock.patch("fleet.administration.log_audit") as audit:
+            client.post(url, {"user": user.pk, "superuser": ""})
+        user.refresh_from_db()
+        assert (user.is_superuser, user.is_staff) == (False, True)
+        assert audit.call_args.args[0] == "admin.superuser_revoked"
+
+        assert client.post(url, {"user": superuser.pk, "superuser": ""}).status_code == 403
+        superuser.refresh_from_db()
+        assert superuser.is_superuser
+
     def test_empty_overview_and_endpoints_link_to_sites_tab(self, client, superuser, site):
         use_site(client, site.id)
         for url_name in ("fleet:index", "fleet:endpoints"):
             content = html(client.get(reverse(url_name)))
             assert f'href="{SITES}"' in content
+
+
+class TestSiteAdminMoves:
+    MOVE = reverse("fleet:endpoints-move")
+
+    def test_admin_of_both_sites_moves_endpoints(self, client, admin, site):
+        default = Site.default()
+        member(default, Role.ADMIN, username="other-admin")
+        SiteMembershipFactory(site=default, user=admin.user, role=Role.ADMIN, fleet_access=True)
+        loose = EndpointFactory(endpoint="loose")
+        use_site(client, default.id)
+
+        content = html(client.get(reverse("fleet:endpoints")))
+        assert "Move to site…" in content
+        assert f'<option value="{site.pk}">Depot</option>' in content
+
+        response = client.post(
+            self.MOVE,
+            {
+                "source": default.pk,
+                "target": site.pk,
+                "endpoints": ["loose"],
+                "next": "/fleet/endpoints/",
+            },
+        )
+        assert response.status_code == 302
+        assert response.url == "/fleet/endpoints/"
+        loose.refresh_from_db()
+        assert loose.site == site
+
+    @pytest.mark.parametrize("default_role", [None, Role.OPERATOR])
+    def test_admin_of_one_site_cannot_move(self, client, admin, site, default_role):
+        default = Site.default()
+        if default_role:
+            SiteMembershipFactory(
+                site=default, user=admin.user, role=default_role, fleet_access=True
+            )
+        loose = EndpointFactory(endpoint="loose")
+        placed = EndpointFactory(endpoint="placed", site=site)
+
+        for source, target, name in ((default, site, "loose"), (site, default, "placed")):
+            response = client.post(
+                self.MOVE, {"source": source.pk, "target": target.pk, "endpoints": [name]}
+            )
+            assert response.status_code == 403
+        loose.refresh_from_db()
+        placed.refresh_from_db()
+        assert (loose.site, placed.site) == (default, site)
 
 
 class TestProfile:

@@ -31,6 +31,7 @@ from .settings_page import (
     token_create,
     token_revoke,
     user_create,
+    user_superuser,
 )
 from .updates import update_cancel, update_start
 
@@ -65,4 +66,5 @@ __all__ = [
     "update_cancel",
     "update_start",
     "user_create",
+    "user_superuser",
 ]

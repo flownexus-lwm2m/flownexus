@@ -17,9 +17,9 @@
 {% if live_url %}<div hx-ext="sse" sse-connect="{{ live_url }}" data-ui-live-root>{% endif %}
 <div id="ov-live"{% if live_url %} data-ui-live-target hx-get="{{ request.get_full_path }}" hx-trigger="ui:refresh, ui:resync from:body" hx-select="#ov-live" hx-select-oob="#ov-asof:outerHTML" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
 {% if not counts.total %}
-{% if ui_all_sites %}{% translate "No endpoints in your sites yet" as title %}{% elif ui_current_site_key == "unassigned" %}{% translate "No unassigned endpoints" as title %}{% else %}{% translate "No endpoints in this site yet" as title %}{% endif %}
-{% translate "Endpoints appear here after they register with the LwM2M server using this site's credentials. A superuser can assign existing endpoints." as text %}
-{% if request.user.is_superuser %}{% translate "Assign endpoints" as assign %}{% url "fleet:settings-sites" as sites_url %}{% empty_state "inbox" title text action_url=sites_url action_label=assign action_primary=True %}{% else %}{% empty_state "inbox" title text %}{% endif %}
+{% if ui_all_sites %}{% translate "No endpoints in your sites yet" as title %}{% else %}{% translate "No endpoints in this site yet" as title %}{% endif %}
+{% translate "New endpoints join the default site when they register. A superuser, or an Admin of both sites, moves them here." as text %}
+{% if request.user.is_superuser %}{% translate "Move endpoints" as assign %}{% url "fleet:settings-sites" as sites_url %}{% empty_state "inbox" title text action_url=sites_url action_label=assign action_primary=True %}{% else %}{% empty_state "inbox" title text %}{% endif %}
 {% else %}
 <div id="ov-data">
   <div class="mb-3">{% include "fleet/partials/summary_tiles.html" with tiles=tiles %}</div>

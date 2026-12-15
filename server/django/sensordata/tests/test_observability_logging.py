@@ -353,7 +353,7 @@ class TestAuthAndAccessAuditEvents:
         member = User.objects.create_user("bob", password="pw123456")
         site_a = Site.objects.create(name="Plant A")
         site_b = Site.objects.create(name="Plant B")
-        ep = Endpoint.objects.create(endpoint="dev-transfer-1", site=None)
+        ep = Endpoint.objects.create(site=Site.default(), endpoint="dev-transfer-1")
         client.force_login(admin)
         client.post(reverse("ui:switch_site"), {"site": site_a.pk})
 
@@ -370,7 +370,7 @@ class TestAuthAndAccessAuditEvents:
             client.post(
                 reverse("fleet:endpoints-move"),
                 {
-                    "source": "",
+                    "source": Site.default().pk,
                     "target": site_a.pk,
                     "endpoints": [ep.endpoint],
                 },
@@ -480,7 +480,7 @@ class TestFirmwareFotaAndCommandAuditEvents:
     ):
         settings.MEDIA_ROOT = tmp_path
         self._ensure_fota_resource_types()
-        ep = Endpoint.objects.create(endpoint="ep-fota-audit")
+        ep = Endpoint.objects.create(site=Site.default(), endpoint="ep-fota-audit")
         fw = Firmware.objects.create(
             version="2.0.0", binary=SimpleUploadedFile("v2.bin", b"v2-bytes")
         )
@@ -528,7 +528,7 @@ class TestFirmwareFotaAndCommandAuditEvents:
 
         settings.MEDIA_ROOT = tmp_path
         self._ensure_fota_resource_types()
-        ep = Endpoint.objects.create(endpoint="ep-rollback-tx")
+        ep = Endpoint.objects.create(site=Site.default(), endpoint="ep-rollback-tx")
         fw = Firmware.objects.create(version="2.1.0", binary=SimpleUploadedFile("v21.bin", b"v21"))
 
         with (
@@ -552,7 +552,7 @@ class TestFirmwareFotaAndCommandAuditEvents:
         settings.MEDIA_ROOT = tmp_path
         self._ensure_fota_resource_types()
         User.objects.create_superuser("apiuser", "api@example.com", "apipassword")
-        ep = Endpoint.objects.create(endpoint="ep-api-actor")
+        ep = Endpoint.objects.create(site=Site.default(), endpoint="ep-api-actor")
         auth = base64.b64encode(b"apiuser:apipassword").decode("ascii")
 
         with (
@@ -575,7 +575,7 @@ class TestFirmwareFotaAndCommandAuditEvents:
         assert started[0]["actor"] == "user:apiuser"
 
     def test_send_operation_propagates_request_id_and_emits_command_audit(self, caplog):
-        ep = Endpoint.objects.create(endpoint="ep-cmd-audit")
+        ep = Endpoint.objects.create(site=Site.default(), endpoint="ep-cmd-audit")
         rt_exec, _ = ResourceType.objects.get_or_create(
             object_id=3, resource_id=4, defaults={"name": "Reboot", "data_type": "NONE"}
         )
@@ -632,7 +632,7 @@ class TestFirmwareFotaAndCommandAuditEvents:
         settings.MEDIA_ROOT = tmp_path
         self._ensure_fota_resource_types()
         client.force_login(admin_user)
-        ep = Endpoint.objects.create(endpoint="ep-rollback-audit")
+        ep = Endpoint.objects.create(site=Site.default(), endpoint="ep-rollback-audit")
         existing_fw = Firmware.objects.create(
             version="1.0.0", binary=SimpleUploadedFile("v1.bin", b"v1")
         )

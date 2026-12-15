@@ -105,7 +105,7 @@ def fleet_pages(transactional_db, login):
         last_seen_at=now,
         lifetime=300,
     )
-    EndpointFactory(endpoint="unassigned-1", site=None)
+    EndpointFactory(endpoint="unassigned-1")
 
     battery = ResourceType.objects.get(object_id=3, resource_id=9)
     text_type = ResourceTypeFactory(

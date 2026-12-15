@@ -39,6 +39,7 @@ from sensordata.models import (
     FirmwareUpdate,
     LatestResource,
     ResourceType,
+    Site,
     SiteMembership,
 )
 from sensordata.pagination import Listing, Ordering, SortKey
@@ -281,7 +282,7 @@ def _walk(listing: Listing, limit: int) -> tuple[list, list]:
 
 class TestPagination:
     def test_pages_cover_rows_with_equal_and_missing_keys(self, admin_user):
-        sites = [None, SiteFactory(name="b"), SiteFactory(name="a")]
+        sites = [Site.default(), SiteFactory(name="b"), SiteFactory(name="a")]
         for i in range(7):
             version = ["", "v1.10.0", "v1.9.0"][i % 3]
             EndpointFactory(

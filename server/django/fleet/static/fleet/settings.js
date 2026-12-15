@@ -127,7 +127,6 @@
     all.checked = shown.length > 0 && shown.every((box) => box.checked);
     all.indeterminate = !all.checked && shown.some((box) => box.checked);
     dialog.querySelector("[data-st-move-count]").textContent = `${checked} / ${inSource.length}`;
-    showWhen(dialog, source ? "move" : "assign");
     const names = {
       from: from.selectedOptions[0]?.dataset.name || "",
       to: to.selectedOptions[0]?.dataset.name || "…",

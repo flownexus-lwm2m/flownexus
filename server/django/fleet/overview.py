@@ -22,7 +22,6 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext
 
-from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata import insights, services
 from sensordata.models import FirmwareUpdate
 from sensordata.services import Principal
@@ -64,8 +63,6 @@ def _live_url(request, **params: str) -> str:
 def _scope_label(request) -> str:
     if request.current_site_key == ALL_SITES_KEY:
         return _("all sites")
-    if request.current_site_key == UNASSIGNED_SITE_KEY or not getattr(request, "site", None):
-        return _("endpoints without a site")
     return _("this site")
 
 

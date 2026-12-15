@@ -25,6 +25,7 @@ from sensordata.services import Principal
 from ui.listing import cursor_list, query_url
 from ui.views import ALL_SITES_KEY
 
+from .. import administration
 from ..access import capabilities, fleet_access_required, scoped_endpoints
 from ..endpoints import (
     DEFAULT_SORT,
@@ -91,11 +92,15 @@ def endpoints(request):
     all_sites = request.current_site_key == ALL_SITES_KEY
     raw = services.count_endpoints(principal, scope=scope, now=now)
     counts = FleetCounts(**raw, failed_updates=raw[services.ANOMALIES])
+    site = getattr(request, "site", None)
+    can_move = capabilities(request).can_admin and site is not None and not all_sites
     context = {
         "counts": counts,
         "query": query,
         "all_sites": all_sites,
         "live_url": live_url(request, "endpoints", "firmware"),
+        "move_source": site,
+        "move_targets": administration.move_targets(request.user, site) if can_move else [],
     }
     if counts.total:
         listing = services.query_endpoints(principal, query, scope=scope, now=now)

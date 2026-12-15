@@ -9,7 +9,7 @@ import logging
 from django.utils import timezone
 from rest_framework import serializers
 
-from ..models import Endpoint
+from ..models import Endpoint, Site
 from .base import HandleResourceMixin, ResourceDataSerializer
 
 logger = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ class CompositeResourceSerializer(HandleResourceMixin, serializers.Serializer):
         ep = validated_data["ep"]
         val = validated_data["val"]
 
-        endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep)
+        endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
         server_time = timezone.now()
 
         for _, obj in val.items():

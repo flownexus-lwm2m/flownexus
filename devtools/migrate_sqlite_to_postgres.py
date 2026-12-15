@@ -791,9 +791,13 @@ def _verify_postgres_schema(cur: psycopg.Cursor[Any]) -> None:
 
 
 def _find_non_empty_target_tables(cur: psycopg.Cursor[Any]) -> dict[str, int]:
+    """Count rows of the target tables; the default site of 'manage.py migrate' is no data."""
     non_empty: dict[str, int] = {}
     for table in TARGET_DATA_TABLES:
-        cur.execute(sql.SQL("SELECT COUNT(*) FROM {}").format(sql.Identifier(table)))
+        query = sql.SQL("SELECT COUNT(*) FROM {}").format(sql.Identifier(table))
+        if table == "sensordata_site":
+            query += sql.SQL(" WHERE NOT is_default")
+        cur.execute(query)
         count = int(cur.fetchone()[0])
         if count > 0:
             non_empty[table] = count
@@ -836,6 +840,16 @@ def _build_content_type_and_permission_maps(
             perm_id_map[old_perm_id] = pg_perm_by_key[perm_key]
 
     return ct_id_map, perm_id_map
+
+
+def _create_default_site(cur: psycopg.Cursor[Any]) -> int:
+    """Create the default site, or adopt a copied site named Default, as Django does."""
+    cur.execute(
+        "INSERT INTO sensordata_site (id, name, description, created_at, is_active, is_default) "
+        "SELECT COALESCE(MAX(id), 0) + 1, 'Default', '', now(), TRUE, TRUE FROM sensordata_site "
+        "ON CONFLICT (name) DO UPDATE SET is_default = TRUE, is_active = TRUE RETURNING id"
+    )
+    return int(cur.fetchone()[0])
 
 
 def _copy_rows(
@@ -1251,6 +1265,7 @@ def migrate_sqlite_to_postgres(
                 else:
                     report.table_counts["django_session"] = 0
 
+                cur.execute("DELETE FROM sensordata_site WHERE is_default")
                 report.table_counts["sensordata_site"] = _copy_rows(
                     cur,
                     "sensordata_site",
@@ -1269,6 +1284,8 @@ def migrate_sqlite_to_postgres(
                         )
                     ),
                 )
+
+                default_site_id = _create_default_site(cur)
 
                 report.table_counts["sensordata_sitemembership"] = _copy_rows(
                     cur,
@@ -1311,7 +1328,7 @@ def migrate_sqlite_to_postgres(
                             str(r["endpoint"]),
                             to_bool(r["registered"]),
                             preflight.latest_10240_by_endpoint.get(str(r["endpoint"])),
-                            int(r["site_id"]) if r["site_id"] is not None else None,
+                            int(r["site_id"]) if r["site_id"] is not None else default_site_id,
                         )
                         for r in preflight.endpoints
                     ),

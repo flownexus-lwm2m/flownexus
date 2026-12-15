@@ -607,10 +607,13 @@ class TestSqliteToPostgresMigration:
         endpoints = list(Endpoint.objects.select_related("site").order_by("id"))
         assert [(e.id, e.endpoint, e.registered, e.site_id) for e in endpoints] == [
             (1, "urn:imei:alpha-01", True, 1),
-            (2, "urn:imei:unassigned-03", False, None),
+            (2, "urn:imei:unassigned-03", False, 3),
             (3, "urn:imei:zeta-02", False, 2),
         ]
         alpha, unassigned, zeta = endpoints
+        assert unassigned.site == Site.default()
+        assert unassigned.site.name == "Default"
+        assert Site.objects.filter(is_default=True).count() == 1
         assert alpha.last_registration_event_at == datetime(
             2026, 2, 10, 9, 30, 15, 500000, tzinfo=UTC
         )
@@ -772,7 +775,7 @@ class TestSqliteToPostgresMigration:
 
         # 7. Sequences reset cleanly so subsequent inserts allocate IDs > MAX(id)
         new_site = Site.objects.create(name="Site Gamma")
-        assert new_site.id > 2
+        assert new_site.id > 3
         new_ep = Endpoint.objects.create(endpoint="urn:imei:new-04", site=new_site)
         assert new_ep.id > 3
         new_group = Group.objects.create(name="Auditors")

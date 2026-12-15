@@ -148,10 +148,10 @@ class TestAuthentication:
 class TestPermissions:
     def test_token_sees_only_its_site(self, api, endpoint):
         other = EndpointFactory(site=SiteFactory())
-        unassigned = EndpointFactory(site=None)
+        in_default_site = EndpointFactory()
         names = [row["name"] for row in api.get(f"{BASE}/endpoints/").json()["results"]]
         assert names == [endpoint.endpoint]
-        for hidden in (other, unassigned):
+        for hidden in (other, in_default_site):
             assert api.get(f"{BASE}/endpoints/{hidden.endpoint}/").status_code == 404
             response = api.post(
                 f"{BASE}/endpoints/{hidden.endpoint}/write",
@@ -188,10 +188,10 @@ class TestPermissions:
         admin = SiteMembershipFactory(site=site, role="ADMIN").user
         assert Principal.for_user(admin).endpoints(Capability.ADMIN).get() == endpoint
 
-    def test_superuser_principal_sees_unassigned_endpoints(self, endpoint):
-        unassigned = EndpointFactory(site=None)
+    def test_superuser_principal_sees_default_site_endpoints(self, endpoint):
+        in_default_site = EndpointFactory()
         principal = Principal.for_user(UserFactory(is_superuser=True))
-        assert set(services.list_endpoints(principal)) == {endpoint, unassigned}
+        assert set(services.list_endpoints(principal)) == {endpoint, in_default_site}
 
 
 # --- Endpoints and reachability ---
@@ -371,7 +371,7 @@ class TestData:
         ResourceFactory(
             endpoint=endpoint, resource_type=types["temperature"], event=event, float_value=21.5
         )
-        EventFactory(endpoint=EndpointFactory(site=None))
+        EventFactory(endpoint=EndpointFactory())
         rows = api.get(f"{BASE}/endpoints/{endpoint.endpoint}/events/").json()["results"]
         assert len(rows) == 1
         assert rows[0]["type"] == "3303"

@@ -20,7 +20,6 @@ from sensordata.factories import (
     ResourceFactory,
     SiteFactory,
     SiteMembershipFactory,
-    UserFactory,
 )
 from sensordata.models import (
     Endpoint,
@@ -188,21 +187,6 @@ def test_overview_escapes_hostile_firmware_and_operation_values(client, overview
     assert "&lt;script&gt;alert(&quot;fw&quot;)&lt;/script&gt;" in page
     assert '<img src=x onerror="alert(1)">' not in page
     assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in page
-
-
-def test_overview_unassigned_scope_uses_unassigned_label(client):
-    call_command("load_initial_resource_types")
-    user = UserFactory(is_superuser=True, is_staff=True)
-    client.force_login(user)
-    EndpointFactory(endpoint="orphan", site=None, firmware_version="v1.0.0")
-    session = client.session
-    session["current_site_id"] = "unassigned"
-    session.save()
-
-    page = client.get(OVERVIEW).content.decode()
-
-    assert "Reported in 3/0/3 by 1 endpoint in endpoints without a site" in page
-    assert "Reported in 3/0/3 by 1 endpoint in this site" not in page
 
 
 def test_operations_health_deduplicates_latest_bad_op_per_endpoint_in_db():

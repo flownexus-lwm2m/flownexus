@@ -264,11 +264,23 @@ class SiteMembershipInline(admin.TabularInline):
 
 @admin.register(Site)
 class SiteAdmin(admin.ModelAdmin):
-    list_display = ("name", "is_active", "member_count", "endpoint_count", "created_at")
+    list_display = (
+        "name",
+        "is_default",
+        "is_active",
+        "member_count",
+        "endpoint_count",
+        "created_at",
+    )
     search_fields = ("name", "description")
     list_filter = ("is_active", "created_at")
     inlines = [SiteMembershipInline]
-    readonly_fields = ("created_at",)
+    readonly_fields = ("is_default", "created_at")
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.is_default:
+            return False
+        return super().has_delete_permission(request, obj)
 
     def get_queryset(self, request):
         return (

@@ -69,7 +69,8 @@ terms referenced across the documentation with the ``:term:`` role.
 
    Site
      Internal organizational unit for grouping :term:`Endpoint` records within
-     a single-tenant flownexus deployment.
+     a single-tenant flownexus deployment. New Endpoint records join the
+     default Site.
 
    SiteMembership
      Record linking a Django user to a :term:`Site` with a role (``VIEWER``,

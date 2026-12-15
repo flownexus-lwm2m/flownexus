@@ -13,7 +13,7 @@ from core import events
 from .models import Endpoint, EndpointOperation, FirmwareUpdate
 
 
-def publish_summary(site_id: int | None) -> None:
+def publish_summary(site_id: int) -> None:
     """Notify the Overview of a site; Subscription coalesces summary per EVENTS_SUMMARY_SECONDS."""
     events.publish(events.site_topic(site_id, "summary"), [])
 
@@ -24,9 +24,7 @@ def publish_endpoint_change(kind: str, endpoint: Endpoint) -> None:
     publish_summary(endpoint.site_id)
 
 
-def publish_site_transfer(
-    endpoint_ids: list[int], old_site_id: int | None, new_site_id: int | None
-) -> None:
+def publish_site_transfer(endpoint_ids: list[int], old_site_id: int, new_site_id: int) -> None:
     """Publish an endpoints event to the old and the new site of moved endpoints."""
     if not endpoint_ids:
         return
@@ -35,7 +33,7 @@ def publish_site_transfer(
         publish_summary(site_id)
 
 
-def publish_reachability_changes(changes: Mapping[int | None, list[int]]) -> int:
+def publish_reachability_changes(changes: Mapping[int, list[int]]) -> int:
     """Publish endpoints events for endpoints whose derived reachability changed."""
     count = 0
     for site_id, endpoint_ids in changes.items():

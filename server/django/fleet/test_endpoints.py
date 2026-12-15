@@ -123,7 +123,7 @@ class TestAccess:
         membership = login(client, role)
         EndpointFactory(endpoint="mine", site=membership.site)
         other = EndpointFactory(endpoint="theirs", site=SiteFactory())
-        EndpointFactory(endpoint="unassigned", site=None)
+        EndpointFactory(endpoint="unassigned")
 
         response = client.get(LIST)
 
@@ -156,7 +156,7 @@ class TestAccess:
     def test_superuser_unassigned_scope(self, client):
         client.force_login(UserFactory(is_superuser=True))
         EndpointFactory(endpoint="assigned", site=SiteFactory())
-        EndpointFactory(endpoint="loose", site=None)
+        EndpointFactory(endpoint="loose")
         use_site(client, "unassigned")
 
         assert names(client.get(LIST)) == ["loose"]
@@ -653,7 +653,7 @@ class TestReboot:
         assert not EndpointOperation.objects.exists()
 
     def test_superuser_reboots_in_unassigned(self, client, resource_types, no_dispatch):
-        EndpointFactory(endpoint="loose", site=None)
+        EndpointFactory(endpoint="loose")
         client.force_login(UserFactory(is_superuser=True))
         use_site(client, "unassigned")
         assert "ep-reboot-dialog" in client.get(detail("loose")).content.decode()

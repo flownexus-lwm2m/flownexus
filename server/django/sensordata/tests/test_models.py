@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from django.apps import apps as django_apps
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, models, transaction
 
 from sensordata.factories import (
@@ -157,10 +158,22 @@ class TestEndpointSiteAssignment:
         assert site.endpoints.count() == 1
         assert site.endpoints.first() == endpoint
 
-    def test_endpoint_without_site(self):
-        endpoint = EndpointFactory(site=None)
+    def test_endpoint_joins_default_site(self):
+        endpoint = EndpointFactory()
 
-        assert endpoint.site is None
+        assert endpoint.site == Site.default()
+        assert endpoint.site.is_default
+        assert endpoint.site.name == "Default"
+
+    def test_single_active_default_site(self):
+        default = Site.default()
+        with pytest.raises(IntegrityError), transaction.atomic():
+            SiteFactory(is_default=True)
+        default.is_active = False
+        with pytest.raises(ValidationError):
+            default.full_clean()
+        with pytest.raises(IntegrityError), transaction.atomic():
+            default.save()
 
 
 @pytest.mark.django_db
@@ -171,7 +184,7 @@ class TestTimescaleSchemaAndConstraints:
         assert endpoint.pk == endpoint.id
         assert endpoint.last_registration_event_at is None
         with pytest.raises(IntegrityError), transaction.atomic():
-            Endpoint.objects.create(endpoint="urn:imei:pk-check")
+            Endpoint.objects.create(site=Site.default(), endpoint="urn:imei:pk-check")
 
     def test_resource_hypertable_exists_in_timescaledb(self):
         from datetime import timedelta

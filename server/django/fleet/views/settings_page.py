@@ -8,6 +8,7 @@
 Admins manage the members and API tokens of the current site; "All sites" lists those of
 every site the user administers, read-only. Sites & Users is global and superuser-only,
 so it stays writable in "All sites". Users below Admin get a 403 page with an empty state.
+Endpoint moves are posted from Sites & Users and from the Endpoints page of a site.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from dataclasses import dataclass
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -83,7 +83,7 @@ def _scope_name(request) -> str:
     if _all_sites(request):
         return _("all sites")
     site = getattr(request, "site", None)
-    return site.name if site is not None else _("endpoints without a site")
+    return site.name if site is not None else _("no site")
 
 
 def _writable(request) -> bool:
@@ -123,14 +123,15 @@ def _page(request, tab: str, context: dict, status: int = 200):
     superuser = request.user.is_superuser
     if tab == "sites" and not superuser:
         raise Http404
-    unassigned = Endpoint.objects.filter(site__isnull=True).count() if superuser else 0
+    default_site = Site.objects.filter(is_default=True).first() if superuser else None
+    waiting = default_site.endpoints.count() if default_site is not None else 0
     context = {
         "tabs": [
             {
                 "tab": item,
                 "url": reverse(item.url_name),
                 "active": item.key == tab,
-                "count": unassigned if item.key == "sites" else 0,
+                "count": waiting if item.key == "sites" else 0,
             }
             for item in TABS
             if superuser or not item.superuser
@@ -140,7 +141,8 @@ def _page(request, tab: str, context: dict, status: int = 200):
         "all_sites": _all_sites(request),
         "has_site": getattr(request, "site", None) is not None,
         "writable": _writable(request),
-        "unassigned": unassigned,
+        "default_site": default_site,
+        "waiting": waiting,
         "next": request.get_full_path(),
         **context,
     }
@@ -328,9 +330,7 @@ def token_revoke(request):
 def _sites(request, site_form=None, user_form=None, status: int = 200):
     uq = (request.GET.get("uq") or "").strip() if request.method == "GET" else ""
     users = list(administration.user_rows(uq))
-    endpoints = Endpoint.objects.filter(Q(site__isnull=True) | Q(site__is_active=True)).order_by(
-        "endpoint"
-    )
+    endpoints = Endpoint.objects.filter(site__is_active=True).order_by("endpoint")
     return _page(
         request,
         "sites",
@@ -381,7 +381,11 @@ def user_create(request):
     data = form.cleaned_data
     site = data["site"]
     user = administration.create_user(
-        form, site=site, role=data["role"], fleet_access=data["fleet_access"]
+        form,
+        site=site,
+        role=data["role"],
+        fleet_access=data["fleet_access"],
+        superuser=data["is_superuser"],
     )
     if site is None:
         text = _("User %(user)s created.") % {"user": user.username}
@@ -396,32 +400,45 @@ def user_create(request):
 
 @require_POST
 @fleet_access_required
-def endpoints_move(request):
+def user_superuser(request):
     _superuser(request)
+    user = get_object_or_404(get_user_model(), pk=_int_pk(request.POST.get("user")))
+    if user == request.user:
+        raise PermissionDenied
+    superuser = request.POST.get("superuser") == "1"
+    if user.is_superuser != superuser:
+        administration.set_superuser(user, superuser)
+    if superuser:
+        text = _("%(user)s is a superuser now.")
+    else:
+        text = _("%(user)s is no longer a superuser.")
+    messages.success(request, text % {"user": user.get_username()})
+    return redirect("fleet:settings-sites")
+
+
+@require_POST
+@fleet_access_required
+def endpoints_move(request):
+    next_url = fleet_next(request, reverse("fleet:settings-sites"))
     form = MoveForm(request.POST)
     if not form.is_valid():
         errors = [error for field in form.errors.values() for error in field]
         messages.error(request, " ".join(errors))
-        return redirect("fleet:settings-sites")
+        return redirect(next_url)
     source, target = form.cleaned_data["source"], form.cleaned_data["target"]
+    if not administration.can_move(request.user, source, target):
+        raise PermissionDenied
     moved = administration.move_endpoints(source, target, form.cleaned_data["endpoints"])
     if not moved:
         messages.error(request, _("No endpoint was moved. Reload the page and try again."))
     else:
-        if source is None:
-            text = ngettext(
-                "%(count)d endpoint assigned to %(site)s.",
-                "%(count)d endpoints assigned to %(site)s.",
-                moved,
-            )
-        else:
-            text = ngettext(
-                "%(count)d endpoint moved to %(site)s.",
-                "%(count)d endpoints moved to %(site)s.",
-                moved,
-            )
+        text = ngettext(
+            "%(count)d endpoint moved to %(site)s.",
+            "%(count)d endpoints moved to %(site)s.",
+            moved,
+        )
         messages.success(request, text % {"count": moved, "site": target.name})
-    return redirect("fleet:settings-sites")
+    return redirect(next_url)
 
 
 # ---------- Audit ----------

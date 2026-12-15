@@ -14,7 +14,7 @@ devices:
 device_assignments:
   Test Site:
     - 1
-  # Device 2 left unassigned
+  # Device 2 stays in the default site
 
 # Sites configuration
 sites:

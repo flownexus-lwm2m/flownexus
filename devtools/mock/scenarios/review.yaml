@@ -12,7 +12,7 @@
 #       age_seconds: 3600           # upload age relative to load time (optional)
 #   endpoints:
 #     - endpoint: "urn:imei:..."    # unique endpoint name
-#       site: "Site name"           # optional; omit for unassigned endpoints
+#       site: "Site name"           # optional; omit for the default site
 #       registered: true
 #       lifetime: 86400
 #       binding_mode: "U"           # "UQ" marks queue mode (sleeping)

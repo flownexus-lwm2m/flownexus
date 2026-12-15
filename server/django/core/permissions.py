@@ -12,7 +12,6 @@ from django.conf import settings
 from django.db.models import QuerySet
 from rest_framework.permissions import BasePermission
 
-from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata.models import Endpoint, Site, SiteMembership
 
 LESHAN_TOKEN_HEADER = "X-Flownexus-Token"
@@ -70,11 +69,6 @@ def memberships_with_permission(user, permission_name: str) -> QuerySet[SiteMemb
 def get_site_filtered_endpoints(request, permission_name: str | None = None) -> QuerySet[Endpoint]:
     """Return endpoints filtered by current context and optional permission scope."""
     current_site_key = getattr(request, "current_site_key", None)
-
-    if current_site_key == UNASSIGNED_SITE_KEY:
-        if request.user.is_superuser:
-            return Endpoint.objects.filter(site__isnull=True)
-        return Endpoint.objects.none()
 
     if request.user.is_superuser:
         if current_site_key == "all":

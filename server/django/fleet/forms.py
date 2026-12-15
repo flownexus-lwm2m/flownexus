@@ -111,6 +111,7 @@ class UserCreateForm(UserCreationForm):
     site = forms.ModelChoiceField(queryset=Site.objects.filter(is_active=True), required=False)
     role = forms.ChoiceField(choices=Role.choices, initial=Role.VIEWER, required=False)
     fleet_access = forms.BooleanField(required=False)
+    is_superuser = forms.BooleanField(required=False)
 
     class Meta(UserCreationForm.Meta):
         model = get_user_model()
@@ -121,9 +122,12 @@ class UserCreateForm(UserCreationForm):
 
 
 class MoveForm(forms.Form):
-    """Move endpoints between sites; an empty source means endpoints without a site."""
+    """Move endpoints from one site to another."""
 
-    source = forms.ModelChoiceField(queryset=Site.objects.filter(is_active=True), required=False)
+    source = forms.ModelChoiceField(
+        queryset=Site.objects.filter(is_active=True),
+        error_messages={"required": gettext_lazy("Choose the source site.")},
+    )
     target = forms.ModelChoiceField(
         queryset=Site.objects.filter(is_active=True),
         error_messages={"required": gettext_lazy("Choose the destination site.")},

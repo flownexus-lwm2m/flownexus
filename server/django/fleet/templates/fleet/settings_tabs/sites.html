@@ -2,15 +2,15 @@
 {% load i18n ui %}
 
 {% block tab %}
-<p class="fnx-muted fnx-panel-note">{% translate "Sites and users are shared by the whole installation. Only superusers see this tab, also in All sites." %}</p>
-{% if unassigned %}
+<p class="fnx-muted fnx-panel-note">{% translate "Sites and users are shared by the whole installation. Only superusers see this tab, also in All sites. New endpoints join the default site." %}</p>
+{% if waiting and sites|length > 1 %}
 <div class="fnx-callout fnx-tone-warning">
   {% icon "alert-triangle" %}
   <div class="fnx-callout-body">
-    <div class="fnx-callout-title">{% blocktranslate count count=unassigned %}{{ count }} endpoint has registered without a site{% plural %}{{ count }} endpoints have registered without a site{% endblocktranslate %}</div>
-    <div>{% translate "Only superusers see them. Assign them to a site so its members can manage them." %}</div>
+    <div class="fnx-callout-title">{% blocktranslate count count=waiting with site=default_site.name %}{{ count }} endpoint is in the default site {{ site }}{% plural %}{{ count }} endpoints are in the default site {{ site }}{% endblocktranslate %}</div>
+    <div>{% translate "New endpoints join the default site. Move them to their site, or let Admins of the default site and of their own site move them." %}</div>
   </div>
-  {% if sites %}<div class="fnx-callout-actions"><button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#st-move-dialog" data-from="">{% translate "Assign…" %}</button></div>{% endif %}
+  <div class="fnx-callout-actions"><button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#st-move-dialog" data-from="{{ default_site.pk }}">{% translate "Move…" %}</button></div>
 </div>
 {% endif %}
 
@@ -26,7 +26,7 @@
       <tbody>
         {% for site in sites %}
         <tr>
-          <td><div class="fw-medium text-truncate-name fnx-site-wide" title="{{ site.name }}">{{ site.name }}</div>{% if site.description %}<div class="fnx-muted small text-truncate-name fnx-site-wide" title="{{ site.description }}">{{ site.description }}</div>{% endif %}</td>
+          <td><div class="fw-medium d-flex align-items-center gap-2"><span class="text-truncate-name fnx-site-wide" title="{{ site.name }}">{{ site.name }}</span>{% if site.is_default %}<span class="badge fnx-chip" title="{% translate 'New endpoints join this site' %}">{% translate "Default" %}</span>{% endif %}</div>{% if site.description %}<div class="fnx-muted small text-truncate-name fnx-site-wide" title="{{ site.description }}">{{ site.description }}</div>{% endif %}</td>
           <td class="fnx-num">{% if site.endpoint_count %}{% blocktranslate with site=site.name asvar title %}Endpoints of {{ site }}{% endblocktranslate %}{% url "fleet:endpoints" as endpoints_url %}{% include "fleet/partials/site_link.html" with site_id=site.pk next=endpoints_url label=site.endpoint_count title=title css="btn btn-link p-0 fnx-num" %}{% else %}<span class="fnx-muted">0</span>{% endif %}</td>
           <td class="fnx-num">{% if site.member_count %}{% blocktranslate with site=site.name asvar title %}Members of {{ site }}{% endblocktranslate %}{% include "fleet/partials/site_link.html" with site_id=site.pk next=members_url label=site.member_count title=title css="btn btn-link p-0 fnx-num" %}{% else %}<span class="fnx-muted">0</span>{% endif %}</td>
           <td class="fnx-num">{% if site.token_count %}{% blocktranslate with site=site.name asvar title %}Active API tokens of {{ site }}{% endblocktranslate %}{% url "fleet:settings-tokens" as tokens_url %}{% include "fleet/partials/site_link.html" with site_id=site.pk next=tokens_url label=site.token_count title=title css="btn btn-link p-0 fnx-num" %}{% else %}<span class="fnx-muted">0</span>{% endif %}</td>
@@ -64,6 +64,7 @@
         <th><span class="fnx-th-info">{% translate "Sites and roles" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Each chip opens the membership in the Members tab of that site, where you change or remove it.' %}" aria-label="{% translate 'About sites and roles' %}">{% icon "info-circle" %}</button></span></th>
         <th>{% translate "Last sign-in" %}</th>
         <th>{% translate "Joined" %}</th>
+        <th class="w-1"><span class="visually-hidden">{% translate "Actions" %}</span></th>
       </tr></thead>
       <tbody>
         {% for u in users %}
@@ -74,10 +75,11 @@
           {% endfor %}</div>{% elif u.is_superuser %}<span class="fnx-muted" title="{% translate 'Superusers access every site without a membership' %}">{% translate "All sites" %}</span>{% else %}<span class="fnx-muted" title="{% translate 'Can sign in, but sees no site until an admin adds the user' %}">{% translate "No site" %}</span>{% endif %}{% endwith %}</td>
           <td class="text-nowrap">{% if u.last_login %}{% ui_time u.last_login "recent" %}{% else %}<span class="fnx-muted" title="{% translate 'Has not signed in yet' %}">{% translate "Never" %}</span>{% endif %}</td>
           <td class="text-nowrap">{% ui_time u.date_joined "date" %}</td>
+          <td class="fnx-row-actions">{% if u == request.user %}{% translate "Another superuser changes your own superuser rights" as reason %}{% missing reason %}{% elif u.is_superuser %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#st-revoke-dialog" data-user="{{ u.pk }}" data-member="{{ u.get_username }}" aria-label="{% blocktranslate with user=u.get_username %}Revoke superuser rights of {{ user }}{% endblocktranslate %}">{% icon "shield-lock" %}{% translate "Revoke superuser…" %}</button>{% else %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#st-grant-dialog" data-user="{{ u.pk }}" data-member="{{ u.get_username }}" aria-label="{% blocktranslate with user=u.get_username %}Make {{ user }} a superuser{% endblocktranslate %}">{% icon "shield-lock" %}{% translate "Make superuser…" %}</button>{% endif %}</td>
         </tr>
         {% empty %}
         {% translate "No users match this filter" as title %}{% translate "Try another name or email, or reset the filter." as text %}{% url "fleet:settings-sites" as reset_url %}{% translate "Reset filters" as reset %}
-        {% empty_state "filter-off" title text size="row" colspan=4 action_url=reset_url action_label=reset %}
+        {% empty_state "filter-off" title text size="row" colspan=5 action_url=reset_url action_label=reset %}
         {% endfor %}
       </tbody>
     </table>

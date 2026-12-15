@@ -13,20 +13,59 @@ from django.db.models.lookups import LessThanOrEqual
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+DEFAULT_SITE_NAME = "Default"
+
 
 class Site(models.Model):
-    """Represents an internal organizational grouping within one deployment."""
+    """Represents an internal organizational grouping within one deployment.
+
+    Exactly one active site is the default site: new endpoints join it, and its
+    members sort them into the other sites.
+    """
 
     name = models.CharField(max_length=255, unique=True)
     description = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     is_active = models.BooleanField(default=True)
+    is_default = models.BooleanField(
+        default=False,
+        db_default=False,
+        editable=False,
+        help_text="New endpoints join this site.",
+    )
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=models.Q(is_default=True),
+                name="single_default_site",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(is_default=False) | models.Q(is_active=True),
+                name="default_site_active",
+                violation_error_message="The default site cannot be deactivated.",
+            ),
+        ]
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        if self.is_default and not self.is_active:
+            raise ValidationError({"is_active": _("The default site cannot be deactivated.")})
+
+    @classmethod
+    def default(cls) -> Site:
+        """Return the default site; a missing one is created, or adopted by its name."""
+        site = cls.objects.filter(is_default=True).first()
+        if site is None:
+            site, _ = cls.objects.update_or_create(
+                name=DEFAULT_SITE_NAME, defaults={"is_default": True, "is_active": True}
+            )
+        return site
 
 
 class SiteMembership(models.Model):
@@ -126,9 +165,7 @@ class Endpoint(models.Model):
     last_seen_at = models.DateTimeField(
         null=True, blank=True, help_text="Last registration or data received from the endpoint"
     )
-    site = models.ForeignKey(
-        Site, on_delete=models.PROTECT, related_name="endpoints", null=True, blank=True
-    )
+    site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="endpoints")
     firmware_version = models.TextField(
         blank=True,
         default="",

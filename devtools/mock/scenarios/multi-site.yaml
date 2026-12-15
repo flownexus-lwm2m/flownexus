@@ -11,7 +11,7 @@ devices:
   interval: 2.0
 
 # Device-to-site assignments (IMEI IDs mapped to sites)
-# Devices not listed will remain unassigned (site=None)
+# Devices not listed join the default site
 device_assignments:
   Manufacturing Plant:
     - 1
@@ -29,7 +29,7 @@ device_assignments:
     - 11
     - 12
     - 13
-  # Devices 14, 15 left unassigned
+  # Devices 14, 15 stay in the default site
 
 # Sites configuration
 sites:

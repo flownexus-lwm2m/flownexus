@@ -6,7 +6,8 @@
 """Members, API tokens, sites, users, and endpoint moves of the Settings page.
 
 Views decide who may call these functions (site Admin or superuser); every change is
-audited here.
+audited here. Endpoints move between two sites by superusers or by Admins of both sites,
+for example from the default site that new endpoints join.
 """
 
 from __future__ import annotations
@@ -31,6 +32,18 @@ User = get_user_model()
 
 EXPIRING = timedelta(days=14)
 ROLE_RANK = {Role.ADMIN: 0, Role.OPERATOR: 1, Role.VIEWER: 2}
+
+
+def can_move(user, source: Site, target: Site) -> bool:
+    """Superusers and Admins of both sites move endpoints from source to target."""
+    return source != target and len(admin_sites(user, [source, target])) == 2
+
+
+def move_targets(user, source: Site) -> list[Site]:
+    """The other active sites to which the user may move endpoints of source."""
+    if not admin_sites(user, [source]):
+        return []
+    return admin_sites(user, Site.objects.filter(is_active=True).exclude(pk=source.pk))
 
 
 def admin_sites(user, sites) -> list[Site]:
@@ -143,7 +156,7 @@ def revoke_token(token: ApiToken) -> None:
     audit.api_token_revoked(token)
 
 
-# ---------- sites, users, endpoint moves (superuser) ----------
+# ---------- sites and users (superuser), endpoint moves ----------
 
 
 def site_rows() -> QuerySet[Site]:
@@ -158,7 +171,7 @@ def site_rows() -> QuerySet[Site]:
             member_count=Count("memberships", distinct=True),
             token_count=Count("api_tokens", filter=usable, distinct=True),
         )
-        .order_by("name")
+        .order_by("-is_default", "name")
     )
 
 
@@ -183,9 +196,11 @@ def create_site(name: str, description: str) -> Site:
 
 
 @transaction.atomic
-def create_user(form, *, site: Site | None, role: str, fleet_access: bool):
+def create_user(form, *, site: Site | None, role: str, fleet_access: bool, superuser: bool):
     """Save a user creation form and the optional first membership."""
-    user = form.save()
+    user = form.save(commit=False)
+    user.is_superuser = user.is_staff = superuser
+    user.save()
     log_audit(
         "admin.user_created",
         f"Created user {user.username}",
@@ -197,9 +212,28 @@ def create_user(form, *, site: Site | None, role: str, fleet_access: bool):
     return user
 
 
+def set_superuser(user, superuser: bool) -> None:
+    """Grant or revoke superuser rights; granting also opens the Django admin."""
+    user.is_superuser = superuser
+    user.is_staff = user.is_staff or superuser
+    user.save(update_fields=["is_superuser", "is_staff"])
+    if superuser:
+        log_audit(
+            "admin.superuser_granted",
+            f"Granted superuser rights to {user.username}",
+            target_user=user.username,
+        )
+    else:
+        log_audit(
+            "admin.superuser_revoked",
+            f"Revoked superuser rights of {user.username}",
+            target_user=user.username,
+        )
+
+
 @transaction.atomic
-def move_endpoints(source: Site | None, target: Site, names: list[str]) -> int:
-    """Move the named endpoints of source (None: without a site) to target."""
+def move_endpoints(source: Site, target: Site, names: list[str]) -> int:
+    """Move the named endpoints of source to target; callers check can_move."""
     endpoints = list(
         Endpoint.objects.select_for_update()
         .filter(endpoint__in=names, site=source)
@@ -210,16 +244,14 @@ def move_endpoints(source: Site | None, target: Site, names: list[str]) -> int:
     if not ids:
         return 0
     Endpoint.objects.filter(pk__in=ids).update(site=target)
-    event = "device.site_assigned" if source is None else "device.site_transferred"
+    event = "device.site_assigned" if source.is_default else "device.site_transferred"
     for _pk, name in endpoints:
         log_audit(
             event,
             f"Moved device {name} to site {target.name}",
             device_id=name,
-            from_site=source.name if source else None,
+            from_site=source.name,
             to_site=target.name,
         )
-    transaction.on_commit(
-        lambda: publish_site_transfer(ids, source.id if source else None, target.id)
-    )
+    transaction.on_commit(lambda: publish_site_transfer(ids, source.id, target.id))
     return len(ids)

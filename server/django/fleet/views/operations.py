@@ -106,7 +106,7 @@ def operations(request):
                 if request.current_site_key == ALL_SITES_KEY
                 else request.site.name
                 if getattr(request, "site", None)
-                else _("endpoints without a site")
+                else _("no site")
             ),
             "live_url": live_url(request, "operations", "endpoints"),
         },

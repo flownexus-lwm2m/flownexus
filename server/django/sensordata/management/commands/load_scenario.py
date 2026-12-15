@@ -212,7 +212,7 @@ class Command(BaseCommand):
         for endpoint_data in endpoints_config:
             endpoint_name = endpoint_data["endpoint"]
             site_name = endpoint_data.get("site")
-            site = sites_map[site_name] if site_name is not None else None
+            site = sites_map[site_name] if site_name is not None else Site.default()
             if site_name is not None and site is None:
                 raise CommandError(f"Unknown site '{site_name}' for endpoint '{endpoint_name}'")
 
@@ -408,7 +408,7 @@ class Command(BaseCommand):
         """Create placeholder endpoints and assign them to sites.
 
         Creates endpoints for all devices in the scenario, assigning some to sites
-        and leaving others unassigned (site=None).
+        and leaving others in the default site.
 
         device_assignments format:
             Site Name:
@@ -450,16 +450,17 @@ class Command(BaseCommand):
 
                 self.stdout.write(f"  Assigned {len(device_ids)} devices to {site_name}")
 
-        # Create endpoints for unassigned devices (site=None)
+        default_site = Site.default()
         unassigned_count = 0
         for device_id in range(1, total_devices + 1):
             if device_id not in assigned_device_ids:
                 endpoint_id = f"urn:imei:{device_id}"
                 Endpoint.objects.get_or_create(
-                    endpoint=endpoint_id, defaults={"site": None, "registered": False}
+                    endpoint=endpoint_id, defaults={"site": default_site, "registered": False}
                 )
                 unassigned_count += 1
 
         self.stdout.write(
-            f"  Total: {total_assigned} devices assigned, {unassigned_count} unassigned"
+            f"  Total: {total_assigned} devices assigned, "
+            f"{unassigned_count} in the default site {default_site.name}"
         )

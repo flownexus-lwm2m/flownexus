@@ -74,7 +74,7 @@ def _scope_name(request) -> str:
     if request.current_site_key == ALL_SITES_KEY:
         return _("all sites")
     site = getattr(request, "site", None)
-    return site.name if site is not None else _("endpoints without a site")
+    return site.name if site is not None else _("no site")
 
 
 def _page(request, tab: str, context: dict, status: int = 200):

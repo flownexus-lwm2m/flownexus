@@ -7,7 +7,6 @@
 from django.urls import NoReverseMatch, reverse
 from django.utils.translation import gettext as _
 
-from core.middleware import UNASSIGNED_SITE_KEY
 from sensordata.models import SiteMembership
 
 from . import customer_apps
@@ -32,8 +31,6 @@ def _site_choices(request, sites) -> list[tuple[str, str]]:
     choices = [(str(site.id), site.name) for site in sorted(sites, key=lambda s: s.name)]
     if len(sites) > 1 and len(sites) == len(getattr(request, "available_sites", sites)):
         choices.insert(0, (ALL_SITES_KEY, _("All sites")))
-    if request.user.is_superuser:
-        choices.append((UNASSIGNED_SITE_KEY, _("Unassigned endpoints")))
     return choices
 
 

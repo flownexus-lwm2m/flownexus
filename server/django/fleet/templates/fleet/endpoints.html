@@ -1,16 +1,17 @@
 {% extends "fleet/base.html" %}
-{% load i18n ui %}
+{% load i18n static ui %}
 
 {% block title %}{% translate "Endpoints" %}{% endblock %}
+{% block head %}{% if move_targets %}<script src="{% static 'fleet/fleet.js' %}" defer></script>{% endif %}{% endblock %}
 {% block page_title %}{% translate "Endpoints" %}{% endblock %}
 
 {% block content %}
 {% if live_url %}<div hx-ext="sse" sse-connect="{{ live_url }}" data-ui-live-root>{% endif %}
 <div id="ep-live"{% if live_url %} data-ui-live-target hx-get="{{ request.get_full_path }}" hx-trigger="ui:refresh, ui:resync from:body" hx-select="#ep-live" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
 {% if not counts.total %}
-{% if ui_all_sites %}{% translate "No endpoints in your sites yet" as title %}{% elif ui_current_site_key == "unassigned" %}{% translate "No unassigned endpoints" as title %}{% else %}{% translate "No endpoints in this site yet" as title %}{% endif %}
-{% translate "Endpoints appear here after they register with the LwM2M server using this site's credentials. A superuser can assign existing endpoints." as text %}
-{% if request.user.is_superuser %}{% translate "Assign endpoints" as assign %}{% url "fleet:settings-sites" as sites_url %}{% empty_state "inbox" title text action_url=sites_url action_label=assign action_primary=True %}{% else %}{% empty_state "inbox" title text %}{% endif %}
+{% if ui_all_sites %}{% translate "No endpoints in your sites yet" as title %}{% else %}{% translate "No endpoints in this site yet" as title %}{% endif %}
+{% translate "New endpoints join the default site when they register. A superuser, or an Admin of both sites, moves them here." as text %}
+{% if request.user.is_superuser %}{% translate "Move endpoints" as assign %}{% url "fleet:settings-sites" as sites_url %}{% empty_state "inbox" title text action_url=sites_url action_label=assign action_primary=True %}{% else %}{% empty_state "inbox" title text %}{% endif %}
 {% else %}
 <div class="mb-3">{% include "fleet/partials/summary_tiles.html" %}</div>
 <div class="card">
@@ -37,4 +38,36 @@
 {% endif %}
 </div>
 {% if live_url %}</div>{% endif %}
+{% if move_targets %}
+<div class="modal modal-blur fade" id="ep-move-dialog" tabindex="-1" aria-labelledby="ep-move-title" aria-hidden="true" data-fleet-picked>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:endpoints-move' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="source" value="{{ move_source.pk }}">
+      <div class="modal-header">
+        <h2 class="modal-title" id="ep-move-title">{% translate "Move endpoints to another site" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{% blocktranslate with site=move_source.name %}Selected endpoints of {{ site }}: <strong data-fleet-picked-count></strong>{% endblocktranslate %}</p>
+        <label class="form-label" for="ep-move-to">{% translate "To" %}</label>
+        <select class="form-select" id="ep-move-to" name="target" required>
+          <option value="">{% translate "Choose a site" %}</option>
+          {% for site in move_targets %}<option value="{{ site.pk }}">{{ site.name }}</option>{% endfor %}
+        </select>
+        <div class="form-hint">{% translate "Sites in which you are an Admin." %}</div>
+        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">
+          {% icon "info-circle" %}
+          <div class="fnx-callout-body">{% blocktranslate with site=move_source.name %}Members of the chosen site get access to the endpoints and their stored data; members of {{ site }} lose it. Running firmware updates continue.{% endblocktranslate %}</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% icon "arrows-exchange" %}{% translate "Move endpoints" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 {% endblock %}

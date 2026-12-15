@@ -1,7 +1,7 @@
 {% load i18n ui %}{% if ui_site_choices %}
 <div class="dropdown fnx-site-switcher" data-ui-site-switcher>
   <button type="button" class="fnx-site-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{% blocktranslate with site=ui_current_site_label %}Site: {{ site }}. Switch site{% endblocktranslate %}">
-    {% if ui_current_site_key == "all" %}{% icon "world" %}{% elif ui_current_site_key == "unassigned" %}{% icon "inbox" %}{% else %}{% icon "map-pin" %}{% endif %}
+    {% if ui_current_site_key == "all" %}{% icon "world" %}{% else %}{% icon "map-pin" %}{% endif %}
     <span class="fnx-site-name" title="{{ ui_current_site_label }}">{{ ui_current_site_label }}</span>
     {% icon "chevron-down" "fnx-site-caret" %}
   </button>
@@ -15,7 +15,7 @@
     <div class="fnx-site-list">
       {% for key, label in ui_site_choices %}
       <button type="submit" name="site" value="{{ key }}" class="dropdown-item{% if key == ui_current_site_key %} active{% endif %}" data-ui-site-name="{{ label|lower }}"{% if key == ui_current_site_key %} aria-current="true"{% endif %}>
-        {% if key == "all" %}{% icon "world" %}{% elif key == "unassigned" %}{% icon "inbox" %}{% else %}{% icon "map-pin" %}{% endif %}
+        {% if key == "all" %}{% icon "world" %}{% else %}{% icon "map-pin" %}{% endif %}
         <span class="text-truncate" title="{{ label }}">{{ label }}</span>
         <span class="fnx-site-check">{% if key == ui_current_site_key %}{% icon "check" %}{% endif %}</span>
       </button>
@@ -25,5 +25,5 @@
   </form>
 </div>
 {% elif ui_current_site_label %}
-<span class="fnx-site-btn" title="{{ ui_current_site_label }}">{% if ui_current_site_key == "unassigned" %}{% icon "inbox" %}{% else %}{% icon "map-pin" %}{% endif %}<span class="fnx-site-name">{{ ui_current_site_label }}</span></span>
+<span class="fnx-site-btn" title="{{ ui_current_site_label }}">{% icon "map-pin" %}<span class="fnx-site-name">{{ ui_current_site_label }}</span></span>
 {% endif %}

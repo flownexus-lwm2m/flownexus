@@ -5,6 +5,7 @@
 <div class="fnx-selbar" data-ui-selbar hidden>
   <strong data-ui-selcount="{% translate '%(count)s selected' %}"></strong>
   <button type="submit" class="btn btn-sm" form="ep-export-selected">{% icon "download" %}{% translate "Export selected" %}</button>
+  {% if move_targets %}<button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#ep-move-dialog">{% icon "arrows-exchange" %}{% translate "Move to site…" %}</button>{% endif %}
   <button type="button" class="btn btn-sm" disabled title="{% translate 'Placeholder: planned, no content yet' %}">{% icon "refresh" %}{% translate "Start update…" %}<span class="fnx-tab-soon">{% translate "Soon" %}</span></button>
   <button type="button" class="btn btn-sm" disabled title="{% translate 'Placeholder: planned, no content yet' %}">{% icon "power" %}{% translate "Reboot" %}<span class="fnx-tab-soon">{% translate "Soon" %}</span></button>
   <button type="button" class="btn btn-sm btn-ghost-secondary ms-auto" data-ui-selclear>{% translate "Clear selection" %}</button>
