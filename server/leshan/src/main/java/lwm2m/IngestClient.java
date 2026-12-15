@@ -50,6 +50,7 @@ public class IngestClient {
     private final long firstRetryMs;
     private final AtomicInteger pendingRetries = new AtomicInteger();
     private final HttpClient client = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(REQUEST_TIMEOUT)
             .build();
     private final ScheduledExecutorService retries = Executors.newSingleThreadScheduledExecutor();

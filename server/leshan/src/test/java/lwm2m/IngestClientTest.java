@@ -34,6 +34,7 @@ class IngestClientTest {
     private final BlockingQueue<String> bodies = new LinkedBlockingQueue<>();
     private final BlockingQueue<String> requestIds = new LinkedBlockingQueue<>();
     private final BlockingQueue<String> tokens = new LinkedBlockingQueue<>();
+    private final BlockingQueue<String> upgrades = new LinkedBlockingQueue<>();
 
     private void start(List<Integer> statuses) throws IOException {
         start(statuses, "test-token");
@@ -47,6 +48,8 @@ class IngestClientTest {
             requestIds.add(reqId == null ? "" : reqId);
             String token = exchange.getRequestHeaders().getFirst(IngestClient.LESHAN_TOKEN_HEADER);
             tokens.add(token == null ? "" : token);
+            String upgrade = exchange.getRequestHeaders().getFirst("Upgrade");
+            upgrades.add(upgrade == null ? "" : upgrade);
             bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             Integer status = answers.poll();
             exchange.sendResponseHeaders(status == null ? 201 : status, -1);
@@ -133,6 +136,15 @@ class IngestClientTest {
         assertEquals(2, received(2).size());
         assertEquals("secret-leshan-token", tokens.poll(1, TimeUnit.SECONDS));
         assertEquals("secret-leshan-token", tokens.poll(1, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void doesNotSendHttp2UpgradeHeader() throws Exception {
+        start(List.of(201));
+        client.post(IngestClient.REGISTRATION, Map.of("ep", "dev-1"), "dev-1");
+
+        assertEquals(1, received(1).size());
+        assertEquals("", upgrades.poll(1, TimeUnit.SECONDS));
     }
 
     @Test
