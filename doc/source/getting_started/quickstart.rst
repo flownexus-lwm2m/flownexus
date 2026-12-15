@@ -93,6 +93,16 @@ virtual network tap interface is required:
 
 .. code-block:: console
 
+   host:~/workspace/flownexus$ make run-native_sim ENDPOINT=my-device
+
+``make run-native_sim`` builds the client with
+``CONFIG_LWM2M_APP_AUTOSTART=y`` into ``devtools/zephyr/client/build-autostart``
+and starts it, so it registers at boot and logs ``Registration complete``.
+To choose the endpoint name at runtime instead, start the test build and use
+the shell:
+
+.. code-block:: console
+
    host:~/workspace/flownexus$ make build-native_sim
    host:~/workspace/flownexus$ devtools/zephyr/client/build/zephyr/zephyr.exe --uart_stdinout
    uart:~$ flownexus start my-device

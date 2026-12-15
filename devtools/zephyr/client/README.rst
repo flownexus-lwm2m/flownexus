@@ -40,6 +40,11 @@ Build and run
 
 From the repository root::
 
+   make run-native_sim [ENDPOINT=name]
+
+This builds with ``CONFIG_LWM2M_APP_AUTOSTART=y`` and runs the client, which
+registers at boot. The test builds start without autostart::
+
    make build-native_sim
    devtools/zephyr/client/build/zephyr/zephyr.exe --uart_stdinout
 

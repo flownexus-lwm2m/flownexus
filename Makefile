@@ -21,7 +21,7 @@ SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-native_sim)
 	test-django test-browser test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
 	checkpatch build-native_sim test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
-	doc run-mock run-mock-multi-site run-fleet-sim vendor-frontend server-build server-run \
+	doc run-mock run-mock-multi-site run-fleet-sim run-native_sim vendor-frontend server-build server-run \
 	deploy release
 
 # --- CI workflows ---
@@ -140,6 +140,18 @@ build-native_sim:
 		devtools/zephyr/client \
 		-d devtools/zephyr/client/build-queue -- \
 		-DEXTRA_CONF_FILE=overlay-queue.conf
+
+# Build and run a native_sim client that registers at boot against
+# coap://127.0.0.1:5683 (make server-run). Usage: make run-native_sim [ENDPOINT=name]
+ENDPOINT ?= native-sim-demo
+run-native_sim:
+	$(ZEPHYR_UV) west build -c \
+		-b native_sim/native/64 \
+		devtools/zephyr/client \
+		-d devtools/zephyr/client/build-autostart -- \
+		-DCONFIG_LWM2M_APP_AUTOSTART=y \
+		-DCONFIG_LWM2M_APP_ID=\"$(ENDPOINT)\"
+	devtools/zephyr/client/build-autostart/zephyr/zephyr.exe --uart_stdinout
 
 # Run the native_sim twister tests
 test-sim:
