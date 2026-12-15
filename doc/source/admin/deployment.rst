@@ -69,8 +69,31 @@ Private Server (VPS):
   ``ShmSize=256m``, ``NO_TS_TUNE=1``; full list in :ref:`ref-config-ansible`)
   plus a 1024 MiB swapfile (``flownexus_swap_size_mb``) so the full stack fits
   within 2 GB RAM.
-- **Larger fleets:** Plan for about 4 GB RAM once device observability logs and
-  metrics are enabled at larger fleet sizes.
+- **Container memory limits:** Each application Quadlet sets systemd
+  ``MemoryMax``, and ``flownexus-leshan`` caps the Java Virtual Machine (JVM)
+  heap via ``flownexus_leshan_java_opts`` (default ``-Xms64m -Xmx192m``). These
+  defaults keep the stack inside 2 GB RAM without pushing working memory into
+  swap.
+
+Scaling and Sizing Hints
+........................
+
+Override the Ansible defaults in :ref:`ref-config-ansible` when moving to a
+larger host or higher device count:
+
+- **More CPU cores or dashboard concurrency:** Increase
+  ``flownexus_django_workers`` (roughly 1–2 workers per CPU core) and raise
+  ``flownexus_django_memory_max`` proportionally (~150 MiB per worker).
+- **More connected LwM2M devices:** Increase ``flownexus_leshan_java_opts``
+  (for example ``-Xms128m -Xmx512m``) and ``flownexus_leshan_memory_max``
+  (leave ~128 MiB above ``-Xmx`` for JVM metaspace and native buffers).
+- **Higher ingest or query volume:** Scale ``shared_buffers`` (~25% of host
+  RAM), ``effective_cache_size`` (~50% of host RAM), ``flownexus_db_shm_size``,
+  and ``flownexus_timescaledb_memory_max`` together. Keep ``max_connections``
+  above ``(flownexus_django_workers + 2) * flownexus_db_pool_max_size`` plus
+  headroom for background jobs and backups.
+- **Larger fleets:** Plan for at least 4 GB RAM once larger fleets or device
+  observability logs and metrics are enabled.
 
 .. _admin-server-setup:
 

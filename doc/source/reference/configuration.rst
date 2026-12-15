@@ -304,6 +304,27 @@ overrides for manual inventories.
    * - ``flownexus_django_workers``
      - ``2``
      - ``DJANGO_WORKERS`` written to ``django.env``.
+   * - ``flownexus_leshan_java_opts``
+     - ``-Xms64m -Xmx192m``
+     - ``JAVA_TOOL_OPTIONS`` passed to ``flownexus-leshan``.
+   * - ``flownexus_leshan_memory_max``
+     - ``320M``
+     - Systemd ``MemoryMax`` for ``flownexus-leshan``.
+   * - ``flownexus_django_memory_max``
+     - ``384M``
+     - Systemd ``MemoryMax`` for ``flownexus-django``.
+   * - ``flownexus_celery_memory_max``
+     - ``256M``
+     - Systemd ``MemoryMax`` for ``flownexus-celery``.
+   * - ``flownexus_celery_beat_memory_max``
+     - ``160M``
+     - Systemd ``MemoryMax`` for ``flownexus-celery-beat``.
+   * - ``flownexus_timescaledb_memory_max``
+     - ``512M``
+     - Systemd ``MemoryMax`` for ``flownexus-timescaledb``.
+   * - ``flownexus_valkey_memory_max``
+     - ``128M``
+     - Systemd ``MemoryMax`` for ``flownexus-valkey``.
    * - ``flownexus_log_level``
      - ``INFO``
      - ``LOG_LEVEL`` written to ``django.env`` and Leshan.
@@ -390,6 +411,8 @@ Production Host File Locations
      - ``/var/log/nginx/access.json.log``
    * - Firmware binaries
      - ``/var/www/flownexus/binaries/``
+   * - Django static assets
+     - ``/var/www/flownexus/static/`` (synced from the Django image for nginx)
    * - Optional static sites
      - ``/var/www/flownexus/landing/``, ``/var/www/flownexus/docs/``
    * - Database credentials
