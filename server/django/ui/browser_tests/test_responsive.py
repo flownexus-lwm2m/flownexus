@@ -64,7 +64,7 @@ PAGES = [
 
 
 @pytest.fixture
-def fleet_pages(transactional_db, login):
+def fleet_pages(transactional_db, login, client):
     call_command("load_initial_resource_types")
     now = timezone.now()
     depot = SiteFactory(
@@ -158,6 +158,9 @@ def fleet_pages(transactional_db, login):
     token.save()
 
     login(admin)
+    session = client.session
+    session["current_site_id"] = depot.id
+    session.save()
     return SimpleNamespace(alpha=alpha)
 
 
