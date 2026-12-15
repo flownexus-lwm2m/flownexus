@@ -568,6 +568,7 @@ class TestProfilePreferences:
             ("", "Browser default"),
             ("en", "English"),
             ("de", "Deutsch"),
+            ("zh-hans", "简体中文"),
         ]
         zones = [value for value, _ in form.fields["time_zone"].choices]
         assert zones[:2] == ["", "UTC"] and "Europe/Berlin" in zones

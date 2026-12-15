@@ -7,8 +7,9 @@ Translations
 ============
 
 The Django UI (``ui``, ``fleet``, ``core``, ``sensordata``) uses Django's
-translation framework. English is the source language; German (``de``) is the
-only catalog. For the user settings, see :doc:`../devices/fleet_ui`.
+translation framework. English is the source language; German (``de``) and
+Simplified Chinese (``zh-hans``) are the catalogs. For the user settings, see
+:doc:`../devices/fleet_ui`.
 
 Catalogs and Language Selection
 -------------------------------
@@ -75,6 +76,16 @@ Terminology
   Mitglied (member), Betrachter, Bediener, Admin (roles), Flotte (fleet),
   Kunden-Apps (customer apps), Zeitraum (period), Aufwachen (wake-up),
   eingereiht (queued).
+- Chinese (Simplified): address the user informally with *你*, or leave out
+  the pronoun. Use these terms: 站点 (site), 默认站点 (default site), 成员
+  (member), Viewer, Operator, Admin (roles), 设备群 (fleet), 客户应用 (customer
+  apps), 时间段 (period), 唤醒 (wake-up), 已排队 (queued). The catalog lives
+  in ``locale/zh_Hans`` (Django's locale directory name for ``zh-hans``) and
+  uses ``nplurals=1``. Translate update as 更新 (noun and verb) and
+  Sites & Users as 站点与用户. Keep the role names Viewer, Operator and
+  Admin in English. Traditional Chinese (``zh-Hant``) has no catalog and
+  falls back to Simplified Chinese, which is preferable to English for
+  zh-TW users.
 
 Add a Language
 --------------
@@ -82,7 +93,8 @@ Add a Language
 #. Add the language to ``LANGUAGES`` in ``core/settings.py``. No migration is
    necessary, because ``UserProfile.language`` reads its choices from the
    setting.
-#. Create the catalog: ``mkdir -p server/django/locale/<lang>/LC_MESSAGES``,
+#. Create the catalog: ``mkdir -p server/django/locale/<locale>/LC_MESSAGES``,
+   where ``<locale>`` is Django's locale name (``zh_Hans`` for ``zh-hans``),
    then run ``make translations``. The scripts use every directory in
    ``server/django/locale``.
 #. Set the header (``Language``, ``Plural-Forms``), translate all entries,

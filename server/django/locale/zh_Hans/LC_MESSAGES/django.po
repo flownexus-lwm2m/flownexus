@@ -1,0 +1,2825 @@
+# Chinese (Simplified) translation of the flownexus UI.
+# SPDX-License-Identifier: Apache-2.0
+msgid ""
+msgstr ""
+"Project-Id-Version: flownexus\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-15 22:31+0000\n"
+"PO-Revision-Date: 2026-12-15 00:00+0000\n"
+"Last-Translator: flownexus contributors\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#, python-format
+msgid "%(count)d day"
+msgid_plural "%(count)d days"
+msgstr[0] "%(count)d 天"
+
+msgid "Package URI sent"
+msgstr "Package URI 已发送"
+
+msgid "Downloading"
+msgstr "正在下载"
+
+msgid "Downloaded"
+msgstr "已下载"
+
+msgid "Installing"
+msgstr "正在安装"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Idle"
+msgstr "空闲"
+
+msgid "Updating"
+msgstr "正在更新"
+
+msgid "Initial value"
+msgstr "初始值"
+
+msgid "Success"
+msgstr "成功"
+
+msgid "Not enough flash memory"
+msgstr "Flash 空间不足"
+
+msgid "Out of RAM"
+msgstr "内存不足"
+
+msgid "Connection lost during download"
+msgstr "下载过程中连接中断"
+
+msgid "Integrity check failure"
+msgstr "完整性校验失败"
+
+msgid "Unsupported package type"
+msgstr "不支持的包类型"
+
+msgid "Invalid URI"
+msgstr "无效的 URI"
+
+msgid "Firmware update failed"
+msgstr "Firmware 更新失败"
+
+msgid "Unsupported protocol"
+msgstr "不支持的协议"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Active"
+msgstr "活跃"
+
+msgid "Succeeded"
+msgstr "成功"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Cancelled"
+msgstr "已取消"
+
+msgid "The version cannot contain spaces."
+msgstr "版本号不能包含空格。"
+
+#, python-format
+msgid "Version %(version)s exists as a deleted image. Restore it instead."
+msgstr "版本 %(version)s 是已删除的 Image，请改为恢复它。"
+
+#, python-format
+msgid "Version %(version)s already exists."
+msgstr "版本 %(version)s 已存在。"
+
+msgid "The file is empty."
+msgstr "文件为空。"
+
+msgid "The file is larger than 1 MB."
+msgstr "文件大于 1 MB。"
+
+msgid "Choose a user without a membership."
+msgstr "请选择一个没有成员资格的用户。"
+
+msgid "Choose a user."
+msgstr "请选择用户。"
+
+msgid "Enter what the token is used for."
+msgstr "请输入该 Token 的用途。"
+
+msgid "A site with this name exists."
+msgstr "已存在同名站点。"
+
+msgid "Choose the source site."
+msgstr "请选择源站点。"
+
+msgid "Choose the destination site."
+msgstr "请选择目标站点。"
+
+msgid "Choose at least one endpoint."
+msgstr "请至少选择一个 Endpoint。"
+
+msgid "Choose a site other than the source."
+msgstr "请选择源站点以外的站点。"
+
+msgid "Choose a password you did not use here."
+msgstr "请选择一个此前未在此使用的密码。"
+
+msgid "Browser default"
+msgstr "浏览器默认"
+
+msgid ""
+"Firmware update resources (Object 5) are written by firmware updates, not by "
+"hand. Start or cancel an update on the Firmware tab."
+msgstr ""
+"Firmware 更新 Resource（Object 5）由 Firmware 更新写入，而非手动写入。请在 "
+"Firmware 标签页开始或取消更新。"
+
+msgid "Enter a whole number."
+msgstr "请输入整数。"
+
+msgid "Enter a whole number (Unix time in seconds)."
+msgstr "请输入整数（Unix 时间，单位秒）。"
+
+msgid "Enter a number."
+msgstr "请输入数字。"
+
+msgid "Choose true or false."
+msgstr "请选择 true 或 false。"
+
+msgid "Enter pairs of hex digits, for example 0a1b2c."
+msgstr "请输入成对的十六进制数字，例如 0a1b2c。"
+
+msgid "Enter a valid value."
+msgstr "请输入有效值。"
+
+msgid "This resource cannot be written."
+msgstr "此 Resource 无法写入。"
+
+msgid "Diagnostics"
+msgstr "诊断"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Endpoints"
+msgstr "Endpoints"
+
+msgid "Firmware"
+msgstr "Firmware"
+
+msgid "Operations"
+msgstr "Operations"
+
+msgid "Issues"
+msgstr "问题"
+
+msgid "Logs & Metrics"
+msgstr "Log 与指标"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Pending"
+msgstr "待处理"
+
+msgid "Confirmed"
+msgstr "已确认"
+
+msgid "Unconfirmed"
+msgstr "未确认"
+
+msgid "Write"
+msgstr "Write"
+
+msgid "Execute"
+msgstr "Execute"
+
+msgid "Firmware update steps"
+msgstr "Firmware 更新步骤"
+
+msgid "API"
+msgstr "API"
+
+#, python-format
+msgid "API token %(name)s"
+msgstr "API Token %(name)s"
+
+#, python-format
+msgid "%(name)s, %(role)s when the operation was created"
+msgstr "%(name)s，创建 Operation 时的角色为 %(role)s"
+
+msgid "System"
+msgstr "系统"
+
+msgid "Created by flownexus, not by a user"
+msgstr "由 flownexus 创建，而非用户"
+
+msgid "all sites"
+msgstr "所有站点"
+
+msgid "this site"
+msgstr "此站点"
+
+msgid "Other"
+msgstr "其他"
+
+#, python-format
+msgid "%(count)s older version"
+msgid_plural "%(count)s older versions"
+msgstr[0] "%(count)s 个更早的版本"
+
+msgid "Not reported"
+msgstr "未报告"
+
+#, python-format
+msgid "Reported in 3/0/3 by %(count)s endpoint in %(scope)s"
+msgid_plural "Reported in 3/0/3 by %(count)s endpoints in %(scope)s"
+msgstr[0] "在 %(scope)s 中，%(count)s 个 Endpoint 在 3/0/3 中报告了版本"
+
+msgid "Today"
+msgstr "今天"
+
+msgid " (so far)"
+msgstr " （截至目前）"
+
+#, python-format
+msgid "%(day)s%(suffix)s: %(count)s reading"
+msgid_plural "%(day)s%(suffix)s: %(count)s readings"
+msgstr[0] "%(day)s%(suffix)s：%(count)s 条读数"
+
+#, python-format
+msgid "%(count)s registered endpoint"
+msgid_plural "%(count)s registered endpoints"
+msgstr[0] "%(count)s 个已注册的 Endpoint"
+
+#, python-format
+msgid "%(count)s endpoint silent for more than 24 h"
+msgid_plural "%(count)s endpoints silent for more than 24 h"
+msgstr[0] "%(count)s 个 Endpoint 超过 24 小时无消息"
+
+msgid "Readings stored per day, last 7 days"
+msgstr "每日存储的读数，最近 7 天"
+
+#, python-format
+msgid "readings · %(recent)s of %(known)s reported in the last 24 h"
+msgstr "读数 · 最近 24 小时 %(known)s 个中有 %(recent)s 个已报告"
+
+#, python-format
+msgid "Readings per day: %(counts)s"
+msgstr "每日读数：%(counts)s"
+
+msgid "Failed updates (7 d)"
+msgstr "失败的更新（7 天）"
+
+#, python-format
+msgid "All %(count)s active"
+msgstr "全部 %(count)s 个均活跃"
+
+msgid "All updates"
+msgstr "所有更新"
+
+#, python-format
+msgid ""
+"%(active)s active · %(ok)s succeeded · %(failed)s failed in the last 7 days"
+msgstr "最近 7 天：%(active)s 个活跃 · %(ok)s 个成功 · %(failed)s 个失败"
+
+#, python-format
+msgid "success rate of %(count)s finished update"
+msgid_plural "success rate of %(count)s finished updates"
+msgstr[0] "%(count)s 个已完成更新的成功率"
+
+#, python-format
+msgid "%(count)s endpoint has failed or unconfirmed operations"
+msgid_plural "%(count)s endpoints have failed or unconfirmed operations"
+msgstr[0] "%(count)s 个 Endpoint 有失败或未确认的 Operation"
+
+msgid "Failed (7 d)"
+msgstr "失败（7 天）"
+
+msgid "Unconfirmed (7 d)"
+msgstr "未确认（7 天）"
+
+msgid "All operations"
+msgstr "所有 Operation"
+
+msgid "Writes and executes, last 7 days"
+msgstr "Write 和 Execute，最近 7 天"
+
+#, python-format
+msgid "confirmed of %(count)s completed operation"
+msgid_plural "confirmed of %(count)s completed operations"
+msgstr[0] "%(count)s 个已完成 Operation 中的已确认数"
+
+msgid "Firmware versions"
+msgstr "Firmware 版本"
+
+msgid "Telemetry activity"
+msgstr "遥测活动"
+
+msgid "Firmware updates"
+msgstr "Firmware 更新"
+
+msgid "Operations health"
+msgstr "Operation 健康状况"
+
+msgid "Online rate"
+msgstr "在线率"
+
+msgid "Share of reachable endpoints (online + sleeping) over time."
+msgstr "可达 Endpoint（在线 + 休眠）占比随时间的变化。"
+
+msgid "Crash rate"
+msgstr "崩溃率"
+
+msgid ""
+"Crashes per endpoint, once endpoints report them (device observability)."
+msgstr "每个 Endpoint 的崩溃次数（Endpoint 上报后，用于设备可观测性）。"
+
+msgid "Coredumps"
+msgstr "Coredump"
+
+msgid "Uploaded coredumps will be listed here."
+msgstr "上传的 Coredump 将列在此处。"
+
+msgid "Fleet metrics"
+msgstr "设备群指标"
+
+msgid "Distributions and trends of installation-specific metrics."
+msgstr "本安装实例特有指标的分布和趋势。"
+
+msgid "Show only endpoints that never registered"
+msgstr "仅显示从未注册的 Endpoint"
+
+msgid "All endpoints"
+msgstr "所有 Endpoint"
+
+#, python-format
+msgid "All endpoints in %(scope)s"
+msgstr "%(scope)s 中的所有 Endpoint"
+
+#, python-format
+msgid "%(count)s never registered"
+msgid_plural "%(count)s never registered"
+msgstr[0] "%(count)s 个从未注册"
+
+msgid "Anomalies"
+msgstr "异常"
+
+msgid ""
+"Endpoints that need attention: failed firmware update. Independent of the "
+"connection state."
+msgstr "需要关注的 Endpoint：Firmware 更新失败。与连接状态无关。"
+
+#, python-format
+msgid "%(count)s failed update"
+msgid_plural "%(count)s failed updates"
+msgstr[0] "%(count)s 个失败的更新"
+
+msgid "None"
+msgstr "无"
+
+msgid "Fleet"
+msgstr "设备群"
+
+msgid "All sites (read-only)."
+msgstr "所有站点（只读）。"
+
+msgid "Select a site to make changes."
+msgstr "选择一个站点以进行更改。"
+
+msgid "Breadcrumb"
+msgstr "面包屑导航"
+
+msgid "Start update…"
+msgstr "开始更新…"
+
+msgid "Reboot"
+msgstr "重启"
+
+msgid "Site"
+msgstr "站点"
+
+msgid "No site"
+msgstr "无站点"
+
+msgid "Not reported by the device (3/0/3 is empty)"
+msgstr "设备未报告（3/0/3 为空）"
+
+msgid "Endpoint sections"
+msgstr "Endpoint 栏目"
+
+#, python-format
+msgid "%(count)s pending operation"
+msgid_plural "%(count)s pending operations"
+msgstr[0] "%(count)s 个待处理 Operation"
+
+msgid "Placeholder: planned, no content yet"
+msgstr "占位：已规划，暂无内容"
+
+msgid "Soon"
+msgstr "即将推出"
+
+msgid "Reboot the endpoint?"
+msgstr "重启该 Endpoint？"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Endpoint"
+msgstr "Endpoint"
+
+msgid "Executes"
+msgstr "Execute 操作"
+
+msgid "Sent at the next wake-up."
+msgstr "将在下次唤醒时发送。"
+
+msgid "Sent when the endpoint registers."
+msgstr "将在 Endpoint 注册时发送。"
+
+msgid "A firmware update is in progress. A reboot can interrupt it."
+msgstr "有 Firmware 更新正在进行。重启可能会中断它。"
+
+msgid "Cancel"
+msgstr "取消"
+
+#, python-format
+msgid "The update to %(version)s failed"
+msgstr "更新到 %(version)s 失败"
+
+msgid "The endpoint reported no reason."
+msgstr "Endpoint 未报告原因。"
+
+msgid "Retry…"
+msgstr "重试…"
+
+msgid "Installed firmware"
+msgstr "已安装的 Firmware"
+
+msgid "Version"
+msgstr "版本"
+
+msgid "Newest image"
+msgstr "最新 Image"
+
+msgid "installed"
+msgstr "已安装"
+
+msgid "No firmware images uploaded"
+msgstr "尚未上传 Firmware Image"
+
+msgid "Active update"
+msgstr "活跃更新"
+
+msgid "Queued. The package URI is sent at the next wake-up."
+msgstr "已排队。Package URI 将在下次唤醒时发送。"
+
+msgid "Queued. The package URI is sent when the endpoint registers."
+msgstr "已排队。Package URI 将在 Endpoint 注册时发送。"
+
+msgid "Queued. The package URI is being sent."
+msgstr "已排队。Package URI 正在发送。"
+
+msgid "Update steps"
+msgstr "更新步骤"
+
+msgid "Target"
+msgstr "目标"
+
+msgid "From"
+msgstr "从"
+
+msgid "Started"
+msgstr "开始时间"
+
+msgid "Last change"
+msgstr "最后变更"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Result"
+msgstr "结果"
+
+msgid "Started by"
+msgstr "发起人"
+
+msgid "Cancel update…"
+msgstr "取消更新…"
+
+msgid "Update history"
+msgstr "更新历史"
+
+msgid "LwM2M view"
+msgstr "LwM2M 视图"
+
+msgid "Current"
+msgstr "当前"
+
+msgid "History"
+msgstr "历史"
+
+msgid ""
+"Every value the endpoint reported, newest first. Timestamped values (LwM2M "
+"Send) show the device time."
+msgstr ""
+"Endpoint 报告的所有值，最新在前。带时间戳的值（LwM2M Send）显示设备时间。"
+
+msgid ""
+"The last reported value of each resource. Write and Execute are queued as "
+"operations."
+msgstr "每个 Resource 最后报告的值。Write 和 Execute 将作为 Operation 排队。"
+
+msgid "Endpoint not found"
+msgstr "未找到 Endpoint"
+
+msgid "It does not exist, or it belongs to a site you cannot see."
+msgstr "它不存在，或属于你无法查看的站点。"
+
+msgid "Back to endpoints"
+msgstr "返回 Endpoints"
+
+msgid "Never registered"
+msgstr "从未注册"
+
+msgid "Not reported by the device"
+msgstr "设备未报告"
+
+msgid "Registration"
+msgstr "Registration"
+
+msgid "Registered since"
+msgstr "注册时间"
+
+msgid "Lifetime"
+msgstr "Lifetime"
+
+#, python-format
+msgid "%(count)s second"
+msgid_plural "%(count)s seconds"
+msgstr[0] "%(count)s 秒"
+
+msgid "Lifetime expires"
+msgstr "Lifetime 到期时间"
+
+#, python-format
+msgid "Expired %(time)s"
+msgstr "已于 %(time)s 过期"
+
+#, python-format
+msgid "%(time)s, within the grace period"
+msgstr "%(time)s，在宽限期内"
+
+msgid "Not registered, or no lifetime reported"
+msgstr "未注册，或未报告 Lifetime"
+
+msgid "Binding"
+msgstr "Binding"
+
+msgid "Last seen"
+msgstr "最后活动时间"
+
+msgid "Device"
+msgstr "设备"
+
+msgid "No device information yet. The endpoint reports it when it registers."
+msgstr "暂无设备信息。Endpoint 会在注册时报告。"
+
+msgid "Latest values"
+msgstr "最新值"
+
+#, python-format
+msgid ""
+"Application objects. Device, connectivity and firmware objects are in <a "
+"href=\"%(url)s\">LwM2M</a>."
+msgstr ""
+"应用 Object。设备、连接和 Firmware Object 位于 <a href=\"%(url)s\">LwM2M</"
+"a>。"
+
+msgid "View history"
+msgstr "查看历史"
+
+msgid "Resource"
+msgstr "Resource"
+
+msgid "Value"
+msgstr "值"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "Updated"
+msgstr "更新时间"
+
+#, python-format
+msgid "Object %(id)s"
+msgstr "Object %(id)s"
+
+msgid "No application data yet"
+msgstr "暂无应用数据"
+
+msgid ""
+"Values appear here once the endpoint reports application objects, for "
+"example sensor readings."
+msgstr "Endpoint 报告应用 Object（例如传感器读数）后，值会显示在此处。"
+
+msgid "No endpoints in your sites yet"
+msgstr "你的站点中还没有 Endpoint"
+
+msgid "No endpoints in this site yet"
+msgstr "此站点中还没有 Endpoint"
+
+msgid ""
+"New endpoints join the default site when they register. A superuser, or an "
+"Admin of both sites, moves them here."
+msgstr ""
+"新 Endpoint 注册时会加入默认站点。Superuser 或两个站点的 Admin 可将它们移到这"
+"里。"
+
+msgid "Move endpoints"
+msgstr "移动 Endpoint"
+
+msgid "Filter endpoints"
+msgstr "筛选 Endpoint"
+
+msgid "Filter by name"
+msgstr "按名称筛选"
+
+msgid "All firmware"
+msgstr "所有 Firmware"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Reset filters"
+msgstr "重置筛选"
+
+#, python-format
+msgid "%(shown)s of %(total)s endpoint"
+msgid_plural "%(shown)s of %(total)s endpoints"
+msgstr[0] "%(total)s 个 Endpoint 中的 %(shown)s 个"
+
+#, python-format
+msgid "%(total)s endpoint"
+msgid_plural "%(total)s endpoints"
+msgstr[0] "%(total)s 个 Endpoint"
+
+#, python-format
+msgid "Export the %(total)s endpoint in this list as CSV"
+msgid_plural "Export the %(total)s endpoints in this list as CSV"
+msgstr[0] "将列表中这 %(total)s 个 Endpoint 导出为 CSV"
+
+msgid "Export CSV"
+msgstr "导出 CSV"
+
+msgid "Move endpoints to another site"
+msgstr "将 Endpoint 移动到其他站点"
+
+#, python-format
+msgid ""
+"Selected endpoints of %(site)s: <strong data-fleet-picked-count></strong>"
+msgstr "%(site)s 中已选的 Endpoint：<strong data-fleet-picked-count></strong>"
+
+msgid "To"
+msgstr "到"
+
+msgid "Choose a site"
+msgstr "选择站点"
+
+msgid "Sites in which you are an Admin."
+msgstr "你是 Admin 的站点。"
+
+#, python-format
+msgid ""
+"Members of the chosen site get access to the endpoints and their stored "
+"data; members of %(site)s lose it. Running firmware updates continue."
+msgstr ""
+"所选站点的成员将获得这些 Endpoint 及其存储数据的访问权限；%(site)s 的成员将失"
+"去该权限。正在进行的 Firmware 更新会继续。"
+
+msgid "Firmware sections"
+msgstr "Firmware 栏目"
+
+#, python-format
+msgid "%(count)s active update"
+msgid_plural "%(count)s active updates"
+msgstr[0] "%(count)s 个活跃更新"
+
+#, python-format
+msgid ""
+"Images are shared by all sites. \"Installed on\" counts endpoints in "
+"%(scope)s."
+msgstr "Image 由所有站点共享。“安装于”统计 %(scope)s 中的 Endpoint。"
+
+msgid "No firmware images yet"
+msgstr "暂无 Firmware Image"
+
+msgid ""
+"Upload a signed image to update endpoints over the air. Images are shared by "
+"all sites."
+msgstr "上传已签名的 Image 以无线更新 Endpoint。Image 由所有站点共享。"
+
+msgid "Upload image…"
+msgstr "上传 Image…"
+
+msgid "Filter images"
+msgstr "筛选 Image"
+
+msgid "Filter by version"
+msgstr "按版本筛选"
+
+msgid "Show deleted"
+msgstr "显示已删除"
+
+#, python-format
+msgid "%(shown)s of %(total)s image"
+msgid_plural "%(shown)s of %(total)s images"
+msgstr[0] "%(total)s 个 Image 中的 %(shown)s 个"
+
+#, python-format
+msgid "%(total)s image"
+msgid_plural "%(total)s images"
+msgstr[0] "%(total)s 个 Image"
+
+#, python-format
+msgid "Endpoints in %(scope)s that report the version (3/0/3)"
+msgstr "%(scope)s 中报告该版本（3/0/3）的 Endpoint"
+
+msgid "Installed on"
+msgstr "安装于"
+
+msgid "Size"
+msgstr "大小"
+
+msgid "Uploaded"
+msgstr "上传时间"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Deleted: hidden from new updates; the update history keeps it"
+msgstr "已删除：不会用于新的更新；更新历史仍保留它"
+
+msgid "Deleted"
+msgstr "已删除"
+
+#, python-format
+msgid "%(count)s endpoint"
+msgid_plural "%(count)s endpoints"
+msgstr[0] "%(count)s 个 Endpoint"
+
+#, python-format
+msgid "No endpoint in %(scope)s reports this version"
+msgstr "%(scope)s 中没有 Endpoint 报告此版本"
+
+#, python-format
+msgid "%(count)s updating"
+msgid_plural "%(count)s updating"
+msgstr[0] "%(count)s 个正在更新"
+
+#, python-format
+msgid "%(count)s byte"
+msgid_plural "%(count)s bytes"
+msgstr[0] "%(count)s 字节"
+
+msgid "The image file is missing"
+msgstr "Image 文件缺失"
+
+#, python-format
+msgid "Start update to %(version)s"
+msgstr "开始更新到 %(version)s"
+
+msgid "Delete image"
+msgstr "删除 Image"
+
+#, python-format
+msgid "Delete image %(version)s"
+msgstr "删除 Image %(version)s"
+
+#, python-format
+msgid "Restore image %(version)s"
+msgstr "恢复 Image %(version)s"
+
+msgid "Restore"
+msgstr "恢复"
+
+msgid "No images match this filter"
+msgstr "没有符合此筛选条件的 Image"
+
+msgid "Try another version, or reset the filter."
+msgstr "请尝试其他版本，或重置筛选条件。"
+
+msgid "No usable firmware images"
+msgstr "没有可用的 Firmware Image"
+
+#, python-format
+msgid ""
+"%(count)s image is deleted. Upload a new image, or show the deleted ones to "
+"restore one."
+msgid_plural ""
+"%(count)s images are deleted. Upload a new image, or show the deleted ones "
+"to restore one."
+msgstr[0] ""
+"已删除 %(count)s 个 Image。请上传新 Image，或显示已删除的 Image 以恢复。"
+
+msgid "Staged rollouts are not available yet"
+msgstr "分阶段 Rollout 尚不可用"
+
+msgid ""
+"A rollout will update many endpoints in waves and stop on its own when "
+"updates start to fail. Until then, start updates per endpoint in Updates."
+msgstr ""
+"Rollout 将分批更新多个 Endpoint，并在更新开始失败时自动停止。在此之前，请在更"
+"新中为每个 Endpoint 启动更新。"
+
+msgid "Go to Updates"
+msgstr "前往更新"
+
+#, python-format
+msgid "%(count)s update failed in the last 7 days"
+msgid_plural "%(count)s updates failed in the last 7 days"
+msgstr[0] "最近 7 天有 %(count)s 个更新失败"
+
+#, python-format
+msgid ""
+"The endpoint still runs its previous firmware and counts as an anomaly on "
+"the Endpoints page."
+msgid_plural ""
+"These %(count)s endpoints still run their previous firmware and count as "
+"anomalies on the Endpoints page."
+msgstr[0] ""
+"这 %(count)s 个 Endpoint 仍运行此前的 Firmware，并被视为 Endpoints 页面上的异"
+"常。"
+
+msgid "Show failed"
+msgstr "显示失败"
+
+msgid "Filter updates"
+msgstr "筛选更新"
+
+msgid "Filter by endpoint or version"
+msgstr "按 Endpoint 或版本筛选"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "All statuses"
+msgstr "所有状态"
+
+msgid "Target image"
+msgstr "目标 Image"
+
+msgid "All targets"
+msgstr "所有目标"
+
+#, python-format
+msgid "%(total)s update"
+msgid_plural "%(total)s updates"
+msgstr[0] "%(total)s 个更新"
+
+msgid "No firmware updates yet"
+msgstr "暂无 Firmware 更新"
+
+#, python-format
+msgid ""
+"Updates started for endpoints in %(scope)s are listed here, with their "
+"progress and result."
+msgstr "为 %(scope)s 中 Endpoint 启动的更新将列在此处，包含进度和结果。"
+
+msgid ""
+"There are no endpoints here yet. Updates appear once endpoints have "
+"registered and an update was started."
+msgstr "此处还没有 Endpoint。Endpoint 注册并启动更新后，更新会出现在这里。"
+
+msgid "Counts come from the fleet summary, recomputed at most every 10 to 30 s"
+msgstr "计数来自设备群摘要，最多每 10 到 30 秒重新计算一次"
+
+msgid "As of"
+msgstr "截至"
+
+#, python-format
+msgid ""
+"Writes, executes, and firmware update steps sent to endpoints in %(scope)s, "
+"with who created them."
+msgstr ""
+"发送到 %(scope)s 中 Endpoint 的 Write、Execute 和 Firmware 更新步骤，以及创建"
+"者。"
+
+msgid "Operation summary"
+msgstr "Operation 摘要"
+
+msgid "Firmware versions view"
+msgstr "Firmware 版本视图"
+
+msgid "Over time"
+msgstr "随时间变化"
+
+msgid "Firmware version history is not available yet"
+msgstr "Firmware 版本历史尚不可用"
+
+msgid "Firmware version share over time needs the fleet time series registry."
+msgstr "Firmware 版本占比随时间变化需要设备群时间序列登记表。"
+
+msgid "Firmware versions, newest first"
+msgstr "Firmware 版本，最新在前"
+
+#, python-format
+msgid "Show endpoints with %(label)s"
+msgstr "显示具有 %(label)s 的 Endpoint"
+
+msgid "Newest version reported in this scope"
+msgstr "此范围内报告的最新版本"
+
+msgid "newest"
+msgstr "最新"
+
+msgid "No operations in the last 7 days"
+msgstr "最近 7 天没有 Operation"
+
+msgid "No update finished in the last 7 days."
+msgstr "最近 7 天没有完成的更新。"
+
+msgid "Version before the update is unknown"
+msgstr "更新前的版本未知"
+
+msgid "Customer apps only, no fleet UI"
+msgstr "仅客户应用，不含设备群 UI"
+
+msgid "Apps only"
+msgstr "仅应用"
+
+msgid "Cancel the update?"
+msgstr "取消更新？"
+
+#, python-format
+msgid ""
+"The update of <strong class=\"text-break\" data-fleet-"
+"text=\"endpoint\">%(name)s</strong> to <span class=\"fnx-code\" data-fleet-"
+"text=\"target\">%(version)s</span> stops. flownexus does not send further "
+"update steps."
+msgstr ""
+"将 <strong class=\"text-break\" data-fleet-text=\"endpoint\">%(name)s</"
+"strong> 更新到 <span class=\"fnx-code\" data-fleet-"
+"text=\"target\">%(version)s</span> 的过程将停止。flownexus 不会发送后续更新步"
+"骤。"
+
+msgid "A device that already downloaded the image can still install it."
+msgstr "已下载 Image 的设备仍可安装它。"
+
+msgid "Keep update"
+msgstr "保留更新"
+
+msgid "Cancel update"
+msgstr "取消更新"
+
+#, python-format
+msgid "%%(count)s selected"
+msgstr "已选择 %%(count)s 个"
+
+msgid "Export selected"
+msgstr "导出所选"
+
+msgid "Move to site…"
+msgstr "移动到站点…"
+
+msgid "Clear selection"
+msgstr "清除选择"
+
+msgid "Select all endpoints on this page"
+msgstr "选择此页面上的所有 Endpoint"
+
+msgid "Open"
+msgstr "打开"
+
+#, python-format
+msgid "Select %(name)s"
+msgstr "选择 %(name)s"
+
+msgid "Never seen: the endpoint has not registered yet"
+msgstr "从未发现：Endpoint 尚未注册"
+
+msgid "No endpoints match these filters"
+msgstr "没有符合这些筛选条件的 Endpoint"
+
+msgid "Try another search or filter, or reset the filters."
+msgstr "请尝试其他搜索或筛选条件，或重置筛选。"
+
+msgid "Upload firmware image"
+msgstr "上传 Firmware Image"
+
+msgid ""
+"Exactly the version the endpoint reports in 3/0/3 after the update. "
+"flownexus compares both to confirm the update."
+msgstr ""
+"与更新后 Endpoint 在 3/0/3 中报告的版本完全一致。flownexus 会比较两者以确认更"
+"新。"
+
+msgid "Image file"
+msgstr "Image 文件"
+
+msgid ""
+"Signed image, at most 1 MB. Endpoints download it through the package URI "
+"(5/0/1)."
+msgstr "已签名的 Image，最大 1 MB。Endpoint 通过 Package URI（5/0/1）下载。"
+
+msgid "Upload"
+msgstr "上传"
+
+msgid "Delete image <span data-fleet-text=\"version\"></span>?"
+msgstr "删除 Image <span data-fleet-text=\"version\"></span>？"
+
+msgid ""
+"New updates can no longer use <span class=\"fnx-code\" data-fleet-"
+"text=\"version\"></span>. Its update history stays, and a superuser can "
+"restore it with \"Show deleted\"."
+msgstr ""
+"新的更新将无法再使用 <span class=\"fnx-code\" data-fleet-text=\"version\"></"
+"span>。其更新历史仍保留，Superuser 可通过“显示已删除”恢复它。"
+
+msgid ""
+"An active update uses <span class=\"fnx-code\" data-fleet-text=\"version\"></"
+"span>"
+msgstr ""
+"有活跃更新正在使用 <span class=\"fnx-code\" data-fleet-text=\"version\"></"
+"span>"
+
+msgid ""
+"<span data-fleet-text=\"active\"></span> active updates use <span "
+"class=\"fnx-code\" data-fleet-text=\"version\"></span>"
+msgstr ""
+"有 <span data-fleet-text=\"active\"></span> 个活跃更新正在使用 <span "
+"class=\"fnx-code\" data-fleet-text=\"version\"></span>"
+
+msgid ""
+"Delete it when they have finished or are cancelled. Images are shared, so "
+"updates in every site count."
+msgstr ""
+"请等待它们完成或取消后再删除。Image 由各站点共享，因此所有站点的更新都计入。"
+
+msgid "View active updates"
+msgstr "查看活跃更新"
+
+msgid "View active updates in all sites"
+msgstr "查看所有站点中的活跃更新"
+
+msgid "Filter resources"
+msgstr "筛选 Resource"
+
+msgid "Filter by path or name"
+msgstr "按路径或名称筛选"
+
+#, python-format
+msgid "%(shown)s of %(total)s resource"
+msgid_plural "%(shown)s of %(total)s resources"
+msgstr[0] "%(total)s 个 Resource 中的 %(shown)s 个"
+
+#, python-format
+msgid "%(total)s resource"
+msgid_plural "%(total)s resources"
+msgstr[0] "%(total)s 个 Resource"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Executable resource: it has no value"
+msgstr "可执行 Resource：它没有值"
+
+#, python-format
+msgid "%(count)s instance"
+msgid_plural "%(count)s instances"
+msgstr[0] "%(count)s 个 Instance"
+
+#, python-format
+msgid "%(count)s resource"
+msgid_plural "%(count)s resources"
+msgstr[0] "%(count)s 个 Resource"
+
+msgid "Firmware update resources are written by firmware updates, not by hand."
+msgstr "Firmware 更新 Resource 由 Firmware 更新写入，而非手动写入。"
+
+msgid "Open the Firmware tab"
+msgstr "打开 Firmware 标签页"
+
+#, python-format
+msgid "Instance %(id)s"
+msgstr "Instance %(id)s"
+
+#, python-format
+msgid "Write %(name)s (%(path)s)"
+msgstr "Write %(name)s (%(path)s)"
+
+#, python-format
+msgid "Execute %(name)s (%(path)s)"
+msgstr "Execute %(name)s (%(path)s)"
+
+#, python-format
+msgid "History of %(name)s (%(path)s)"
+msgstr "%(name)s (%(path)s) 的历史"
+
+msgid "No resources match"
+msgstr "没有匹配的 Resource"
+
+msgid "Try another path, for example /3/0, or a resource name."
+msgstr "请尝试其他路径（例如 /3/0）或 Resource 名称。"
+
+msgid "No values yet"
+msgstr "暂无值"
+
+msgid "The endpoint has not registered, so it has not reported any resources."
+msgstr "Endpoint 尚未注册，因此尚未报告任何 Resource。"
+
+msgid "The endpoint has not reported any resources."
+msgstr "Endpoint 尚未报告任何 Resource。"
+
+msgid "Write resource"
+msgstr "Write Resource"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "Current value"
+msgstr "当前值"
+
+msgid "New value"
+msgstr "新值"
+
+msgid "Whole number."
+msgstr "整数。"
+
+msgid "Number, for example 21.5."
+msgstr "数字，例如 21.5。"
+
+msgid "Unix time in seconds."
+msgstr "Unix 时间（秒）。"
+
+msgid "Hex string, for example 0a1b2c."
+msgstr "十六进制字符串，例如 0a1b2c。"
+
+msgid "Text."
+msgstr "文本。"
+
+msgid "The endpoint is sleeping. The write is sent at its next wake-up."
+msgstr "Endpoint 处于休眠状态。Write 将在下次唤醒时发送。"
+
+msgid "The endpoint is not registered. The write is sent when it registers."
+msgstr "Endpoint 尚未注册。Write 将在其注册时发送。"
+
+msgid "Execute the resource?"
+msgstr "Execute 此 Resource？"
+
+msgid "A firmware update is in progress. This can interrupt it."
+msgstr "有 Firmware 更新正在进行。这可能会中断更新。"
+
+msgid "Filter history"
+msgstr "筛选历史"
+
+msgid "Filter by path, for example /3/0"
+msgstr "按路径筛选，例如 /3/0"
+
+msgid "Filter by LwM2M path"
+msgstr "按 LwM2M 路径筛选"
+
+#, python-format
+msgid "Only %(path)s"
+msgstr "仅 %(path)s"
+
+msgid "No values match these filters"
+msgstr "没有符合这些筛选条件的值"
+
+msgid "Try another path or period, or reset the filters."
+msgstr "请尝试其他路径或时间段，或重置筛选。"
+
+msgid "Values appear here once the endpoint reports resources."
+msgstr "Endpoint 报告 Resource 后，值会显示在此处。"
+
+msgid "Filter operations"
+msgstr "筛选 Operation"
+
+msgid "Filter by actor"
+msgstr "按操作人筛选"
+
+msgid "All types"
+msgstr "所有类型"
+
+#, python-format
+msgid "%(total)s operation"
+msgid_plural "%(total)s operations"
+msgstr[0] "%(total)s 个 Operation"
+
+msgid "Actor"
+msgstr "操作人"
+
+msgid "Created"
+msgstr "创建时间"
+
+msgid "Not confirmed by the endpoint"
+msgstr "Endpoint 未确认"
+
+msgid "No operations match these filters"
+msgstr "没有符合这些筛选条件的 Operation"
+
+msgid ""
+"Try another status, type, endpoint, period, or actor, or reset the filters."
+msgstr "请尝试其他状态、类型、Endpoint、时间段或操作人，或重置筛选。"
+
+msgid "Try another status, type, period, or actor, or reset the filters."
+msgstr "请尝试其他状态、类型、时间段或操作人，或重置筛选。"
+
+msgid "No operations yet"
+msgstr "暂无 Operation"
+
+msgid ""
+"Writes, executes, and firmware update steps appear here once they are queued."
+msgstr "Write、Execute 和 Firmware 更新步骤在排队后会显示在此处。"
+
+msgid "Create site"
+msgstr "创建站点"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Hamburg Depot"
+msgstr "汉堡仓库"
+
+msgid "A location or organizational unit, for example a plant or depot."
+msgstr "位置或组织单位，例如工厂或仓库。"
+
+msgid "Description"
+msgstr "描述"
+
+msgid "(optional)"
+msgstr "（可选）"
+
+msgid "Edit site"
+msgstr "编辑站点"
+
+msgid ""
+"Endpoints, members and API tokens stay. The API reports the new name, so "
+"update scripts that use the old one."
+msgstr ""
+"Endpoint、成员和 API Token 保持不变。API 会报告新名称，因此请更新使用旧名称的"
+"脚本。"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Create user"
+msgstr "创建用户"
+
+msgid "Username"
+msgstr "用户名"
+
+msgid "Email"
+msgstr "邮箱"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Repeat password"
+msgstr "重复密码"
+
+msgid ""
+"At least 8 characters, not only digits, not a common password. Share it with "
+"the user on a separate channel; they change it in their profile."
+msgstr ""
+"至少 8 个字符，不能仅为数字，也不能是常见密码。请通过单独渠道将其告知用户；用"
+"户可在个人资料中修改。"
+
+msgid "First membership"
+msgstr "初始成员资格"
+
+msgid "No site yet"
+msgstr "暂无站点"
+
+msgid "Role"
+msgstr "角色"
+
+msgid "Fleet UI access"
+msgstr "设备群 UI 访问"
+
+msgid "Site admins can add the user to their sites later."
+msgstr "站点 Admin 之后可以将该用户添加到其站点。"
+
+msgid "Superuser"
+msgstr "Superuser"
+
+msgid ""
+"Full access to every site, to Sites & Users, and to the Django admin, "
+"without a membership."
+msgstr "无需成员资格即可完全访问所有站点、站点与用户和 Django admin。"
+
+msgid "Make <span data-fleet-text=\"member\"></span> a superuser?"
+msgstr "将 <span data-fleet-text=\"member\"></span> 设为 Superuser？"
+
+msgid ""
+"<strong class=\"text-break\" data-fleet-text=\"member\"></strong> gets full "
+"access to every site, to Sites &amp; Users, and to the Django admin, and can "
+"grant and revoke superuser rights."
+msgstr ""
+"<strong class=\"text-break\" data-fleet-text=\"member\"></strong> 将获得所有"
+"站点、站点与用户和 Django admin 的完全访问权限，并可授予和撤销 Superuser 权"
+"限。"
+
+msgid "Make superuser"
+msgstr "设为 Superuser"
+
+msgid "Revoke superuser rights of <span data-fleet-text=\"member\"></span>?"
+msgstr "撤销 <span data-fleet-text=\"member\"></span> 的 Superuser 权限？"
+
+msgid ""
+"<strong class=\"text-break\" data-fleet-text=\"member\"></strong> keeps the "
+"account and only the access of their site memberships."
+msgstr ""
+"<strong class=\"text-break\" data-fleet-text=\"member\"></strong> 将保留账"
+"户，但仅保留其站点成员资格对应的访问权限。"
+
+msgid "Revoke"
+msgstr "撤销"
+
+msgid "Filter endpoints by name"
+msgstr "按名称筛选 Endpoint"
+
+msgid "Select all shown"
+msgstr "选择所有显示项"
+
+msgid ""
+"Members of <strong data-st-move-text=\"to\"></strong> get access to the "
+"endpoints and their stored data; members of <strong data-st-move-"
+"text=\"from\"></strong> lose it. Running firmware updates continue."
+msgstr ""
+"<strong data-st-move-text=\"to\"></strong> 的成员将获得这些 Endpoint 及其存储"
+"数据的访问权限；<strong data-st-move-text=\"from\"></strong> 的成员将失去该权"
+"限。正在进行的 Firmware 更新会继续。"
+
+msgid "Start firmware update"
+msgstr "启动 Firmware 更新"
+
+msgid "Installed"
+msgstr "已安装"
+
+msgid "Choose an endpoint"
+msgstr "选择 Endpoint"
+
+#, python-format
+msgid "%(name)s · update running"
+msgstr "%(name)s · 更新进行中"
+
+msgid "Choose an endpoint."
+msgstr "请选择 Endpoint。"
+
+msgid ""
+"One endpoint per update. Endpoints with a running update cannot be selected."
+msgstr "每次更新一个 Endpoint。有更新正在运行的 Endpoint 无法选择。"
+
+msgid ""
+"An update is already running for this endpoint. Cancel it or wait until it "
+"ends."
+msgstr "此 Endpoint 已有正在运行的更新。请取消它或等待其结束。"
+
+msgid "Firmware image"
+msgstr "Firmware Image"
+
+msgid "(installed)"
+msgstr "（已安装）"
+
+#, python-format
+msgid "%(version)s (installed)"
+msgstr "%(version)s（已安装）"
+
+msgid "Images that are not deleted, newest version first."
+msgstr "未删除的 Image，最新版本在前。"
+
+msgid ""
+"Every image is already installed on this endpoint. Upload a newer image "
+"first."
+msgstr "所有 Image 均已安装在此 Endpoint 上。请先上传更新的 Image。"
+
+msgid "The endpoint is sleeping. The update starts at its next wake-up."
+msgstr "Endpoint 处于休眠状态。更新将在下次唤醒时开始。"
+
+msgid "The endpoint is not registered. The update starts when it registers."
+msgstr "Endpoint 尚未注册。更新将在其注册时开始。"
+
+msgid ""
+"No usable firmware images. A superuser can upload one on the Firmware page."
+msgstr "没有可用的 Firmware Image。Superuser 可在 Firmware 页面上传。"
+
+msgid "Start update"
+msgstr "开始更新"
+
+msgid "Endpoint summary"
+msgstr "Endpoint 摘要"
+
+msgid "Connection state"
+msgstr "连接状态"
+
+msgid "Completed"
+msgstr "已完成"
+
+msgid "Not completed"
+msgstr "未完成"
+
+msgid "Image deleted since"
+msgstr "Image 此后已删除"
+
+#, python-format
+msgid "Retry update of %(name)s to %(version)s"
+msgstr "重试更新 %(name)s 到 %(version)s"
+
+#, python-format
+msgid "Cancel update of %(name)s to %(version)s"
+msgstr "取消 %(name)s 到 %(version)s 的更新"
+
+msgid "Cancel…"
+msgstr "取消…"
+
+msgid "No updates match these filters"
+msgstr "没有符合这些筛选条件的更新"
+
+msgid "Try another status, target, or period, or reset the filters."
+msgstr "请尝试其他状态、目标或时间段，或重置筛选。"
+
+msgid "No earlier updates"
+msgstr "没有更早的更新"
+
+msgid "Finished, failed, and cancelled updates appear here."
+msgstr "已完成、失败和已取消的更新会显示在此处。"
+
+msgid "You"
+msgstr "你"
+
+msgid "Access to every site, including Sites & Users"
+msgstr "可访问所有站点，包括站点与用户"
+
+msgid "Profile"
+msgstr "个人资料"
+
+msgid "Account"
+msgstr "账户"
+
+msgid "No email address"
+msgstr "无邮箱地址"
+
+msgid "User"
+msgstr "用户"
+
+msgid "Member since"
+msgstr "加入时间"
+
+msgid "Time zone"
+msgstr "时区"
+
+msgid "From your profile. All times use it; UTC is in the tooltips."
+msgstr "来自你的个人资料。所有时间均使用它；提示中显示 UTC 时间。"
+
+msgid "From your browser. All times use it; UTC is in the tooltips."
+msgstr "来自你的浏览器。所有时间均使用它；提示中显示 UTC 时间。"
+
+msgid "A superuser changes the username and email address."
+msgstr "Superuser 可修改用户名和邮箱地址。"
+
+msgid "Change password"
+msgstr "修改密码"
+
+msgid "Current password"
+msgstr "当前密码"
+
+msgid "New password"
+msgstr "新密码"
+
+msgid ""
+"At least 8 characters, not only digits, not a common password, not similar "
+"to your username."
+msgstr "至少 8 个字符，不能仅为数字，不能是常见密码，也不能与用户名相似。"
+
+msgid "Repeat new password"
+msgstr "重复新密码"
+
+msgid "You stay signed in here; other sessions end."
+msgstr "你在此处保持登录；其他会话将结束。"
+
+msgid "Language and time zone"
+msgstr "语言和时区"
+
+msgid "Language"
+msgstr "语言"
+
+msgid "Browser default follows the language setting of your browser."
+msgstr "浏览器默认跟随浏览器语言设置。"
+
+msgid ""
+"Used for displayed times and date filters. Browser default uses the time "
+"zone of this device."
+msgstr "用于显示的时间和日期筛选。浏览器默认使用此设备的时区。"
+
+msgid "Dates and numbers keep the format of your browser."
+msgstr "日期和数字保持浏览器的格式。"
+
+msgid "Sites and roles"
+msgstr "站点与角色"
+
+msgid ""
+"As a superuser you can open every site, also without a membership, and "
+"manage sites, users and firmware images."
+msgstr ""
+"作为 Superuser，你可以打开所有站点（无需成员资格），并管理站点、用户和 "
+"Firmware Image。"
+
+msgid "Access"
+msgstr "访问"
+
+#, python-format
+msgid "Open %(site)s"
+msgstr "打开 %(site)s"
+
+msgid "You are not a member of any site yet"
+msgstr "你尚未成为任何站点的成员"
+
+msgid "Ask an admin of the site you work with to add you."
+msgstr "请让你所在站点的 Admin 将你添加进去。"
+
+msgid ""
+"The admins of each site assign the roles. Viewer reads, Operator also "
+"changes endpoints, Admin also manages members and API tokens."
+msgstr ""
+"各站点的 Admin 分配角色。Viewer 可读取，Operator 还可更改 Endpoint，Admin 还"
+"可管理成员和 API Token。"
+
+msgid "The audit log is not available here yet"
+msgstr "审计 Log 在此处尚不可用"
+
+msgid ""
+"flownexus already records sign-ins, role changes, API tokens, firmware "
+"uploads and operations. This tab will list them for the site."
+msgstr ""
+"flownexus 已记录登录、角色变更、API Token、Firmware 上传和 Operation。此标签"
+"页将按站点列出它们。"
+
+msgid "Settings sections"
+msgstr "设置栏目"
+
+#, python-format
+msgid "%(count)s endpoint in the default site"
+msgid_plural "%(count)s endpoints in the default site"
+msgstr[0] "默认站点中有 %(count)s 个 Endpoint"
+
+msgid "Settings need the Admin role"
+msgstr "设置需要 Admin 角色"
+
+#, python-format
+msgid ""
+"Admins manage the members and API tokens of a site. Ask an admin of "
+"%(scope)s for access."
+msgstr ""
+"Admin 管理站点的成员和 API Token。请向 %(scope)s 的 Admin 申请访问权限。"
+
+msgid "Back to overview"
+msgstr "返回概览"
+
+msgid ""
+"Members of all sites you administer (read-only). Select a site to add or "
+"change members."
+msgstr "你管理的所有站点的成员（只读）。选择一个站点以添加或更改成员。"
+
+#, python-format
+msgid ""
+"Members of %(scope)s and their roles. Superusers can access every site and "
+"are listed only with a membership."
+msgstr ""
+"%(scope)s 的成员及其角色。Superuser 可访问所有站点，仅在拥有成员资格时列出。"
+
+msgid "Members belong to a site"
+msgstr "成员属于站点"
+
+msgid "Select a site to manage its members."
+msgstr "选择一个站点以管理其成员。"
+
+msgid "No members yet"
+msgstr "暂无成员"
+
+msgid ""
+"Add existing users to this site and give them a role. Superusers can access "
+"every site without a membership."
+msgstr ""
+"将现有用户添加到此站点并分配角色。Superuser 无需成员资格即可访问所有站点。"
+
+msgid "Add member…"
+msgstr "添加成员…"
+
+msgid "Filter members"
+msgstr "筛选成员"
+
+msgid "Filter by name or email"
+msgstr "按名称或邮箱筛选"
+
+msgid "All roles"
+msgstr "所有角色"
+
+#, python-format
+msgid "%(shown)s of %(total)s member"
+msgid_plural "%(shown)s of %(total)s members"
+msgstr[0] "%(total)s 个成员中的 %(shown)s 个"
+
+#, python-format
+msgid "%(total)s member"
+msgid_plural "%(total)s members"
+msgstr[0] "%(total)s 个成员"
+
+msgid ""
+"Viewer: reads everything and exports CSV. Operator: also writes, executes, "
+"reboots and starts firmware updates. Admin: also manages members and API "
+"tokens of the site."
+msgstr ""
+"Viewer：可读取全部内容并导出 CSV。Operator：还可 Write、Execute、重启并启动 "
+"Firmware 更新。Admin：还可管理站点的成员和 API Token。"
+
+msgid "About roles"
+msgstr "关于角色"
+
+msgid ""
+"Fleet: the fleet UI and the customer apps of the site. Apps only: customer "
+"apps only, without the fleet UI."
+msgstr ""
+"设备群：站点的设备群 UI 和客户应用。仅应用：仅客户应用，不含设备群 UI。"
+
+msgid "About access"
+msgstr "关于访问"
+
+msgid "Another admin or a superuser changes your own membership"
+msgstr "你自己的成员资格只能由其他 Admin 或 Superuser 更改"
+
+#, python-format
+msgid "Change role of %(user)s"
+msgstr "更改 %(user)s 的角色"
+
+msgid "Edit…"
+msgstr "编辑…"
+
+msgid "Remove from site"
+msgstr "从站点移除"
+
+#, python-format
+msgid "Remove %(user)s from %(site)s"
+msgstr "从 %(site)s 移除 %(user)s"
+
+msgid "No members match these filters"
+msgstr "没有符合这些筛选条件的成员"
+
+msgid "Try another name or role, or reset the filters."
+msgstr "请尝试其他名称或角色，或重置筛选。"
+
+#, python-format
+msgid "Add member to %(scope)s"
+msgstr "向 %(scope)s 添加成员"
+
+msgid "Change membership"
+msgstr "更改成员资格"
+
+msgid "Choose a user"
+msgstr "选择用户"
+
+msgid "Every user is a member already"
+msgstr "所有用户都已是成员"
+
+msgid "Existing accounts without a membership in this site."
+msgstr "在此站点没有成员资格的现有账户。"
+
+msgid "Create new accounts in Sites & Users."
+msgstr "在站点与用户中创建新账户。"
+
+msgid "A superuser creates new accounts."
+msgstr "Superuser 创建新账户。"
+
+msgid "Viewer"
+msgstr "Viewer"
+
+msgid "Reads everything and exports CSV."
+msgstr "可读取全部内容并导出 CSV。"
+
+msgid "Operator"
+msgstr "Operator"
+
+msgid ""
+"Also writes and executes resources, reboots, and starts and cancels firmware "
+"updates."
+msgstr "还可 Write 和 Execute Resource、重启，以及启动和取消 Firmware 更新。"
+
+msgid "Admin"
+msgstr "Admin"
+
+msgid "Also manages the members and API tokens of this site."
+msgstr "还可管理此站点的成员和 API Token。"
+
+msgid "Off: the user sees only the customer apps of this site."
+msgstr "关闭：用户仅能看到此站点的客户应用。"
+
+msgid "Add member"
+msgstr "添加成员"
+
+msgid "Remove <span data-fleet-text=\"member\"></span>?"
+msgstr "移除 <span data-fleet-text=\"member\"></span>？"
+
+#, python-format
+msgid ""
+"<strong class=\"text-break\" data-fleet-text=\"member\"></strong> loses "
+"access to %(scope)s at once. The account and memberships in other sites stay."
+msgstr ""
+"<strong class=\"text-break\" data-fleet-text=\"member\"></strong> 将立即失去"
+"对 %(scope)s 的访问权限。账户和其他站点的成员资格保持不变。"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid ""
+"Sites and users are shared by the whole installation. Only superusers see "
+"this tab, also in All sites. New endpoints join the default site."
+msgstr ""
+"站点和用户由整个安装共享。只有 Superuser 能看到此标签页，在“所有站点”中也是如"
+"此。新 Endpoint 加入默认站点。"
+
+#, python-format
+msgid "%(count)s endpoint is in the default site %(site)s"
+msgid_plural "%(count)s endpoints are in the default site %(site)s"
+msgstr[0] "默认站点 %(site)s 中有 %(count)s 个 Endpoint"
+
+msgid ""
+"New endpoints join the default site. Move them to their site, or let Admins "
+"of the default site and of their own site move them."
+msgstr ""
+"新 Endpoint 会加入默认站点。请将它们移到对应站点，或让默认站点与其所属站点的 "
+"Admin 移动它们。"
+
+msgid "Move…"
+msgstr "移动…"
+
+msgid "Sites"
+msgstr "站点"
+
+msgid "Create site…"
+msgstr "创建站点…"
+
+msgid "Members"
+msgstr "成员"
+
+msgid "API tokens"
+msgstr "API Token"
+
+msgid "New endpoints join this site"
+msgstr "新 Endpoint 加入此站点"
+
+msgid "Default"
+msgstr "默认"
+
+#, python-format
+msgid "Endpoints of %(site)s"
+msgstr "%(site)s 的 Endpoint"
+
+#, python-format
+msgid "Members of %(site)s"
+msgstr "%(site)s 的成员"
+
+#, python-format
+msgid "Active API tokens of %(site)s"
+msgstr "%(site)s 的活跃 API Token"
+
+#, python-format
+msgid "Edit site %(site)s"
+msgstr "编辑站点 %(site)s"
+
+#, python-format
+msgid "Move endpoints of %(site)s"
+msgstr "移动 %(site)s 的 Endpoint"
+
+msgid "Move endpoints…"
+msgstr "移动 Endpoint…"
+
+msgid "No sites yet"
+msgstr "暂无站点"
+
+msgid ""
+"A site groups endpoints, members and API tokens, for example a plant or "
+"depot."
+msgstr "站点将 Endpoint、成员和 API Token 分组，例如工厂或仓库。"
+
+msgid "Users"
+msgstr "用户"
+
+msgid "Create user…"
+msgstr "创建用户…"
+
+msgid "Filter users"
+msgstr "筛选用户"
+
+#, python-format
+msgid "%(shown)s of %(total)s user"
+msgid_plural "%(shown)s of %(total)s users"
+msgstr[0] "%(total)s 个用户中的 %(shown)s 个"
+
+#, python-format
+msgid "%(total)s user"
+msgid_plural "%(total)s users"
+msgstr[0] "%(total)s 个用户"
+
+msgid ""
+"Each chip opens the membership in the Members tab of that site, where you "
+"change or remove it."
+msgstr ""
+"每个标签块会打开该站点“成员”标签页中的成员资格，你可以在那里更改或移除它。"
+
+msgid "About sites and roles"
+msgstr "关于站点和角色"
+
+msgid "Last sign-in"
+msgstr "最后登录"
+
+msgid "Joined"
+msgstr "加入时间"
+
+#, python-format
+msgid "Open in the Members tab of %(site)s"
+msgstr "在 %(site)s 的“成员”标签页中打开"
+
+msgid "apps only"
+msgstr "仅应用"
+
+msgid "Superusers access every site without a membership"
+msgstr "Superuser 无需成员资格即可访问所有站点"
+
+msgid "All sites"
+msgstr "所有站点"
+
+msgid "Can sign in, but sees no site until an admin adds the user"
+msgstr "可登录，但在 Admin 添加该用户前看不到任何站点"
+
+msgid "Has not signed in yet"
+msgstr "尚未登录"
+
+msgid "Never"
+msgstr "从未"
+
+msgid "Another superuser changes your own superuser rights"
+msgstr "你自己的 Superuser 权限只能由其他 Superuser 更改"
+
+#, python-format
+msgid "Revoke superuser rights of %(user)s"
+msgstr "撤销 %(user)s 的 Superuser 权限"
+
+msgid "Revoke superuser…"
+msgstr "撤销 Superuser…"
+
+#, python-format
+msgid "Make %(user)s a superuser"
+msgstr "将 %(user)s 设为 Superuser"
+
+msgid "Make superuser…"
+msgstr "设为 Superuser…"
+
+msgid "No users match this filter"
+msgstr "没有符合此筛选条件的用户"
+
+msgid "Try another name or email, or reset the filter."
+msgstr "请尝试其他名称或邮箱，或重置筛选。"
+
+msgid "API tokens of all sites you administer (read-only)."
+msgstr "你管理的所有站点的 API Token（只读）。"
+
+#, python-format
+msgid "Each token can use the API (/api/v1/) for %(scope)s only."
+msgstr "每个 Token 仅可用于 %(scope)s 的 API（/api/v1/）。"
+
+msgid "Scripts send it as \"Authorization: Bearer <token>\"."
+msgstr "脚本将其作为 \"Authorization: Bearer <token>\" 发送。"
+
+msgid "API tokens belong to a site"
+msgstr "API Token 属于站点"
+
+msgid "Select a site to manage its API tokens."
+msgstr "选择一个站点以管理其 API Token。"
+
+msgid "No API tokens yet"
+msgstr "暂无 API Token"
+
+msgid ""
+"A token lets a script or an integration use the API of this site, for "
+"example to read values or write resources."
+msgstr "Token 可让脚本或集成使用此站点的 API，例如读取值或 Write Resource。"
+
+msgid "Create token…"
+msgstr "创建 Token…"
+
+msgid "Filter API tokens"
+msgstr "筛选 API Token"
+
+msgid "Filter by name or prefix"
+msgstr "按名称或前缀筛选"
+
+msgid "Show revoked and expired"
+msgstr "显示已撤销和已过期"
+
+#, python-format
+msgid "%(shown)s of %(total)s token"
+msgid_plural "%(shown)s of %(total)s tokens"
+msgstr[0] "%(total)s 个 Token 中的 %(shown)s 个"
+
+#, python-format
+msgid "%(total)s token"
+msgid_plural "%(total)s tokens"
+msgstr[0] "%(total)s 个 Token"
+
+#, python-format
+msgid "%(shown)s of %(total)s active token"
+msgid_plural "%(shown)s of %(total)s active tokens"
+msgstr[0] "%(total)s 个活跃 Token 中的 %(shown)s 个"
+
+#, python-format
+msgid "%(total)s active token"
+msgid_plural "%(total)s active tokens"
+msgstr[0] "%(total)s 个活跃 Token"
+
+msgid "Scope"
+msgstr "范围"
+
+msgid ""
+"Read: lists endpoints, values, history and operations. Read and write: also "
+"writes, executes and reads operation results."
+msgstr ""
+"读取：列出 Endpoint、值、历史和 Operation。读写：还可 Write、Execute 并读取 "
+"Operation 结果。"
+
+msgid "About scopes"
+msgstr "关于范围"
+
+msgid "Last used"
+msgstr "最后使用"
+
+msgid "Expires"
+msgstr "过期时间"
+
+msgid "Token prefix: the first characters of the token"
+msgstr "Token 前缀：Token 的前几个字符"
+
+msgid "The API has not seen this token yet"
+msgstr "API 尚未使用过此 Token"
+
+msgid "No expiry date. Revoke it when the integration is retired."
+msgstr "无过期日期。集成停用后请撤销它。"
+
+#, python-format
+msgid "by %(user)s"
+msgstr "由 %(user)s"
+
+msgid "via CLI"
+msgstr "通过 CLI"
+
+#, python-format
+msgid "Revoke token %(name)s"
+msgstr "撤销 Token %(name)s"
+
+msgid "Revoke…"
+msgstr "撤销…"
+
+msgid "No tokens match this filter"
+msgstr "没有符合此筛选条件的 Token"
+
+msgid "Try another name or prefix, or reset the filter."
+msgstr "请尝试其他名称或前缀，或重置筛选。"
+
+msgid "No active API tokens"
+msgstr "没有活跃的 API Token"
+
+#, python-format
+msgid ""
+"%(count)s token is revoked or expired. Create a new token, or show the old "
+"ones."
+msgid_plural ""
+"%(count)s tokens are revoked or expired. Create a new token, or show the old "
+"ones."
+msgstr[0] ""
+"有 %(count)s 个 Token 已撤销或过期。请创建新 Token，或显示旧的 Token。"
+
+#, python-format
+msgid "Create API token for %(scope)s"
+msgstr "为 %(scope)s 创建 API Token"
+
+msgid "Token created"
+msgstr "Token 已创建"
+
+msgid "CI pipeline"
+msgstr "CI 流水线"
+
+msgid "What the token is used for. Shown in this list and in the audit log."
+msgstr "Token 的用途。会显示在此列表和审计 Log 中。"
+
+msgid "Read"
+msgstr "读取"
+
+msgid "Lists endpoints, values, history and operations."
+msgstr "列出 Endpoint、值、历史和 Operation。"
+
+msgid "Read and write"
+msgstr "读写"
+
+msgid "Also writes and executes resources on endpoints of this site."
+msgstr "还可 Write 和 Execute 此站点 Endpoint 上的 Resource。"
+
+msgid "In 30 days"
+msgstr "30 天后"
+
+msgid "In 90 days"
+msgstr "90 天后"
+
+msgid "In 1 year"
+msgstr "1 年后"
+
+msgid "Rotate the token before it expires."
+msgstr "在 Token 过期前轮换它。"
+
+msgid ""
+"The token works until someone revokes it. Prefer an expiry date for "
+"integrations."
+msgstr "Token 在有人撤销前一直有效。建议为集成设置过期日期。"
+
+msgid "Copy the token now"
+msgstr "立即复制 Token"
+
+msgid ""
+"It is shown only once. flownexus stores only a hash and cannot show it again."
+msgstr "它只显示一次。flownexus 仅存储哈希值，无法再次显示。"
+
+#, python-format
+msgid "Token for <span class=\"text-break\">%(name)s</span>"
+msgstr "<span class=\"text-break\">%(name)s</span> 的 Token"
+
+msgid "Copied to the clipboard."
+msgstr "已复制到剪贴板。"
+
+msgid "Selected. Press Ctrl+C (Cmd+C) to copy."
+msgstr "已选中。按 Ctrl+C（Cmd+C）复制。"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Example"
+msgstr "示例"
+
+msgid "Create token"
+msgstr "创建 Token"
+
+msgid "Revoke token?"
+msgstr "撤销 Token？"
+
+msgid ""
+"Requests with <strong class=\"text-break\" data-fleet-text=\"name\"></"
+"strong> (<span class=\"fnx-code\" data-fleet-text=\"prefix\"></span>…) fail "
+"at once. You cannot undo this; create a new token instead."
+msgstr ""
+"使用 <strong class=\"text-break\" data-fleet-text=\"name\"></strong>（<span "
+"class=\"fnx-code\" data-fleet-text=\"prefix\"></span>…）的请求将立即失败。此"
+"操作无法撤销；请改为创建新 Token。"
+
+msgid "Keep token"
+msgstr "保留 Token"
+
+msgid "Revoke token"
+msgstr "撤销 Token"
+
+msgid "Issue tracking is not available yet"
+msgstr "问题跟踪尚不可用"
+
+msgid ""
+"Issues will group crashes, coredumps and failed operations across the fleet, "
+"so you see which endpoints need attention and since when."
+msgstr ""
+"问题将汇总整个设备群的崩溃、Coredump 和失败的 Operation，让你看到哪些 "
+"Endpoint 需要关注以及从何时开始。"
+
+msgid "Crash rate per firmware version"
+msgstr "各 Firmware 版本的崩溃率"
+
+msgid "Coredumps with endpoint and firmware"
+msgstr "带 Endpoint 和 Firmware 的 Coredump"
+
+msgid "Failed and unconfirmed operations, grouped by cause"
+msgstr "失败和未确认的 Operation，按原因分组"
+
+msgid "Until then:"
+msgstr "在此之前："
+
+msgid "Endpoints with anomalies"
+msgstr "有异常的 Endpoint"
+
+msgid "Failed operations"
+msgstr "失败的 Operation"
+
+msgid "Device logs and metrics are not available yet"
+msgstr "设备 Log 和指标尚不可用"
+
+msgid ""
+"Debug logs and health metrics (signal, battery, uptime) will appear here "
+"once endpoints report them."
+msgstr ""
+"Endpoint 上报后，调试 Log 和健康指标（信号、电池、运行时间）将显示在此处。"
+
+msgid "Per-endpoint debug log with level control"
+msgstr "每个 Endpoint 的调试 Log，可控制级别"
+
+msgid "Fleet-wide metrics and trends"
+msgstr "全设备群指标和趋势"
+
+msgid "Until then, each endpoint lists the values it reports in its LwM2M tab."
+msgstr "在此之前，每个 Endpoint 会在其 LwM2M 标签页中列出所报告的值。"
+
+msgid "Go to endpoints"
+msgstr "前往 Endpoints"
+
+msgid "LwM2M"
+msgstr "LwM2M"
+
+msgid "Config"
+msgstr "配置"
+
+msgid "Manufacturer"
+msgstr "制造商"
+
+msgid "Model"
+msgstr "型号"
+
+msgid "Serial number"
+msgstr "序列号"
+
+msgid "Hardware version"
+msgstr "硬件版本"
+
+msgid "Battery"
+msgstr "电池"
+
+msgid "Signal strength"
+msgstr "信号强度"
+
+msgid "UDP"
+msgstr "UDP"
+
+msgid "UDP, queue mode"
+msgstr "UDP，Queue Mode"
+
+msgid "TCP"
+msgstr "TCP"
+
+msgid "TCP, queue mode"
+msgstr "TCP，Queue Mode"
+
+msgid "SMS"
+msgstr "SMS"
+
+msgid "SMS, queue mode"
+msgstr "SMS，Queue Mode"
+
+msgid "Non-IP"
+msgstr "Non-IP"
+
+msgid "Non-IP, queue mode"
+msgstr "Non-IP，Queue Mode"
+
+msgid "No configuration management yet"
+msgstr "配置管理尚不可用"
+
+msgid ""
+"Desired configuration per endpoint, compared with the values it reports."
+msgstr "每个 Endpoint 的期望配置，与其报告的值进行对比。"
+
+msgid "Desired vs. reported values"
+msgstr "期望值 vs. 报告值"
+
+msgid "Changes that wait for the next wake-up"
+msgstr "等待下次唤醒的更改"
+
+msgid "Configuration templates per group"
+msgstr "按组配置模板"
+
+msgid "No device logs or metrics yet"
+msgstr "暂无设备 Log 或指标"
+
+msgid ""
+"The debug log and health metrics of this endpoint will appear here once it "
+"reports them."
+msgstr "此 Endpoint 上报后，其调试 Log 和健康指标将显示在此处。"
+
+msgid "Debug log with level control"
+msgstr "调试 Log，可控制级别"
+
+msgid "Signal, battery and uptime trends"
+msgstr "信号、电池和运行时间趋势"
+
+msgid "No coredumps yet"
+msgstr "暂无 Coredump"
+
+msgid ""
+"Coredumps uploaded by this endpoint will be listed here with firmware "
+"version and time."
+msgstr "此 Endpoint 上传的 Coredump 将在此列出，并包含 Firmware 版本和时间。"
+
+msgid "Coredump list with firmware version"
+msgstr "带 Firmware 版本的 Coredump 列表"
+
+msgid "Decoded backtrace and download"
+msgstr "解码后的回溯和下载"
+
+#, python-format
+msgid "%(count)s h"
+msgstr "%(count)s 小时"
+
+#, python-format
+msgid "%(count)s min"
+msgstr "%(count)s 分钟"
+
+#, python-format
+msgid "%(count)s s"
+msgstr "%(count)s 秒"
+
+msgid "View pending"
+msgstr "查看待处理"
+
+#, python-format
+msgid "%(count)s operation waits for the next wake-up"
+msgid_plural "%(count)s operations wait for the next wake-up"
+msgstr[0] "%(count)s 个 Operation 等待下次唤醒"
+
+msgid "Sent when the endpoint wakes up."
+msgstr "在 Endpoint 唤醒时发送。"
+
+#, python-format
+msgid "%(count)s operation waits for registration"
+msgid_plural "%(count)s operations wait for registration"
+msgstr[0] "%(count)s 个 Operation 等待注册"
+
+msgid ""
+"The endpoint is not registered. Pending operations are sent when it "
+"registers."
+msgstr "Endpoint 尚未注册。待处理的 Operation 将在其注册时发送。"
+
+#, python-format
+msgid "%(count)s operation in progress"
+msgid_plural "%(count)s operations in progress"
+msgstr[0] "%(count)s 个 Operation 正在进行"
+
+msgid "Sent to the endpoint now; the status changes when it responds."
+msgstr "现在发送到 Endpoint；状态在其响应后变更。"
+
+#, python-format
+msgid "Update to %(target)s failed"
+msgstr "更新到 %(target)s 失败"
+
+msgid "No reason reported"
+msgstr "未报告原因"
+
+msgid "View update"
+msgstr "查看更新"
+
+msgid "Not registered yet"
+msgstr "尚未注册"
+
+msgid ""
+"flownexus knows this endpoint, but it has never registered with the LwM2M "
+"server. Operations are queued and sent when it registers."
+msgstr ""
+"flownexus 已知晓此 Endpoint，但它从未向 LwM2M 服务器注册。Operation 会排队并"
+"在其注册时发送。"
+
+msgid "Enter an LwM2M path such as /3, /3/0, or /3/0/1."
+msgstr "请输入 LwM2M 路径，例如 /3、/3/0 或 /3/0/1。"
+
+msgid "Show pending"
+msgstr "显示待处理"
+
+msgid "The reboot could not be queued: resource /3/0/4 is unknown."
+msgstr "无法排队重启：Resource /3/0/4 未知。"
+
+#, python-format
+msgid "Reboot of %(name)s queued. It is sent to the endpoint now."
+msgstr "已排队重启 %(name)s。现在发送到 Endpoint。"
+
+#, python-format
+msgid "Reboot of %(name)s queued. It is sent at the next wake-up."
+msgstr "已排队重启 %(name)s。将在下次唤醒时发送。"
+
+#, python-format
+msgid "Reboot of %(name)s queued. It is sent when the endpoint registers."
+msgstr "已排队重启 %(name)s。将在 Endpoint 注册时发送。"
+
+#, python-format
+msgid "Write of %(path)s queued. It is sent to the endpoint now."
+msgstr "已排队对 %(path)s 的 Write。现在发送到 Endpoint。"
+
+#, python-format
+msgid "Write of %(path)s queued. It is sent at the next wake-up."
+msgstr "已排队对 %(path)s 的 Write。将在下次唤醒时发送。"
+
+#, python-format
+msgid "Write of %(path)s queued. It is sent when the endpoint registers."
+msgstr "已排队对 %(path)s 的 Write。将在 Endpoint 注册时发送。"
+
+#, python-format
+msgid "%(path)s cannot be executed."
+msgstr "无法 Execute %(path)s。"
+
+#, python-format
+msgid "Execute of %(path)s queued. It is sent to the endpoint now."
+msgstr "已排队对 %(path)s 的 Execute。现在发送到 Endpoint。"
+
+#, python-format
+msgid "Execute of %(path)s queued. It is sent at the next wake-up."
+msgstr "已排队对 %(path)s 的 Execute。将在下次唤醒时发送。"
+
+#, python-format
+msgid "Execute of %(path)s queued. It is sent when the endpoint registers."
+msgstr "已排队对 %(path)s 的 Execute。将在 Endpoint 注册时发送。"
+
+msgid "Target: one image for a hardware variant, group, or tag"
+msgstr "目标：针对硬件变体、分组或标签的一个 Image"
+
+msgid "Waves: a canary first, then growing percentages"
+msgstr "波次：先金丝雀，再逐步增加百分比"
+
+msgid "Halt rule: stop when failures or the crash rate rise"
+msgstr "停止规则：失败或崩溃率上升时停止"
+
+msgid "Images"
+msgstr "Image"
+
+msgid "Updates"
+msgstr "更新"
+
+msgid "Rollouts"
+msgstr "Rollout"
+
+msgid "no site"
+msgstr "无站点"
+
+#, python-format
+msgid "Image %(version)s uploaded."
+msgstr "Image %(version)s 已上传。"
+
+#, python-format
+msgid "The image %(version)s does not exist."
+msgstr "Image %(version)s 不存在。"
+
+#, python-format
+msgid "Image %(version)s is not deleted: %(count)s active update uses it."
+msgid_plural ""
+"Image %(version)s is not deleted: %(count)s active updates use it."
+msgstr[0] "Image %(version)s 未删除：有 %(count)s 个活跃更新正在使用它。"
+
+#, python-format
+msgid "Image %(version)s deleted. Turn on \"Show deleted\" to restore it."
+msgstr "已删除 Image %(version)s。开启“显示已删除”可恢复它。"
+
+#, python-format
+msgid "Image %(version)s restored."
+msgstr "Image %(version)s 已恢复。"
+
+msgid "Failed, last 7 days"
+msgstr "失败，最近 7 天"
+
+msgid "Language and time zone saved."
+msgstr "语言和时区已保存。"
+
+msgid "Password changed. Other sessions are signed out."
+msgstr "密码已修改。其他会话已退出登录。"
+
+msgid "Who did what, when, and from which token or address"
+msgstr "谁在何时通过哪个 Token 或地址做了什么"
+
+msgid "Filter by user, event and endpoint"
+msgstr "按用户、事件和 Endpoint 筛选"
+
+msgid "Export for reviews"
+msgstr "导出以供审查"
+
+msgid "Sites & Users"
+msgstr "站点与用户"
+
+msgid "Audit"
+msgstr "审计"
+
+msgid "The membership was not changed."
+msgstr "成员资格未更改。"
+
+#, python-format
+msgid "%(user)s in %(site)s: %(role)s."
+msgstr "%(user)s 在 %(site)s：%(role)s。"
+
+#, python-format
+msgid "%(user)s in %(site)s: %(role)s, customer apps only."
+msgstr "%(user)s 在 %(site)s：%(role)s，仅客户应用。"
+
+#, python-format
+msgid "%(user)s added to %(site)s as %(role)s."
+msgstr "已将 %(user)s 添加为 %(site)s 的 %(role)s。"
+
+#, python-format
+msgid "%(user)s removed from %(site)s."
+msgstr "已将 %(user)s 从 %(site)s 移除。"
+
+#, python-format
+msgid "Token %(name)s revoked."
+msgstr "Token %(name)s 已撤销。"
+
+#, python-format
+msgid "Site %(name)s created. Assign endpoints and add members next."
+msgstr "站点 %(name)s 已创建。接下来分配 Endpoint 并添加成员。"
+
+#, python-format
+msgid "Site %(old)s renamed to %(name)s."
+msgstr "站点 %(old)s 已重命名为 %(name)s。"
+
+#, python-format
+msgid "Site %(name)s saved."
+msgstr "站点 %(name)s 已保存。"
+
+#, python-format
+msgid "User %(user)s created."
+msgstr "用户 %(user)s 已创建。"
+
+#, python-format
+msgid "User %(user)s created and added to %(site)s."
+msgstr "用户 %(user)s 已创建并添加到 %(site)s。"
+
+#, python-format
+msgid "%(user)s is a superuser now."
+msgstr "%(user)s 现在是 Superuser。"
+
+#, python-format
+msgid "%(user)s is no longer a superuser."
+msgstr "%(user)s 不再是 Superuser。"
+
+msgid "No endpoint was moved. Reload the page and try again."
+msgstr "没有移动任何 Endpoint。请重新加载页面并重试。"
+
+#, python-format
+msgid "%(count)d endpoint moved to %(site)s."
+msgid_plural "%(count)d endpoints moved to %(site)s."
+msgstr[0] "已将 %(count)d 个 Endpoint 移动到 %(site)s。"
+
+#, python-format
+msgid "%(name)s already has an active update. Cancel it or wait until it ends."
+msgstr "%(name)s 已有活跃更新。请取消它或等待其结束。"
+
+#, python-format
+msgid ""
+"The firmware image %(version)s is deleted or unknown. Choose another image."
+msgstr "Firmware Image %(version)s 已删除或未知。请选择其他 Image。"
+
+#, python-format
+msgid ""
+"The update to %(version)s could not be started. Check the firmware image."
+msgstr "无法开始更新到 %(version)s。请检查 Firmware Image。"
+
+#, python-format
+msgid ""
+"Update of %(name)s to %(version)s started. It begins at the next wake-up."
+msgstr "已开始将 %(name)s 更新到 %(version)s。将在下次唤醒时开始。"
+
+#, python-format
+msgid ""
+"Update of %(name)s to %(version)s started. It begins when the endpoint "
+"registers."
+msgstr "已开始将 %(name)s 更新到 %(version)s。将在 Endpoint 注册时开始。"
+
+#, python-format
+msgid "Update of %(name)s to %(version)s started."
+msgstr "已开始将 %(name)s 更新到 %(version)s。"
+
+msgid "The update already ended; there is nothing to cancel."
+msgstr "更新已结束；没有可取消的内容。"
+
+#, python-format
+msgid "Update of %(name)s to %(version)s cancelled."
+msgstr "已取消将 %(name)s 更新到 %(version)s。"
+
+msgid "The default site cannot be deactivated."
+msgstr "默认站点无法停用。"
+
+msgid "Choose a valid time zone."
+msgstr "请选择有效的时区。"
+
+msgid "The request failed. The page shows the last loaded data."
+msgstr "请求失败。页面显示上次加载的数据。"
+
+msgid "You do not have permission for this action."
+msgstr "你无权执行此操作。"
+
+msgid "The server cannot be reached. The page shows the last loaded data."
+msgstr "无法连接到服务器。页面显示上次加载的数据。"
+
+msgid "just now"
+msgstr "刚刚"
+
+#, python-format
+msgid "Live updates stopped since %(time)s"
+msgstr "实时更新自 %(time)s 起已停止"
+
+msgid "Global admin"
+msgstr "全局 Admin"
+
+msgid "The start must be before the end."
+msgstr "开始时间必须早于结束时间。"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Registered and reachable now"
+msgstr "已注册且当前可达"
+
+msgid "Sleeping"
+msgstr "休眠中"
+
+msgid "Queue mode: requests wait until the next wake-up"
+msgstr "Queue Mode：请求等待下次唤醒"
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "Registration lifetime expired"
+msgstr "Registration Lifetime 已过期"
+
+msgid "Known to flownexus, but never registered"
+msgstr "flownexus 已知晓，但从未注册"
+
+#, python-format
+msgid "Updating → %(target)s"
+msgstr "正在更新 → %(target)s"
+
+#, python-format
+msgid "Updating to %(target)s"
+msgstr "正在更新到 %(target)s"
+
+#, python-format
+msgid "Waits for wake-up → %(target)s"
+msgstr "等待唤醒 → %(target)s"
+
+#, python-format
+msgid "Update to %(target)s starts at the next wake-up"
+msgstr "更新到 %(target)s 将在下次唤醒时开始"
+
+msgid "Update failed"
+msgstr "更新失败"
+
+#, python-format
+msgid "Update to %(target)s failed: %(reason)s"
+msgstr "更新到 %(target)s 失败：%(reason)s"
+
+msgid "Queued"
+msgstr "已排队"
+
+msgid "Waiting to be sent"
+msgstr "等待发送"
+
+msgid "Waits for wake-up"
+msgstr "等待唤醒"
+
+msgid "Sent at the next wake-up of the endpoint (queue mode)"
+msgstr "在 Endpoint 下次唤醒时发送（Queue Mode）"
+
+msgid "Waits for registration"
+msgstr "等待注册"
+
+msgid "Sent when the endpoint registers"
+msgstr "在 Endpoint 注册时发送"
+
+msgid "Sending"
+msgstr "发送中"
+
+msgid "Sent to the endpoint, waiting for its response"
+msgstr "已发送到 Endpoint，等待响应"
+
+msgid "The endpoint confirmed the operation"
+msgstr "Endpoint 已确认 Operation"
+
+msgid ""
+"The endpoint rejected the operation, or it was not delivered after 3 attempts"
+msgstr "Endpoint 拒绝了 Operation，或重试 3 次后仍未送达"
+
+msgid ""
+"Sent, but the endpoint did not respond before the timeout. It may have "
+"applied the operation; check the reported value."
+msgstr ""
+"已发送，但 Endpoint 在超时前未响应。它可能已执行该 Operation；请检查报告的"
+"值。"
+
+msgid "Cancelled before it was sent"
+msgstr "发送前已取消"
+
+msgid "The package URI is about to be sent"
+msgstr "Package URI 即将发送"
+
+msgid "Starts at the next wake-up"
+msgstr "在下次唤醒时开始"
+
+msgid "URI sent"
+msgstr "URI 已发送"
+
+msgid "The endpoint received the package URI (5/0/1)"
+msgstr "Endpoint 已收到 Package URI（5/0/1）"
+
+msgid "The endpoint downloads the image"
+msgstr "Endpoint 正在下载 Image"
+
+msgid "Downloaded; installation starts with Execute 5/0/2"
+msgstr "已下载；安装通过 Execute 5/0/2 开始"
+
+msgid "The endpoint installs the image and reboots"
+msgstr "Endpoint 正在安装 Image 并重启"
+
+msgid "The endpoint reports the new version"
+msgstr "Endpoint 报告新版本"
+
+#, python-format
+msgid "Failed: %(reason)s"
+msgstr "失败：%(reason)s"
+
+msgid "Cancelled by a user"
+msgstr "已由用户取消"
+
+msgid "The API accepts this token"
+msgstr "API 接受此 Token"
+
+#, python-format
+msgid "Expires in %(left)s"
+msgstr "将在 %(left)s 后过期"
+
+#, python-format
+msgid ""
+"Expires on %(on)s. Create a new token and switch the integration to it "
+"before then."
+msgstr "将于 %(on)s 过期。请在此前创建新 Token 并将集成切换到它。"
+
+msgid "Expired"
+msgstr "已过期"
+
+#, python-format
+msgid "Expired on %(on)s; the API rejects it"
+msgstr "已于 %(on)s 过期；API 会拒绝它"
+
+msgid "Revoked"
+msgstr "已撤销"
+
+#, python-format
+msgid "Revoked on %(on)s; the API rejects it"
+msgstr "已于 %(on)s 撤销；API 会拒绝它"
+
+msgid "no reason reported"
+msgstr "未报告原因"
+
+msgid "Server Error"
+msgstr "服务器错误"
+
+msgid "Internal Server Error"
+msgstr "内部服务器错误"
+
+msgid "An unexpected error occurred while processing your request."
+msgstr "处理你的请求时发生意外错误。"
+
+msgid "Reference ID:"
+msgstr "参考 ID："
+
+msgid "Return to dashboard"
+msgstr "返回 Dashboard"
+
+msgid "Logged out"
+msgstr "已退出登录"
+
+msgid "You have been logged out"
+msgstr "你已退出登录"
+
+msgid "Sign in again to continue."
+msgstr "请重新登录以继续。"
+
+msgid "Log in again"
+msgstr "重新登录"
+
+msgid "Log in"
+msgstr "登录"
+
+msgid "Log in to your account"
+msgstr "登录你的账户"
+
+msgid "Your username and password didn't match. Please try again."
+msgstr "用户名和密码不匹配。请重试。"
+
+msgid "Password changed"
+msgstr "密码已修改"
+
+msgid "Your password has been updated."
+msgstr "你的密码已更新。"
+
+msgid "Continue"
+msgstr "继续"
+
+msgid "Skip to content"
+msgstr "跳到主要内容"
+
+msgid "Main navigation"
+msgstr "主导航"
+
+msgid "Toggle navigation"
+msgstr "切换导航"
+
+msgid "Home"
+msgstr "首页"
+
+msgid "Rows per page"
+msgstr "每页行数"
+
+msgid "Pages"
+msgstr "页码"
+
+msgid "Previous"
+msgstr "上一页"
+
+msgid "Next"
+msgstr "下一页"
+
+msgid "Connection lost. Showing last loaded data; reconnecting automatically."
+msgstr "连接中断。正在显示上次加载的数据；将自动重新连接。"
+
+msgid "Reconnecting…"
+msgstr "正在重新连接…"
+
+msgid ""
+"Data on this page may be outdated. Reload the page to restart live updates."
+msgstr "此页面上的数据可能已过时。请重新加载页面以恢复实时更新。"
+
+msgid "Reload page to restart live updates"
+msgstr "重新加载页面以恢复实时更新"
+
+msgid "Reload"
+msgstr "重新加载"
+
+msgid "Period"
+msgstr "时间段"
+
+msgid "Any time"
+msgstr "全部时间"
+
+msgid "Last 24 hours"
+msgstr "最近 24 小时"
+
+msgid "Last 7 days"
+msgstr "最近 7 天"
+
+msgid "Last 30 days"
+msgstr "最近 30 天"
+
+msgid "Custom range"
+msgstr "自定义范围"
+
+msgctxt "period start"
+msgid "From"
+msgstr "从"
+
+msgctxt "period end"
+msgid "To"
+msgstr "到"
+
+#, python-format
+msgid "Times in %(zone)s, the time zone of your profile."
+msgstr "时间以 %(zone)s 显示，即你个人资料中的时区。"
+
+msgid "Times in your browser's time zone."
+msgstr "时间以浏览器时区显示。"
+
+#, python-format
+msgid "Site: %(site)s. Switch site"
+msgstr "站点：%(site)s。切换站点"
+
+msgid "Find a site"
+msgstr "查找站点"
+
+msgid "No site matches"
+msgstr "没有匹配的站点"
+
+msgid "Open user menu"
+msgstr "打开用户菜单"
+
+msgid "Django Admin"
+msgstr "Django Admin"
+
+msgid "Theme"
+msgstr "主题"
+
+msgid "Light"
+msgstr "浅色"
+
+msgid "Dark"
+msgstr "深色"
+
+msgid "Switch to"
+msgstr "切换到"
+
+msgid "Log out"
+msgstr "退出登录"

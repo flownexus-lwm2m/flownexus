@@ -364,6 +364,7 @@ LANGUAGE_CODE = "en"
 LANGUAGES = [
     ("en", "English"),
     ("de", "Deutsch"),
+    ("zh-hans", "简体中文"),
 ]
 
 LOCALE_PATHS = [BASE_DIR / "locale"]
