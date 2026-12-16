@@ -3,9 +3,9 @@
 flownexus
 =========
 
-Self-hosted LwM2M device management for Zephyr. Devices talk LwM2M to an
-Eclipse Leshan server; a Django backend stores telemetry in TimescaleDB, runs
-firmware updates and device operations, and serves a fleet UI and a REST API.
+Open-source LwM2M platform for Zephyr devices. Devices talk LwM2M to an Eclipse
+Leshan server; a Django backend stores telemetry in TimescaleDB, runs firmware
+updates and device operations, and serves a fleet UI and a REST API.
 
 .. image:: doc/source/_static/flownexus_screenshot.webp
    :alt: flownexus fleet UI, endpoint detail page

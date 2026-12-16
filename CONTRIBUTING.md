@@ -1,9 +1,9 @@
 # Contributing to flownexus
 
 Welcome to the flownexus project! We're excited that you're interested in
-helping us build a better local-first IoT framework. Whether you're fixing a
-bug, improving documentation, or proposing new features, your contributions are
-highly valued.
+helping us build an open-source LwM2M platform for Zephyr devices. Whether
+you're fixing a bug, improving documentation, or proposing new features, your
+contributions are highly valued.
 
 If you have questions, ideas, or find a bug, please feel free to open a
 [GitHub Issue](https://github.com/jonasremmert/flownexus/issues) or start a

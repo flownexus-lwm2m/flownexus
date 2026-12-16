@@ -5,15 +5,14 @@ flownexus Documentation
 =======================
 
 .. meta::
-   :description: flownexus is a self-hosted Lightweight M2M (LwM2M) device
-      management framework for Zephyr devices, with Leshan, Django, TimescaleDB,
-      and a fleet UI.
+   :description: flownexus is an open-source Lightweight M2M (LwM2M) platform
+      for Zephyr devices, with Leshan, Django, TimescaleDB, FOTA, a fleet UI,
+      and a REST API.
 
-flownexus is a self-hosted, open-source Lightweight M2M (LwM2M) device
-management framework for IoT deployments. It pairs an Eclipse Leshan LwM2M
-server with a Django backend, Celery task queue, TimescaleDB database, Tabler
-web interface, and VictoriaLogs observability stack, with no external cloud
-broker or SaaS dependencies.
+flownexus is an open-source Lightweight M2M (LwM2M) platform for Zephyr
+devices. It pairs an Eclipse Leshan LwM2M server with a Django backend, Celery
+task queue, TimescaleDB database, Tabler web interface, and VictoriaLogs
+observability stack, with no external cloud broker or SaaS dependencies.
 
 .. mgram:: diagrams/architecture_stack.mgram
    :theme: diagrams/theme_stack.toml

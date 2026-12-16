@@ -1,6 +1,6 @@
 # flownexus
 
-> flownexus is an open-source, self-hosted LwM2M device management stack for Zephyr devices: Leshan, Django, TimescaleDB, FOTA, and a fleet UI. The whole stack runs locally.
+> flownexus is an open-source LwM2M platform for Zephyr devices: Leshan, Django, TimescaleDB, FOTA, a fleet UI, and a REST API. Self-hosted and runs locally.
 
 ## Documentation
 

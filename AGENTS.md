@@ -1,7 +1,7 @@
 # flownexus Agent Notes
 
 ## Overview
-flownexus is an LwM2M device management framework. Zephyr devices (or the
+flownexus is an open-source LwM2M platform. Zephyr devices (or the
 mock) talk LwM2M to a Leshan server, which forwards data to a Django backend
 (`sensordata` ingest, Celery, Valkey) with a Tabler frontend.
 
