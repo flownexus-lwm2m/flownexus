@@ -248,15 +248,15 @@ def _pending_callout(endpoint, count: int, wait, label: str = "") -> Callout:
         )
     if wait == states.Wait.REGISTRATION:
         title = ngettext(
-            "%(count)s operation waits for registration",
-            "%(count)s operations wait for registration",
+            "%(count)s operation waits until the endpoint is online",
+            "%(count)s operations wait until the endpoint is online",
             count,
         )
         return Callout(
             states.Tone.UNKNOWN,
             "hourglass",
             title % {"count": count},
-            _("The endpoint is not registered. Pending operations are sent when it registers."),
+            _("The endpoint is offline. Pending operations are sent when it registers."),
             url,
             label,
         )

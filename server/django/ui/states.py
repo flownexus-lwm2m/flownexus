@@ -55,7 +55,7 @@ STATES: dict[str, dict[str, tuple]] = {
             _("Offline"),
             "plug-connected-x",
             Tone.ERROR,
-            _("Registration lifetime expired"),
+            _("Deregistered, or the registration lifetime expired"),
         ),
         "never": (
             _("Never registered"),
@@ -93,7 +93,7 @@ STATES: dict[str, dict[str, tuple]] = {
             _("Sent at the next wake-up of the endpoint (queue mode)"),
         ),
         "QUEUED:registration": (
-            _("Waits for registration"),
+            _("Waits until online"),
             "hourglass",
             Tone.UNKNOWN,
             _("Sent when the endpoint registers"),

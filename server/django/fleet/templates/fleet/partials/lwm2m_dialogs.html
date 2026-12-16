@@ -33,7 +33,7 @@
         {% if wait == "wakeup" %}
         <div class="fnx-callout fnx-tone-sleeping mt-3 mb-0">{% icon "zzz" %}<div class="fnx-callout-body">{% translate "The endpoint is sleeping. The write is sent at its next wake-up." %}</div></div>
         {% elif wait == "registration" %}
-        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is not registered. The write is sent when it registers." %}</div></div>
+        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is offline. The write is sent when it registers." %}</div></div>
         {% endif %}
       </div>
       <div class="modal-footer">

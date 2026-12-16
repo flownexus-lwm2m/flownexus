@@ -66,6 +66,10 @@ working tree unchanged. It fails when:
 Terminology
 -----------
 
+- Name endpoint states with the fleet states: Online, Sleeping, Offline,
+  Never registered. Use the LwM2M events only for what triggers an action:
+  an operation is sent when the endpoint *registers* or *wakes up*. For
+  example: "The endpoint is offline. The write is sent when it registers."
 - Keep LwM2M terms from the specification in English: Bootstrap,
   Registration, Lifetime, Binding, Queue Mode, Observe, Send, Object,
   Resource, Instance, Endpoint, Write, Execute, Package URI.

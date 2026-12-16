@@ -1270,8 +1270,8 @@ msgstr "文本。"
 msgid "The endpoint is sleeping. The write is sent at its next wake-up."
 msgstr "Endpoint 处于休眠状态。Write 将在下次唤醒时发送。"
 
-msgid "The endpoint is not registered. The write is sent when it registers."
-msgstr "Endpoint 尚未注册。Write 将在其注册时发送。"
+msgid "The endpoint is offline. The write is sent when it registers."
+msgstr "Endpoint 已离线。Write 将在其注册时发送。"
 
 msgid "Execute the resource?"
 msgstr "Execute 此 Resource？"
@@ -1506,8 +1506,8 @@ msgstr "所有 Image 均已安装在此 Endpoint 上。请先上传更新的 Ima
 msgid "The endpoint is sleeping. The update starts at its next wake-up."
 msgstr "Endpoint 处于休眠状态。更新将在下次唤醒时开始。"
 
-msgid "The endpoint is not registered. The update starts when it registers."
-msgstr "Endpoint 尚未注册。更新将在其注册时开始。"
+msgid "The endpoint is offline. The update starts when it registers."
+msgstr "Endpoint 已离线。更新将在其注册时开始。"
 
 msgid ""
 "No usable firmware images. A superuser can upload one on the Firmware page."
@@ -2362,14 +2362,12 @@ msgid "Sent when the endpoint wakes up."
 msgstr "在 Endpoint 唤醒时发送。"
 
 #, python-format
-msgid "%(count)s operation waits for registration"
-msgid_plural "%(count)s operations wait for registration"
-msgstr[0] "%(count)s 个 Operation 等待注册"
+msgid "%(count)s operation waits until the endpoint is online"
+msgid_plural "%(count)s operations wait until the endpoint is online"
+msgstr[0] "%(count)s 个 Operation 等待 Endpoint 上线"
 
-msgid ""
-"The endpoint is not registered. Pending operations are sent when it "
-"registers."
-msgstr "Endpoint 尚未注册。待处理的 Operation 将在其注册时发送。"
+msgid "The endpoint is offline. Pending operations are sent when it registers."
+msgstr "Endpoint 已离线。待处理的 Operation 将在其注册时发送。"
 
 #, python-format
 msgid "%(count)s operation in progress"
@@ -2647,8 +2645,8 @@ msgstr "Queue Mode：请求等待下次唤醒"
 msgid "Offline"
 msgstr "离线"
 
-msgid "Registration lifetime expired"
-msgstr "Registration Lifetime 已过期"
+msgid "Deregistered, or the registration lifetime expired"
+msgstr "已注销，或 Registration Lifetime 已过期"
 
 msgid "Known to flownexus, but never registered"
 msgstr "flownexus 已知晓，但从未注册"
@@ -2688,8 +2686,8 @@ msgstr "等待唤醒"
 msgid "Sent at the next wake-up of the endpoint (queue mode)"
 msgstr "在 Endpoint 下次唤醒时发送（Queue Mode）"
 
-msgid "Waits for registration"
-msgstr "等待注册"
+msgid "Waits until online"
+msgstr "等待上线"
 
 msgid "Sent when the endpoint registers"
 msgstr "在 Endpoint 注册时发送"

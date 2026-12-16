@@ -39,7 +39,7 @@
         <div class="fnx-callout fnx-tone-sleeping mt-3 mb-0"{% if start.endpoints %} data-fleet-when="wakeup" hidden{% endif %}>{% icon "zzz" %}<div class="fnx-callout-body">{% translate "The endpoint is sleeping. The update starts at its next wake-up." %}</div></div>
         {% endif %}
         {% if start.wait == "registration" or start.endpoints %}
-        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0"{% if start.endpoints %} data-fleet-when="registration" hidden{% endif %}>{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is not registered. The update starts when it registers." %}</div></div>
+        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0"{% if start.endpoints %} data-fleet-when="registration" hidden{% endif %}>{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is offline. The update starts when it registers." %}</div></div>
         {% endif %}
         {% else %}
         <div class="fnx-callout fnx-tone-unknown mb-0">{% icon "package" %}<div class="fnx-callout-body">{% translate "No usable firmware images. A superuser can upload one on the Firmware page." %}</div></div>
