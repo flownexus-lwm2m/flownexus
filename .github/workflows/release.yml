@@ -219,6 +219,7 @@ jobs:
           LETSENCRYPT_EMAIL: ${{ vars.LETSENCRYPT_EMAIL }}
           FW_RELATIVE_URI: ${{ vars.FLOWNEXUS_FIRMWARE_RELATIVE_URI == 'true' }}
           DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
+          DEMO_USER: ${{ vars.FLOWNEXUS_DEMO_USER }}
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -237,6 +238,7 @@ jobs:
             --arg revision "$REVISION" \
             --arg email "$LETSENCRYPT_EMAIL" \
             --arg secret "$DJANGO_SECRET_KEY" \
+            --arg demo_user "$DEMO_USER" \
             --arg registry_user "$REGISTRY_USERNAME" \
             --arg registry_password "$REGISTRY_PASSWORD" \
             --arg landing "${GITHUB_WORKSPACE}/utils/landing_page" \
@@ -254,6 +256,7 @@ jobs:
               flownexus_revision: $revision,
               flownexus_letsencrypt_email: $email,
               flownexus_django_secret_key: $secret,
+              flownexus_demo_user: $demo_user,
               flownexus_registry_username: $registry_user,
               flownexus_registry_password: $registry_password,
               flownexus_landing_src: $landing,

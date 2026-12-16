@@ -58,6 +58,8 @@ flownexus_django_workers: 2
 flownexus_log_level: "INFO"
 # True: send relative /binaries/... 5/0/1 Package URIs for legacy firmware
 flownexus_firmware_relative_uri: false
+# Read-only visitor login as this user; empty disables it
+flownexus_demo_user: ""
 
 # Container resource limits (tuned for 1 CPU / 2 GB RAM host; override for larger fleets)
 flownexus_leshan_java_opts: "-Xms64m -Xmx192m"

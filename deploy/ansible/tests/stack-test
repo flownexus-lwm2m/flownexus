@@ -69,6 +69,10 @@ assert_contains "$rendered/django.env" "POSTGRES_PORT=5432"
 assert_contains "$rendered/django.env" "DJANGO_DB_POOL_MIN_SIZE=1"
 assert_contains "$rendered/django.env" "DJANGO_DB_POOL_MAX_SIZE=6"
 assert_contains "$rendered/django.env" "DJANGO_DB_POOL_TIMEOUT=30"
+if ! grep -qx "FLOWNEXUS_DEMO_USER=" "$rendered/django.env"; then
+    printf 'FAIL %s: FLOWNEXUS_DEMO_USER is not empty by default\n' "$rendered/django.env" >&2
+    exit 1
+fi
 assert_absent "$rendered/django.env" "DJANGO_DB_PATH"
 assert_absent "$rendered/django.env" "sqlite"
 

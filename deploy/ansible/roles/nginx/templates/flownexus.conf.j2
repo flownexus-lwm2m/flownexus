@@ -229,7 +229,7 @@ server {
     }
 
     # Rate-limit login endpoints
-    location ~ ^/(accounts|admin)/login/?$ {
+    location ~ ^/(accounts/(login|demo-login)|admin/login)/?$ {
         limit_req zone=flownexus_login burst=10 nodelay;
         limit_req_status 429;
 
