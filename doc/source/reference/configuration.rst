@@ -129,6 +129,17 @@ Django and Celery
      - Interval of the Celery beat reachability sweep. Each sweep checks a
        slightly wider comparison window (interval + 5 s overlap) so minor
        scheduler jitter does not miss online to sleeping/offline transitions.
+   * - ``FLOWNEXUS_DEMO_USER``
+     - Empty
+     - Username of the read-only visitor account. When set, the login page
+       offers *Continue as visitor*, which signs in as this user without a
+       password. The button and ``POST /accounts/demo-login/`` work only if
+       the user is active, neither staff nor superuser, has fleet access to an
+       active site, and holds only ``Viewer`` roles; otherwise the endpoint
+       returns ``403``. Empty disables the feature (``404``).
+   * - ``FLOWNEXUS_DEMO_SESSION_AGE``
+     - ``3600``
+     - Session lifetime in seconds for visitor logins (minimum ``60``).
    * - ``LOG_LEVEL``
      - ``INFO``
      - Log level for flownexus loggers (``core``, ``sensordata``, ``api``,
@@ -227,6 +238,11 @@ Secrets can be repository secrets or ``production`` environment secrets.
      - variable
      - Set to ``true`` to leave ``FIRMWARE_BASE_URL`` empty and send relative
        ``/binaries/...`` Package URIs for legacy firmware. Default: ``false``.
+   * - ``FLOWNEXUS_DEMO_USER``
+     - variable
+     - Username of the read-only visitor account (``FLOWNEXUS_DEMO_USER`` in
+       ``django.env``). Empty disables the visitor login. Create the user and
+       its ``Viewer`` membership after deployment.
    * - ``FLOWNEXUS_LANDING_HOST``
      - variable
      - Landing page host name; empty disables the site.
@@ -309,6 +325,10 @@ overrides for manual inventories.
    * - ``flownexus_django_workers``
      - ``2``
      - ``DJANGO_WORKERS`` written to ``django.env``.
+   * - ``flownexus_demo_user``
+     - Empty
+     - ``FLOWNEXUS_DEMO_USER`` written to ``django.env``; empty disables the
+       visitor login.
    * - ``flownexus_leshan_java_opts``
      - ``-Xms64m -Xmx192m``
      - ``JAVA_TOOL_OPTIONS`` passed to ``flownexus-leshan``.
