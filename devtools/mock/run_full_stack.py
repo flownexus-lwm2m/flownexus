@@ -451,7 +451,23 @@ def main():
 
     print("--- Starting Django ---")
     start_process(
-        ["uv", "run", "--no-dev", "python", "server/django/manage.py", "runserver", "0.0.0.0:8000"],
+        [
+            "uv",
+            "run",
+            "--no-dev",
+            "uvicorn",
+            "core.asgi:application",
+            "--app-dir",
+            "server/django",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+            "--workers",
+            "2",
+            "--timeout-graceful-shutdown",
+            "2",
+        ],
         env,
         "Django",
         quiet=quiet,
