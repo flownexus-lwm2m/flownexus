@@ -85,7 +85,7 @@ Build and start the five containers:
    host:~/workspace/flownexus$ podman-compose -f server/compose.yml up
 
 Or run ``make server-run`` to build and start the stack in the foreground with
-persistent local data under ``server/data/timescaledb`` and
+persistent local data in the ``flownexus-timescaledb-data`` volume and
 ``server/firmware``.
 
 Connect a ``native_sim`` Zephyr Client

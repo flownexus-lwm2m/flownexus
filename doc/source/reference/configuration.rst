@@ -174,10 +174,9 @@ Leshan and Development Tooling
      - ``podman``
      - Container runtime used by ``Makefile`` targets (for example ``docker``).
    * - ``TIMESCALEDB_DATA_HOST_PATH``
-     - ``./data/timescaledb``
-     - Host path mounted into ``timescaledb`` at ``/var/lib/postgresql/data``
-       by ``server/compose.yml`` (``make server-run`` uses
-       ``server/data/timescaledb``).
+     - ``flownexus-timescaledb-data``
+     - Named volume or host path mounted into ``timescaledb`` at
+       ``/var/lib/postgresql/data`` by ``server/compose.yml``.
    * - ``FIRMWARE_STORAGE_HOST_PATH``
      - ``./firmware``
      - Host path mounted at ``/var/www/flownexus/binaries`` by

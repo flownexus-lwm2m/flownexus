@@ -54,7 +54,7 @@ services:
       - -c
       - log_min_duration_statement=1000
     volumes:
-      - ${TIMESCALEDB_DATA_HOST_PATH:-./data/timescaledb}:/var/lib/postgresql/data:rw,Z
+      - ${TIMESCALEDB_DATA_HOST_PATH:-flownexus-timescaledb-data}:/var/lib/postgresql/data:rw,Z
     ports:
       - "127.0.0.1:5432:5432"
     networks:
@@ -242,6 +242,10 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+volumes:
+  flownexus-timescaledb-data:
+    name: flownexus-timescaledb-data
 
 # Define the custom network
 networks:

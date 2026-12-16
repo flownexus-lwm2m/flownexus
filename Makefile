@@ -256,11 +256,10 @@ server-build:
 # Uses --build to rebuild images from the current source.
 server-run:
 	@echo "Starting flownexus server stack..."
-	@mkdir -p server/data/timescaledb server/firmware
+	@mkdir -p server/firmware
 	@podman-compose -f server/compose.yml down 2>/dev/null || true
 	@trap 'echo "Shutting down containers..."; podman-compose -f server/compose.yml down; exit 0' INT TERM; \
 	APP_VERSION=$$(git describe --always --dirty --tags 2>/dev/null || echo "dev") \
-		TIMESCALEDB_DATA_HOST_PATH=$$(pwd)/server/data/timescaledb \
 		FIRMWARE_STORAGE_HOST_PATH=$$(pwd)/server/firmware \
 		podman-compose -f server/compose.yml up --build; \
 	echo "Shutting down containers..."; \

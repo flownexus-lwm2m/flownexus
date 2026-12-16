@@ -10,6 +10,11 @@
 **/*.pyd
 .Python
 
+# Local stack data and Zephyr build output
+server/data
+devtools/zephyr/client/build*
+devtools/zephyr/twister-out*
+
 # Build artifacts
 **/*.so
 **/*.egg
