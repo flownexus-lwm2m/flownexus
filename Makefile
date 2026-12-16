@@ -114,10 +114,12 @@ check-translations:
 	devtools/translations check
 
 # Run compliance checks (linting, formatting, git history)
+# GITLINT_RANGE= skips gitlint (CI on pushes)
+GITLINT_RANGE ?= origin/HEAD..HEAD
 compliance:
 	uv run --group dev ruff check .
 	uv run --group dev ruff format --check .
-	uv run --group dev gitlint --commits "origin/HEAD..HEAD"
+	$(if $(GITLINT_RANGE),uv run --group dev gitlint --commits "$(GITLINT_RANGE)")
 
 # Build the documentation as HTML
 docs-html: docs-generate

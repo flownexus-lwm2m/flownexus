@@ -101,19 +101,17 @@ jobs:
           POSTGRES_PASSWORD: flownexus
         run: make test-browser
 
-      - name: Run ruff checks
-        run: |
-          uv run --group dev ruff check .
-          uv run --group dev ruff format --check .
-
-      - name: Run gitlint on pull request commits
-        if: github.event_name == 'pull_request'
+      - name: Run ruff, and gitlint on pull request commits
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git fetch --no-tags origin "$BASE_REF"
-          uv run --group dev gitlint --commits "origin/${BASE_REF}..${PR_HEAD_SHA}"
+          range=
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            range="origin/${BASE_REF}..${PR_HEAD_SHA}"
+          fi
+          make compliance GITLINT_RANGE="$range"
 
       - name: Build documentation
         run: make docs-html
