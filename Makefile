@@ -6,16 +6,32 @@
 # Runtime for the image builds, e.g. make leshan-image CONTAINER_RUNTIME=docker
 CONTAINER_RUNTIME ?= podman
 
-# Zephyr's own Python requirements, resolved by uv from the Zephyr tree
+# Runs west and twister with Zephyr's and MCUboot's Python requirements, resolved
+# by uv. CI runs in Zephyr's ci-base image with them installed: ZEPHYR_RUN=
 ZEPHYR_REQS := ../zephyr/scripts
-ZEPHYR_UV := uv run --no-project --with-requirements $(ZEPHYR_REQS)/requirements-base.txt
+ZEPHYR_RUN ?= uv run --no-project \
+	--with-requirements $(ZEPHYR_REQS)/requirements-base.txt \
+	--with-requirements $(ZEPHYR_REQS)/requirements-build-test.txt \
+	--with-requirements $(ZEPHYR_REQS)/requirements-run-test.txt \
+	--with-requirements ../bootloader/mcuboot/scripts/requirements.txt
+
+# Twister builds every scenario of devtools/zephyr/client/sample.yaml in
+# parallel. zephyr_link points the stable build directory names used by the
+# tests, fleet_sim and the docs at a scenario's twister build directory.
+TWISTER_OUT := devtools/zephyr/twister-out
+TWISTER := $(ZEPHYR_RUN) west twister -T devtools/zephyr/client --no-clean --inline-logs
+ZEPHYR_CLIENT_SRC := $(shell find devtools/zephyr/client -type f -not -path '*/build*')
+define zephyr_link
+	rm -rf devtools/zephyr/client/$(3)
+	ln -sr "$$(find $(TWISTER_OUT)/$(1) -type d -name $(2) -print -quit)" devtools/zephyr/client/$(3)
+endef
 
 # The system tests need Podman or Docker, the Leshan image and a native_sim binary
 SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 	uv run --extra test pytest -n 0 --override-ini addopts="" --pyargs
 
 # Build the native_sim binary unless FLOWNEXUS_ZEPHYR_BINARY names one (CI)
-SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,build-native_sim)
+SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,$(TWISTER_OUT)/native/twister.json)
 
 .PHONY: test-all checks system-test \
 	test-django test-browser translations check-translations test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
@@ -135,39 +151,26 @@ checkpatch:
 	perl ../zephyr/scripts/checkpatch.pl --no-tree -f \
 		devtools/zephyr/client/src/*.c devtools/zephyr/client/src/*.h
 
-# Build the native_sim binaries (online U and Queue Mode UQ). -c reconfigures
-# CMake on each build, because each uv run creates a new Python and a cached
-# interpreter path goes stale.
-build-native_sim:
-	$(ZEPHYR_UV) west build -c \
-		-b native_sim/native/64 \
-		devtools/zephyr/client \
-		-d devtools/zephyr/client/build
-	$(ZEPHYR_UV) west build -c \
-		-b native_sim/native/64 \
-		devtools/zephyr/client \
-		-d devtools/zephyr/client/build-queue -- \
-		-DEXTRA_CONF_FILE=overlay-queue.conf
+# Build all native_sim scenarios and run the shell test. build/ and build-queue/
+# hold the online (U) and Queue Mode (UQ) binaries.
+$(TWISTER_OUT)/native/twister.json: $(ZEPHYR_CLIENT_SRC)
+	$(TWISTER) -p native_sim/native/64 -O $(TWISTER_OUT)/native
+	$(call zephyr_link,native,flownexus.client.default,build)
+	$(call zephyr_link,native,flownexus.client.queue,build-queue)
+
+build-native_sim test-sim: $(TWISTER_OUT)/native/twister.json
 
 # Build and run a native_sim client that registers at boot against
 # coap://127.0.0.1:5683 (make server-run). Usage: make run-native_sim [ENDPOINT=name]
 ENDPOINT ?= native-sim-demo
 run-native_sim:
-	$(ZEPHYR_UV) west build -c \
+	$(ZEPHYR_RUN) west build -c \
 		-b native_sim/native/64 \
 		devtools/zephyr/client \
 		-d devtools/zephyr/client/build-autostart -- \
 		-DCONFIG_LWM2M_APP_AUTOSTART=y \
 		-DCONFIG_LWM2M_APP_ID=\"$(ENDPOINT)\"
 	devtools/zephyr/client/build-autostart/zephyr/zephyr.exe --uart_stdinout
-
-# Run the native_sim twister tests
-test-sim:
-	$(ZEPHYR_UV) \
-		--with-requirements $(ZEPHYR_REQS)/requirements-build-test.txt \
-		--with-requirements $(ZEPHYR_REQS)/requirements-run-test.txt \
-		west twister -T devtools/zephyr/client -p native_sim/native/64 \
-		-O devtools/zephyr/twister-out
 
 # Build the Leshan server image used by E2E, compose and deploy
 leshan-image:
@@ -201,23 +204,11 @@ test-e2e: $(SIM_BINARY)
 	$(SYSTEM_TEST) devtools.zephyr.e2e.test_scenarios
 
 # Build signed nucleo_h753zi MCUboot images (v1, v2, v2-unconfirmed) for Tier-2 Renode E2E
-RENODE_UV := $(ZEPHYR_UV) --with-requirements ../bootloader/mcuboot/scripts/requirements.txt
-RENODE_SYSBUILD := -DSB_CONF_FILE=$(CURDIR)/devtools/zephyr/client/boards/nucleo_h753zi_sysbuild.conf \
-	-Dmcuboot_DTC_OVERLAY_FILE=$(CURDIR)/devtools/zephyr/client/boards/nucleo_h753zi_mcuboot.overlay
 build-renode:
-	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
-		-d devtools/zephyr/client/build-renode-v1 -- $(RENODE_SYSBUILD) \
-		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"v1.0.0\" \
-		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"1.0.0\"
-	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
-		-d devtools/zephyr/client/build-renode-v2 -- $(RENODE_SYSBUILD) \
-		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"v2.0.0\" \
-		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\"
-	$(RENODE_UV) west build --sysbuild -b nucleo_h753zi devtools/zephyr/client \
-		-d devtools/zephyr/client/build-renode-v2-unconfirmed -- $(RENODE_SYSBUILD) \
-		-DCONFIG_LWM2M_APP_FIRMWARE_VERSION=\"v2.0.0\" \
-		-DCONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION=\"2.0.0\" \
-		-DCONFIG_LWM2M_APP_FOTA_CONFIRM_IMAGE=n
+	$(TWISTER) -p nucleo_h753zi -O $(TWISTER_OUT)/renode
+	$(call zephyr_link,renode,flownexus.client.renode.v1,build-renode-v1)
+	$(call zephyr_link,renode,flownexus.client.renode.v2,build-renode-v2)
+	$(call zephyr_link,renode,flownexus.client.renode.v2_unconfirmed,build-renode-v2-unconfirmed)
 
 # Run the Tier-2 Renode + MCUboot FOTA E2E scenarios
 test-fota-renode:
