@@ -6,6 +6,7 @@
 """Overview and live refresh under strict CSP (P-004 step 3.5)."""
 
 import re
+from datetime import timedelta
 
 import pytest
 from django.core.management import call_command
@@ -20,7 +21,14 @@ from sensordata.factories import (
     SiteMembershipFactory,
     UserFactory,
 )
-from sensordata.models import Endpoint, EndpointOperation, ResourceType, SiteMembership
+from sensordata.models import (
+    Endpoint,
+    EndpointOperation,
+    FleetFirmwareSnapshot,
+    FleetReachabilitySnapshot,
+    ResourceType,
+    SiteMembership,
+)
 
 expect = pytest.importorskip("playwright.sync_api").expect
 
@@ -338,3 +346,30 @@ def test_live_refresh_is_finished_before_first_paint(page, live_server, overview
     state = page.evaluate("window.finishedAtSwap")
     assert state["times"] > 0 and state["widths"] > 0
     assert state["unformatted"] == 0 and state["unsized"] == 0
+
+
+def test_firmware_trend_shows_area_chart_under_strict_csp(
+    page, console_errors, live_server, overview_site
+):
+    now = timezone.now()
+    for step in range(16):
+        when = now - timedelta(minutes=15 * (15 - step))
+        new = min(step, 10)
+        FleetReachabilitySnapshot.objects.create(
+            site=overview_site, captured_at=when, total=12, online=6 + step % 4, sleeping=3
+        )
+        for version, count in (("v1.2.0", new), ("v1.0.0", 10 - new), ("", 2)):
+            FleetFirmwareSnapshot.objects.create(
+                site=overview_site, captured_at=when, firmware_version=version, endpoint_count=count
+            )
+    url = f"{live_server.url}{reverse('fleet:index')}?fwview=trend&fwrange=4h"
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    page.route(re.compile(r".*/events/\?.*"), _stream("none"))
+
+    page.goto(url)
+
+    chart = page.locator('[data-widget="firmware"] .fnx-area-svg')
+    expect(chart).to_be_visible()
+    expect(chart).to_have_attribute("aria-label", re.compile("v1.2.0 83 %"))
+    expect(page.locator(".fnx-area-1").first).to_have_css("fill", re.compile("oklch"))
+    assert _without_stream_end(console_errors) == []

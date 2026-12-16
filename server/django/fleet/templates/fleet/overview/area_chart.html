@@ -1,0 +1,12 @@
+{% load i18n ui %}{# Stacked area chart of an Overview widget; expects chart from fleet.overview._area_chart(). #}
+<div class="fnx-area-chart">
+  <div class="fnx-history-plot">
+    <div class="fnx-history-yaxis fnx-muted" aria-hidden="true"><span>100 %</span><span>0 %</span></div>
+    <svg class="fnx-area-svg" viewBox="{{ chart.viewbox }}" preserveAspectRatio="none" role="img" aria-label="{{ chart.aria }}">
+      {% if chart.hatch %}<defs><pattern id="fnx-area-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="fnx-area-hatch-line" x1="0" y1="0" x2="0" y2="5"></line></pattern></defs>{% endif %}
+      <rect class="fnx-area-track" x="0" y="0" width="100%" height="100%"></rect>
+      {% for item in chart.layers %}{% for points in item.polygons %}<polygon class="{{ item.layer.css }}"{% if item.layer.hatch %} fill="url(#fnx-area-hatch)"{% endif %} points="{{ points }}"></polygon>{% endfor %}{% endfor %}
+    </svg>
+  </div>
+  <div class="fnx-history-xaxis fnx-muted"><span>{% ui_time chart.start "event" %}</span><span>{% ui_time chart.end "event" %}</span></div>
+</div>

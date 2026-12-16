@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 09:02+0000\n"
+"POT-Creation-Date: 2026-12-16 16:08+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -163,6 +163,24 @@ msgstr "Gib einen gültigen Wert ein."
 msgid "This resource cannot be written."
 msgstr "Diese Resource kann nicht geschrieben werden."
 
+msgid "Battery level"
+msgstr "Batteriestand"
+
+msgid "Signal strength"
+msgstr "Signalstärke"
+
+msgid "median"
+msgstr "Median"
+
+msgid "min"
+msgstr "min"
+
+msgid "mean"
+msgstr "Mittelwert"
+
+msgid "max"
+msgstr "max"
+
 msgid "Diagnostics"
 msgstr "Diagnose"
 
@@ -222,14 +240,26 @@ msgstr "System"
 msgid "Created by flownexus, not by a user"
 msgstr "Von flownexus erstellt, nicht von einem Benutzer"
 
+msgid "1 h"
+msgstr "1 h"
+
+msgid "4 h"
+msgstr "4 h"
+
+msgid "24 h"
+msgstr "24 h"
+
+msgid "7 d"
+msgstr "7 T"
+
+msgid "30 d"
+msgstr "30 T"
+
 msgid "all sites"
 msgstr "alle Standorte"
 
 msgid "this site"
 msgstr "dieser Standort"
-
-msgid "Other"
-msgstr "Andere"
 
 #, python-format
 msgid "%(count)s older version"
@@ -237,8 +267,19 @@ msgid_plural "%(count)s older versions"
 msgstr[0] "%(count)s ältere Version"
 msgstr[1] "%(count)s ältere Versionen"
 
+msgid "Other"
+msgstr "Andere"
+
 msgid "Not reported"
 msgstr "Nicht gemeldet"
+
+msgid "Today"
+msgstr "Heute"
+
+#, python-format
+msgid "Share of endpoints per firmware version; latest sample: %(latest)s"
+msgstr ""
+"Anteil der Endpoints pro Firmware-Version; letzte Stichprobe: %(latest)s"
 
 #, python-format
 msgid "Reported in 3/0/3 by %(count)s endpoint in %(scope)s"
@@ -246,8 +287,32 @@ msgid_plural "Reported in 3/0/3 by %(count)s endpoints in %(scope)s"
 msgstr[0] "In 3/0/3 von %(count)s Endpoint in %(scope)s gemeldet"
 msgstr[1] "In 3/0/3 von %(count)s Endpoints in %(scope)s gemeldet"
 
-msgid "Today"
-msgstr "Heute"
+#, python-format
+msgid "%(count)s endpoint"
+msgid_plural "%(count)s endpoints"
+msgstr[0] "%(count)s Endpoint"
+msgstr[1] "%(count)s Endpoints"
+
+#, python-format
+msgid "Latest value per endpoint in %(scope)s"
+msgstr "Neuester Wert pro Endpoint in %(scope)s"
+
+#, python-format
+msgid "%(rate)s reachable (%(online)s online, %(sleeping)s sleeping)"
+msgstr "%(rate)s erreichbar (%(online)s online, %(sleeping)s schlafend)"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Sleeping"
+msgstr "Schlafend"
+
+#, python-format
+msgid "Reachable endpoints; latest sample: %(latest)s"
+msgstr "Erreichbare Endpoints; letzte Stichprobe: %(latest)s"
+
+msgid "Online + sleeping endpoints over time"
+msgstr "Online + schlafende Endpoints im Zeitverlauf"
 
 msgid " (so far)"
 msgstr " (bisher)"
@@ -344,9 +409,6 @@ msgstr "Zustand der Operations"
 msgid "Online rate"
 msgstr "Online-Quote"
 
-msgid "Share of reachable endpoints (online + sleeping) over time."
-msgstr "Anteil erreichbarer Endpoints (online + schlafend) im Zeitverlauf."
-
 msgid "Crash rate"
 msgstr "Absturzrate"
 
@@ -363,9 +425,6 @@ msgstr "Hochgeladene Coredumps werden hier aufgelistet."
 
 msgid "Fleet metrics"
 msgstr "Flottenmetriken"
-
-msgid "Distributions and trends of installation-specific metrics."
-msgstr "Verteilungen und Trends installationsspezifischer Metriken."
 
 msgid "Show only endpoints that never registered"
 msgstr "Nur Endpoints anzeigen, die sich nie registriert haben"
@@ -812,12 +871,6 @@ msgid "Deleted"
 msgstr "Gelöscht"
 
 #, python-format
-msgid "%(count)s endpoint"
-msgid_plural "%(count)s endpoints"
-msgstr[0] "%(count)s Endpoint"
-msgstr[1] "%(count)s Endpoints"
-
-#, python-format
 msgid "No endpoint in %(scope)s reports this version"
 msgstr "Kein Endpoint in %(scope)s meldet diese Version"
 
@@ -981,13 +1034,18 @@ msgstr "Ansicht Firmware-Versionen"
 msgid "Over time"
 msgstr "Im Zeitverlauf"
 
-msgid "Firmware version history is not available yet"
-msgstr "Der Verlauf der Firmware-Versionen ist noch nicht verfügbar"
+msgid "Time range"
+msgstr "Zeitraum"
 
-msgid "Firmware version share over time needs the fleet time series registry."
+msgid "No firmware history yet"
+msgstr "Noch kein Firmware-Verlauf"
+
+msgid ""
+"Firmware versions are sampled every 15 minutes; the chart fills from the "
+"first sample on."
 msgstr ""
-"Der Anteil der Firmware-Versionen im Zeitverlauf braucht die Zeitreihen-"
-"Registry der Flotte."
+"Firmware-Versionen werden alle 15 Minuten erfasst; das Diagramm füllt sich "
+"ab der ersten Stichprobe."
 
 msgid "Firmware versions, newest first"
 msgstr "Firmware-Versionen, neueste zuerst"
@@ -1001,6 +1059,22 @@ msgstr "Neueste in diesem Bereich gemeldete Version"
 
 msgid "newest"
 msgstr "neueste"
+
+msgid "No metric values yet"
+msgstr "Noch keine Metrikwerte"
+
+msgid ""
+"Registered metrics such as the battery level appear once endpoints report "
+"them."
+msgstr ""
+"Registrierte Metriken wie der Batteriestand erscheinen, sobald Endpoints sie "
+"melden."
+
+msgid "No samples yet"
+msgstr "Noch keine Stichproben"
+
+msgid "The share of reachable endpoints is sampled every 15 minutes."
+msgstr "Der Anteil erreichbarer Endpoints wird alle 15 Minuten erfasst."
 
 msgid "No operations in the last 7 days"
 msgstr "Keine Operations in den letzten 7 Tagen"
@@ -1138,6 +1212,34 @@ msgstr "Aktive Updates anzeigen"
 
 msgid "View active updates in all sites"
 msgstr "Aktive Updates aller Standorte anzeigen"
+
+msgid "Chart"
+msgstr "Diagramm"
+
+msgid "Latest"
+msgstr "Neuester"
+
+msgid "Changes"
+msgstr "Wechsel"
+
+msgid "Min"
+msgstr "Min"
+
+msgid "Max"
+msgstr "Max"
+
+msgid "Values"
+msgstr "Werte"
+
+#, python-format
+msgid "(%(points)s point shown)"
+msgid_plural "(%(points)s points shown)"
+msgstr[0] "(%(points)s Punkt angezeigt)"
+msgstr[1] "(%(points)s Punkte angezeigt)"
+
+#, python-format
+msgid "Values from %(low)s to %(high)s, latest %(latest)s"
+msgstr "Werte von %(low)s bis %(high)s, zuletzt %(latest)s"
 
 msgid "Filter resources"
 msgstr "Resources filtern"
@@ -2337,9 +2439,6 @@ msgstr "Hardware-Version"
 msgid "Battery"
 msgstr "Batterie"
 
-msgid "Signal strength"
-msgstr "Signalstärke"
-
 msgid "UDP"
 msgstr "UDP"
 
@@ -2754,14 +2853,8 @@ msgstr "Globaler Admin"
 msgid "The start must be before the end."
 msgstr "Der Beginn muss vor dem Ende liegen."
 
-msgid "Online"
-msgstr "Online"
-
 msgid "Registered and reachable now"
 msgstr "Registriert und jetzt erreichbar"
-
-msgid "Sleeping"
-msgstr "Schlafend"
 
 msgid "Queue mode: requests wait until the next wake-up"
 msgstr "Queue Mode: Anfragen warten bis zum nächsten Aufwachen"
@@ -3009,6 +3102,12 @@ msgstr "Zeitraum"
 
 msgid "Any time"
 msgstr "Beliebig"
+
+msgid "Last hour"
+msgstr "Letzte Stunde"
+
+msgid "Last 4 hours"
+msgstr "Letzte 4 Stunden"
 
 msgid "Last 24 hours"
 msgstr "Letzte 24 Stunden"

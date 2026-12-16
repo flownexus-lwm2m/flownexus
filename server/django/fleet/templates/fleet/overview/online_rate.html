@@ -1,0 +1,18 @@
+{% extends "fleet/overview/widget.html" %}
+{% load i18n ui %}
+
+{% block widget_body %}
+<div class="fnx-widget-tools">
+  <nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Time range' %}">
+    {% for range in widget.ranges %}<a class="nav-link{% if range.active %} active{% endif %}" href="{{ range.url }}"{% if range.active %} aria-current="page"{% endif %}>{{ range.label }}</a>{% endfor %}
+  </nav>
+</div>
+{% if widget.chart %}
+{% include "fleet/overview/area_chart.html" with chart=widget.chart %}
+<ul class="fnx-trend-legend">{% for item in widget.legend %}<li><span class="fnx-swatch fnx-rate-{{ item.tone }}"></span>{{ item.label }}</li>{% endfor %}</ul>
+{% else %}
+{% translate "No samples yet" as title %}
+{% translate "The share of reachable endpoints is sampled every 15 minutes." as text %}
+{% empty_state "chart-line" title text size="widget" %}
+{% endif %}
+{% endblock %}

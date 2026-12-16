@@ -1,0 +1,27 @@
+{% extends "fleet/overview/widget.html" %}
+{% load i18n ui %}
+
+{% block widget_body %}
+{% if widget.metrics %}
+<ul class="fnx-metric-list">
+  {% for metric in widget.metrics %}
+  <li data-metric="{{ metric.key }}">
+    <div class="fnx-metric-head"><strong>{{ metric.label }}</strong><span class="fnx-muted">{{ metric.count }}</span></div>
+    {% if metric.stats %}<dl class="fnx-history-stats">{% for name, value in metric.stats %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+    {% if metric.distribution %}
+    <div class="fnx-stack" role="img" aria-label="{% for bucket in metric.buckets %}{{ bucket.label }}: {{ bucket.count }}{% if not forloop.last %}, {% endif %}{% endfor %}">
+      {% for bucket in metric.buckets %}{% if bucket.count %}<span class="fnx-chart-fill-{{ bucket.fill }}" data-ui-flex="{{ bucket.count }}" title="{{ bucket.label }}: {{ bucket.count }} ({{ bucket.pct }})"></span>{% endif %}{% endfor %}
+    </div>
+    <ul class="fnx-trend-legend">{% for bucket in metric.buckets %}<li><span class="fnx-swatch fnx-chart-fill-{{ bucket.fill }}"></span>{{ bucket.label }} <span class="fnx-muted">{{ bucket.count }}</span></li>{% endfor %}</ul>
+    {% elif metric.buckets %}
+    <ul class="fnx-metric-top">{% for bucket in metric.buckets %}<li><span class="fnx-code">{{ bucket.label }}</span><span class="fnx-muted">{{ bucket.count }}</span></li>{% endfor %}</ul>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+{% translate "No metric values yet" as title %}
+{% translate "Registered metrics such as the battery level appear once endpoints report them." as text %}
+{% empty_state "chart-line" title text size="widget" %}
+{% endif %}
+{% endblock %}

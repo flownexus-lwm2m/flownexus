@@ -7,11 +7,23 @@
     <a class="nav-link{% if widget.view == 'current' %} active{% endif %}" href="{{ widget.current_url }}"{% if widget.view == 'current' %} aria-current="page"{% endif %}>{% translate "Current" %}</a>
     <a class="nav-link{% if widget.view == 'trend' %} active{% endif %}" href="{{ widget.trend_url }}"{% if widget.view == 'trend' %} aria-current="page"{% endif %}>{% translate "Over time" %}</a>
   </nav>
+  {% if widget.view == "trend" %}<nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Time range' %}">
+    {% for range in widget.trend.ranges %}<a class="nav-link{% if range.active %} active{% endif %}" href="{{ range.url }}"{% if range.active %} aria-current="page"{% endif %}>{{ range.label }}</a>{% endfor %}
+  </nav>{% endif %}
 </div>
 {% if widget.view == "trend" %}
-{% translate "Firmware version history is not available yet" as title %}
-{% translate "Firmware version share over time needs the fleet time series registry." as text %}
-{% empty_state "chart-line" title text size="widget" soon=True %}
+{% if widget.trend.empty %}
+{% translate "No firmware history yet" as title %}
+{% translate "Firmware versions are sampled every 15 minutes; the chart fills from the first sample on." as text %}
+{% empty_state "chart-line" title text size="widget" %}
+{% else %}
+{% include "fleet/overview/area_chart.html" with chart=widget.trend.chart %}
+<ul class="fnx-trend-legend" aria-label="{% translate 'Firmware versions, newest first' %}">
+  {% for bucket in widget.trend.legend %}
+  <li{% if bucket.title %} title="{{ bucket.title }}"{% endif %}><span class="fnx-swatch{% if bucket.hatch %} fnx-legend-hatch fnx-chart-fill-hatch{% else %} fnx-chart-fill-{{ bucket.fill }}{% endif %}"></span>{% if bucket.href %}<a href="{{ bucket.href }}"{% if bucket.code %} class="fnx-code"{% endif %}>{{ bucket.label }}</a>{% else %}<span>{{ bucket.label }}</span>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% endif %}
 {% else %}
 <div class="fnx-stack mb-3" role="img" aria-label="{{ widget.aria }}">
   {% for bucket in widget.segments %}<span class="{% if bucket.hatch %}fnx-hatch fnx-chart-fill-hatch{% else %}fnx-chart-fill-{{ bucket.fill }}{% endif %}" data-ui-flex="{{ bucket.count }}" title="{{ bucket.label }}: {{ bucket.count }}"></span>{% endfor %}
@@ -20,7 +32,7 @@
   {% for bucket in widget.buckets %}
   <li>
     {% if bucket.href %}<a class="fnx-fw-row" href="{{ bucket.href }}" title="{% blocktranslate with label=bucket.label %}Show endpoints with {{ label }}{% endblocktranslate %}">{% else %}<div class="fnx-fw-row"{% if bucket.title %} title="{{ bucket.title }}"{% endif %}>{% endif %}
-      <span class="legend{% if bucket.hatch %} fnx-legend-hatch fnx-chart-fill-hatch{% else %} fnx-chart-fill-{{ bucket.fill }}{% endif %}"></span>
+      <span class="fnx-swatch{% if bucket.hatch %} fnx-legend-hatch fnx-chart-fill-hatch{% else %} fnx-chart-fill-{{ bucket.fill }}{% endif %}"></span>
       <span class="fnx-fw-label">
         <span class="fnx-fw-name{% if bucket.code %} fnx-code{% endif %}">{{ bucket.label }}</span>
         {% if bucket.newest %}<span class="badge fnx-fw-newest" title="{% translate 'Newest version reported in this scope' %}">{% translate "newest" %}</span>{% endif %}

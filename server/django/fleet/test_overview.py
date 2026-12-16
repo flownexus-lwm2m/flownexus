@@ -6,6 +6,7 @@
 """Fleet Overview: summary, widgets, empty state, and the live-update contract (step 3.5)."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from django.core.management import call_command
@@ -25,10 +26,14 @@ from sensordata.models import (
     Endpoint,
     EndpointOperation,
     FirmwareUpdate,
+    FleetFirmwareSnapshot,
+    FleetReachabilitySnapshot,
     ResourceType,
+    Site,
     SiteMembership,
 )
 from sensordata.services import Principal
+from sensordata.tasks import snapshot_fleet_state
 
 pytestmark = pytest.mark.django_db
 
@@ -134,6 +139,7 @@ def test_overview_renders_fleet_health_and_widget_links(client, overview_data):
     assert "Operations health" in page
     assert "readings · 4 of 4 registered endpoints reported in the last 24 h" in page
     assert "Online rate" in page
+    assert 'data-widget="online"' in page
     assert "Crash rate" in page
     assert "Coredumps" in page
     assert "Fleet metrics" in page
@@ -147,14 +153,200 @@ def test_overview_renders_fleet_health_and_widget_links(client, overview_data):
     assert 'hx-select-oob="#ov-asof:outerHTML"' in page
 
 
-def test_overview_marks_trend_view_as_placeholder(client, overview_data):
+def test_overview_trend_view_without_snapshots_shows_empty_state(client, overview_data):
     response = client.get(OVERVIEW, {"fwview": "trend"})
     page = response.content.decode()
 
     assert response.status_code == 200
-    assert "Firmware version history is not available yet" in page
-    assert "Over time" in page
-    assert "Soon" in page
+    assert "No firmware history yet" in page
+    assert "No samples yet" in page
+    assert 'data-widget="online"' in page
+    assert 'class="fnx-area-1"' not in page
+
+
+def _snapshot_at(when):
+    with patch("sensordata.tasks.timezone.now", return_value=when):
+        snapshot_fleet_state()
+
+
+def test_snapshot_task_stores_counts_per_active_site(overview_data):
+    site, online = overview_data
+    other = SiteFactory(name="Yard")
+    EndpointFactory(endpoint="yard-1", site=other, firmware_version="v2.0.0", registered=False)
+    SiteFactory(name="Closed", is_active=False)
+    FirmwareUpdate.objects.filter(endpoint__endpoint="old-fw").update(
+        timestamp_created=timezone.now() + timedelta(minutes=1)
+    )
+
+    stored = snapshot_fleet_state()
+
+    assert stored == Site.objects.filter(is_active=True).count()
+    depot = FleetReachabilitySnapshot.objects.get(site=site)
+    assert (depot.total, depot.online, depot.sleeping, depot.offline, depot.never) == (
+        5,
+        4,
+        0,
+        0,
+        1,
+    )
+    assert depot.anomalies == 1
+    yard = FleetReachabilitySnapshot.objects.get(site=other)
+    assert (yard.total, yard.never) == (1, 1)
+    versions = dict(
+        FleetFirmwareSnapshot.objects.filter(site=site).values_list(
+            "firmware_version", "endpoint_count"
+        )
+    )
+    assert versions == {"v1.2.0": 2, "v1.0.0": 1, "v0.9.0": 1, "": 1}
+    assert not FleetReachabilitySnapshot.objects.filter(site__name="Closed").exists()
+
+
+def test_online_rate_series_samples_snapshot_runs_in_scope(overview_data):
+    site, online = overview_data
+    now = timezone.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    other = SiteFactory(name="Hidden")
+    earlier, later = now - timedelta(hours=2), now - timedelta(hours=1)
+    FleetReachabilitySnapshot.objects.create(
+        site=site, captured_at=earlier, total=4, online=1, sleeping=1
+    )
+    FleetReachabilitySnapshot.objects.create(site=site, captured_at=later, total=5, online=4)
+    FleetReachabilitySnapshot.objects.create(site=other, captured_at=later, total=100)
+    principal = Principal.for_user(SiteMembership.objects.get(site=site).user)
+
+    def series(step):
+        return insights.online_rate_series(
+            principal,
+            scope=Endpoint.objects.filter(site=site),
+            start=now - timedelta(hours=24),
+            now=now,
+            step=step,
+        )
+
+    fine = series(timedelta(minutes=15))
+    coarse = series(timedelta(days=1))
+
+    assert [(s.at, s.total, s.online, s.sleeping) for s in fine] == [
+        (earlier, 4, 1, 1),
+        (later, 5, 4, 0),
+    ]
+    assert [s.at for s in coarse] == [later]
+
+
+def test_online_rate_series_handles_zero_endpoints(client, overview_data):
+    site, _ = overview_data
+    now = timezone.now()
+    FleetReachabilitySnapshot.objects.create(site=site, captured_at=now, total=0)
+
+    assert "No samples yet" in client.get(OVERVIEW).content.decode()
+
+
+def test_firmware_series_sums_sites_per_snapshot_run(overview_data):
+    site, _ = overview_data
+    second = SiteFactory(name="Second")
+    EndpointFactory(endpoint="second-1", site=second, firmware_version="v1.2.0")
+    SiteMembershipFactory(
+        user=SiteMembership.objects.get(site=site).user,
+        site=second,
+        role=SiteMembership.Role.VIEWER,
+        fleet_access=True,
+    )
+    now = timezone.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    earlier, later = now - timedelta(hours=3), now - timedelta(hours=1)
+    rows = (
+        (site, earlier, {"v1.0.0": 4}),
+        (site, later, {"v1.2.0": 3, "": 1}),
+        (second, earlier, {"v1.2.0": 2}),
+    )
+    for target, when, counts in rows:
+        FleetReachabilitySnapshot.objects.create(
+            site=target, captured_at=when, total=sum(counts.values())
+        )
+        for version, count in counts.items():
+            FleetFirmwareSnapshot.objects.create(
+                site=target, captured_at=when, firmware_version=version, endpoint_count=count
+            )
+    principal = Principal.for_user(SiteMembership.objects.get(site=site).user)
+
+    def series(scope, step):
+        return insights.firmware_version_series(
+            principal, scope=scope, start=now - timedelta(hours=24), now=now, step=step
+        )
+
+    both = series(Endpoint.objects.filter(site__in=[site, second]), timedelta(minutes=15))
+    single = series(Endpoint.objects.filter(site=site), timedelta(minutes=15))
+    coarse = series(Endpoint.objects.filter(site=site), timedelta(days=1))
+
+    assert [(s.at, s.counts) for s in both.samples] == [
+        (earlier, {"v1.0.0": 4, "v1.2.0": 2}),
+        (later, {"v1.2.0": 3, "": 1}),
+    ]
+    assert [s.counts for s in single.samples] == [{"v1.0.0": 4}, {"v1.2.0": 3, "": 1}]
+    assert [s.at for s in coarse.samples] == [later]
+    assert not single.empty
+
+
+def test_series_hide_sites_outside_the_principal(overview_data):
+    site, _ = overview_data
+    hidden = SiteFactory(name="Hidden")
+    EndpointFactory(endpoint="hidden-1", site=hidden)
+    now = timezone.now()
+    FleetReachabilitySnapshot.objects.create(site=hidden, captured_at=now, total=3, online=3)
+    FleetFirmwareSnapshot.objects.create(
+        site=hidden, captured_at=now, firmware_version="v9", endpoint_count=3
+    )
+    principal = Principal.for_user(SiteMembership.objects.get(site=site).user)
+    scope = Endpoint.objects.all()
+
+    hour = {"start": now - timedelta(hours=1), "now": now, "step": timedelta(minutes=15)}
+    assert insights.online_rate_series(principal, scope=scope, **hour) == []
+    assert insights.firmware_version_series(
+        principal, scope=scope, start=now - timedelta(hours=1), now=now, step=timedelta(minutes=15)
+    ).empty
+
+
+def test_overview_renders_online_rate_and_firmware_trend(client, overview_data):
+    now = timezone.now()
+    _snapshot_at(now - timedelta(days=1))
+    _snapshot_at(now - timedelta(minutes=30))
+    _snapshot_at(now)
+
+    page = client.get(OVERVIEW).content.decode()
+    trend = client.get(OVERVIEW, {"fwview": "trend"}).content.decode()
+    hour = client.get(OVERVIEW, {"fwview": "trend", "fwrange": "1h", "onrange": "1h"})
+
+    assert "latest sample: 80 % reachable (80 % online, 0 % sleeping)" in page
+    assert 'class="fnx-area-ok"' in page and 'class="fnx-area-sleeping"' not in page
+    other_range = client.get(OVERVIEW, {"onrange": "1h", "fwview": "trend"}).content.decode()
+    assert "onrange=1h&amp;fwview=trend&amp;fwrange=4h" in other_range
+    assert "No samples yet" not in page
+    assert 'class="fnx-area-1"' in trend
+    latest = "v1.2.0 40 %, v1.0.0 20 %, v0.9.0 20 %, Not reported 20 %"
+    assert f"latest sample: {latest}" in trend
+    assert 'class="fnx-area-1"' in trend and 'fill="url(#fnx-area-hatch)"' in trend
+    assert 'aria-current="page">24 h<' in trend
+    assert 'aria-current="page">1 h<' in hour.content.decode()
+    assert hour.content.decode().count('class="fnx-area-svg"') == 2
+    assert f"{reverse('fleet:endpoints')}?fw=v1.2.0" in trend
+    assert "No firmware history yet" not in trend
+
+
+def test_area_chart_splits_at_missing_samples():
+    from fleet.overview import Layer, _area_chart
+
+    start = timezone.now().replace(microsecond=0)
+    step = timedelta(minutes=15)
+    samples = [
+        (start + step * n, counts, sum(counts.values()))
+        for n, counts in ((0, {"v2": 1, "v1": 3}), (1, {"v2": 2, "v1": 2}), (6, {"v2": 4}))
+    ]
+    layers = [Layer(("v1",), "v1", "fnx-area-2"), Layer(("v2",), "v2", "fnx-area-1")]
+
+    chart = _area_chart(layers, samples, start, start + step * 8, step)
+
+    older, newest = chart["layers"]
+    assert len(newest["polygons"]) == 2
+    assert newest["polygons"][0] == "0.0,0.0 75.0,0.0 75.0,80.0 0.0,40.0"
+    assert len(older["polygons"]) == 1
 
 
 def test_overview_empty_site_shows_first_use_state(client):

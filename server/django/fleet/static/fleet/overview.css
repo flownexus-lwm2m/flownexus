@@ -5,3 +5,14 @@
 .fnx-chart-fill-4 { background: var(--fnx-chart-seq-4); }
 .fnx-chart-fill-5 { background: var(--fnx-chart-seq-5); }
 .fnx-chart-fill-hatch { background: var(--fnx-chart-hatch); }
+.fnx-area-svg polygon { stroke: var(--tblr-bg-surface); stroke-width: .75; vector-effect: non-scaling-stroke; }
+.fnx-area-svg { display: block; width: 100%; height: 8rem; overflow: visible; }
+.fnx-area-track { fill: var(--fnx-surface-muted); }
+.fnx-area-ok { fill: var(--fnx-status-ok-ui); }
+.fnx-area-sleeping { fill: var(--fnx-status-sleeping-ui); }
+.fnx-area-1 { fill: var(--fnx-chart-seq-1); }
+.fnx-area-2 { fill: var(--fnx-chart-seq-2); }
+.fnx-area-3 { fill: var(--fnx-chart-seq-3); }
+.fnx-area-4 { fill: var(--fnx-chart-seq-4); }
+.fnx-area-5 { fill: var(--fnx-chart-seq-5); }
+.fnx-area-hatch-line { stroke: var(--fnx-chart-unknown); stroke-width: 2; }
