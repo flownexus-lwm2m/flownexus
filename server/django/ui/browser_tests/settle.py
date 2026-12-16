@@ -18,15 +18,16 @@ def track_requests(page):
         _inflight[page] += 1
 
     def ended(_request):
-        _inflight[page] -= 1
+        _inflight[page] = max(0, _inflight[page] - 1)
 
     page.on("request", started)
     page.on("requestfinished", ended)
     page.on("requestfailed", ended)
 
 
-# Longer than ui.js LIVE_REFRESH_MS (250 ms), the delay of the refresh after the stream opens
-QUIET_MS = 300
+# Above ui.js LIVE_REFRESH_MS (250 ms), the delay of the refresh after the stream
+# opens, with headroom for timer jitter on loaded CI runners
+QUIET_MS = 400
 
 
 def wait_for_settled(page, quiet_ms=QUIET_MS, timeout_ms=10_000):
