@@ -19,7 +19,9 @@ MAKEFLAGS += -j$(JOBS)
 endif
 ifeq ($(V),)
 MAKEFLAGS += -s
+ifeq (,$(findstring n,$(firstword -$(MAKEFLAGS))))
 $(shell rm -rf .test-logs)
+endif
 $(PARALLEL_GOALS): SHELL := devtools/run-step
 $(PARALLEL_GOALS): .SHELLFLAGS = $(if $(filter $(TWISTER_OUT)/%,$@),twister-$(notdir $(@D)),$@) -c
 else
