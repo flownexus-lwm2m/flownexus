@@ -24,6 +24,8 @@ def test_endpoints_without_site_join_the_default_site():
     try:
         Site = old_apps.get_model("sensordata", "Site")
         Endpoint = old_apps.get_model("sensordata", "Endpoint")
+        Endpoint.objects.all().delete()
+        Site.objects.all().delete()
         existing = Site.objects.create(name="Default", is_active=False)
         placed = Site.objects.create(name="Depot")
         Endpoint.objects.create(endpoint="loose")
