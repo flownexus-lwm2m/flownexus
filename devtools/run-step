@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Recipe shell of the aggregate test targets (make test-all, checks, ...): runs
+# one recipe line with its output in .test-logs/<target>.log and prints one
+# status line, or the log tail on failure. Usage: run-step <target> -c <line>
+
+set -u
+
+target=$(printf '%s' "$1" | tr '/' '_')
+shift
+log=".test-logs/$target.log"
+mkdir -p .test-logs
+
+printf '  RUN   %s\n' "$target"
+start=$(date +%s)
+/bin/sh "$@" > "$log" 2>&1
+status=$?
+elapsed=$(( $(date +%s) - start ))
+
+if [ "$status" -eq 0 ]; then
+    printf '  PASS  %s (%ss)\n' "$target" "$elapsed"
+else
+    {
+        printf '  FAIL  %s (%ss) -> %s\n' "$target" "$elapsed" "$log"
+        tail -n 40 "$log" | sed 's/^/        /'
+    } >&2
+fi
+exit "$status"

@@ -10,7 +10,8 @@
 **/*.pyd
 .Python
 
-# Local stack data and Zephyr build output
+# Local stack data, Zephyr build output and test logs
+.test-logs
 server/data
 devtools/zephyr/client/build*
 devtools/zephyr/twister-out*

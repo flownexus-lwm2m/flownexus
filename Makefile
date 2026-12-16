@@ -6,14 +6,24 @@
 # Runtime for the image builds, e.g. make leshan-image CONTAINER_RUNTIME=docker
 CONTAINER_RUNTIME ?= podman
 
-# Default parallelism for aggregate test targets (GNU Make >= 4.4; override with
-# JOBS=N or pass -j1 for serial live output). Scoped to avoid -Otarget buffering
-# on interactive or single-target runs.
+# Aggregate test targets run their steps in parallel (GNU Make >= 4.4; JOBS=N
+# sets the job count, -j1 runs serially). Each step logs to .test-logs/<target>.log
+# and prints one status line; V=1 (default in CI) streams the full output instead.
+# Single targets (make test-django) always stream.
 JOBS ?= 4
+V ?= $(if $(CI),1,)
 PARALLEL_GOALS := test-all checks system-test test-unit
 ifneq (,$(filter $(PARALLEL_GOALS),$(MAKECMDGOALS)))
 ifeq (,$(filter -j%,$(MAKEFLAGS)))
-MAKEFLAGS += -j$(JOBS) -Otarget
+MAKEFLAGS += -j$(JOBS)
+endif
+ifeq ($(V),)
+MAKEFLAGS += -s
+$(shell rm -rf .test-logs)
+$(PARALLEL_GOALS): SHELL := devtools/run-step
+$(PARALLEL_GOALS): .SHELLFLAGS = $(if $(filter $(TWISTER_OUT)/%,$@),twister-$(notdir $(@D)),$@) -c
+else
+MAKEFLAGS += -Otarget
 endif
 endif
 
@@ -32,10 +42,8 @@ ZEPHYR_RUN ?= uv run --no-project \
 TWISTER_OUT := devtools/zephyr/twister-out
 TWISTER := $(ZEPHYR_RUN) west twister -T devtools/zephyr/client --no-clean --inline-logs
 ZEPHYR_CLIENT_SRC := $(shell find devtools/zephyr/client -type f -not -path '*/build*')
-define zephyr_link
-	rm -rf devtools/zephyr/client/$(3)
+zephyr_link = rm -rf devtools/zephyr/client/$(3) && \
 	ln -sr "$$(find $(TWISTER_OUT)/$(1) -type d -name $(2) -print -quit)" devtools/zephyr/client/$(3)
-endef
 
 # The system tests need Podman or Docker, the Leshan image and a native_sim binary
 SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
@@ -128,9 +136,9 @@ check-translations:
 # GITLINT_RANGE= skips gitlint (CI on pushes)
 GITLINT_RANGE ?= origin/HEAD..HEAD
 compliance:
-	uv run --group dev ruff check .
-	uv run --group dev ruff format --check .
-	$(if $(GITLINT_RANGE),uv run --group dev gitlint --commits "$(GITLINT_RANGE)")
+	uv run --group dev ruff check . && \
+	uv run --group dev ruff format --check . \
+	$(if $(GITLINT_RANGE),&& uv run --group dev gitlint --commits "$(GITLINT_RANGE)")
 
 # Build the documentation as HTML
 docs-html: docs-generate
@@ -138,16 +146,17 @@ docs-html: docs-generate
 
 # Generate documentation artifacts (OpenAPI schema)
 docs-generate:
-	mkdir -p doc/build/generated
-	uv run --group docs python server/django/manage.py generate_openapi -o doc/build/generated/openapi-schema.yaml
+	mkdir -p doc/build/generated && \
+	uv run --group docs python server/django/manage.py generate_openapi \
+		-o doc/build/generated/openapi-schema.yaml && \
 	uv run --group docs python server/django/manage.py generate_openapi --api public \
 		-o doc/build/generated/openapi-public-schema.yaml
 
 # Lint the deployment and test the rendered nginx, Vector, and stack configs in containers
 deploy-test:
-	cd deploy/ansible && uv run --only-group deploy ansible-lint
-	deploy/ansible/tests/nginx-test
-	deploy/ansible/tests/vector-test
+	(cd deploy/ansible && uv run --only-group deploy ansible-lint) && \
+	deploy/ansible/tests/nginx-test && \
+	deploy/ansible/tests/vector-test && \
 	deploy/ansible/tests/stack-test
 
 # --- System tests ---
@@ -160,8 +169,8 @@ checkpatch:
 # Build all native_sim scenarios and run the shell test. build/ and build-queue/
 # hold the online (U) and Queue Mode (UQ) binaries.
 $(TWISTER_OUT)/native/twister.json: $(ZEPHYR_CLIENT_SRC)
-	$(TWISTER) -p native_sim/native/64 -O $(TWISTER_OUT)/native
-	$(call zephyr_link,native,flownexus.client.default,build)
+	$(TWISTER) -p native_sim/native/64 -O $(TWISTER_OUT)/native && \
+	$(call zephyr_link,native,flownexus.client.default,build) && \
 	$(call zephyr_link,native,flownexus.client.queue,build-queue)
 
 build-native_sim test-sim: $(TWISTER_OUT)/native/twister.json
@@ -211,9 +220,9 @@ test-e2e: $(SIM_BINARY) $(LESHAN_IMAGE)
 
 # Build signed nucleo_h753zi MCUboot images (v1, v2, v2-unconfirmed) for Tier-2 Renode E2E
 build-renode:
-	$(TWISTER) -p nucleo_h753zi -O $(TWISTER_OUT)/renode
-	$(call zephyr_link,renode,flownexus.client.renode.v1,build-renode-v1)
-	$(call zephyr_link,renode,flownexus.client.renode.v2,build-renode-v2)
+	$(TWISTER) -p nucleo_h753zi -O $(TWISTER_OUT)/renode && \
+	$(call zephyr_link,renode,flownexus.client.renode.v1,build-renode-v1) && \
+	$(call zephyr_link,renode,flownexus.client.renode.v2,build-renode-v2) && \
 	$(call zephyr_link,renode,flownexus.client.renode.v2_unconfirmed,build-renode-v2-unconfirmed)
 
 # Run the Tier-2 Renode + MCUboot FOTA E2E scenarios

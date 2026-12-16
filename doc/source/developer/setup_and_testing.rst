@@ -100,9 +100,12 @@ The ``Makefile`` targets mirror the read-only CI workflow
 ``.github/workflows/ci.yml``. Targets declare their prerequisites, so
 ``test-all``, ``checks``, ``system-test``, and ``test-unit`` run their
 steps in parallel by default (``JOBS=4``, with GNU Make 4.4 or later; older
-versions run serially). ``-Otarget`` prints each step's output when it
-finishes. Set ``JOBS=N`` to change the job count, or pass ``-j1`` for serial
-runs with live output.
+versions run serially). Each step prints one ``RUN`` and one ``PASS`` or
+``FAIL`` line and writes its output to ``.test-logs/<step>.log``; a failing
+step also prints the end of its log. ``V=1`` (the default in CI) streams the
+full output grouped per step instead. Set ``JOBS=N`` to change the job count,
+or pass ``-j1`` to run serially. Single targets such as ``make test-django``
+always stream their output.
 
 .. list-table:: Make Targets and CI Parity
    :header-rows: 1

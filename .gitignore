@@ -9,6 +9,7 @@
 *~
 build
 build-*
+.test-logs/
 build_*
 cscope.*
 .dir
