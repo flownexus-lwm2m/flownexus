@@ -1,0 +1,16 @@
+# flownexus
+
+> flownexus is an open-source, self-hosted LwM2M device management stack for Zephyr devices: Leshan, Django, TimescaleDB, FOTA, and a fleet UI. The whole stack runs locally.
+
+## Documentation
+
+- [flownexus documentation](https://docs.flownexus.org/): full documentation.
+- [LLM-friendly documentation index](https://docs.flownexus.org/llms.txt): Markdown page index for AI agents.
+- [Quickstart](https://docs.flownexus.org/getting_started/quickstart.md): run the mock stack or container stack locally.
+- [LwM2M device guide](https://docs.flownexus.org/devices/lwm2m_guide.md): supported operations and limits.
+- [Public device API](https://docs.flownexus.org/reference/public_api.md): REST API for customer integrations.
+- [Production deployment](https://docs.flownexus.org/admin/deployment.md): Ansible deployment on a single host.
+
+## Repository
+
+- [Source code](https://github.com/flownexus-lwm2m/flownexus): Apache-2.0 licensed source repository.

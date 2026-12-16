@@ -6,6 +6,11 @@
 LwM2M Device Guide
 ==================
 
+.. meta::
+   :description: Supported LwM2M operations and limits in flownexus:
+      registration, Send telemetry, Read, Write, Execute, Queue Mode, and
+      Firmware Update over Object 5.
+
 Device communication with Leshan follows the Open Mobile Alliance (OMA)
 Lightweight M2M (LwM2M) v1.1.1 specifications (`LwM2M core specification
 v1.1.1`_ and `LwM2M transport binding v1.1.1`_). This page documents the LwM2M

@@ -6,6 +6,11 @@
 Observability and Logs
 ======================
 
+.. meta::
+   :description: Query flownexus operational and audit logs in VictoriaLogs
+      through the localhost-only SSH tunnel and LogsQL proxy, with retention
+      caps and the Vector pipeline.
+
 flownexus collects structured operational logs and security audit events from
 its infrastructure services into VictoriaLogs, separate from the device
 telemetry database. For contributor logging conventions, JSON envelope fields,

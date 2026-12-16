@@ -6,6 +6,11 @@
 Zephyr Client Setup
 ===================
 
+.. meta::
+   :description: Configure a Zephyr LwM2M 1.1 client for flownexus: required
+      Kconfig options, Queue Mode settings, Object 5 firmware updates, and
+      native_sim setup.
+
 This page covers the Kconfig options and client conventions required to connect
 a Zephyr Real-Time Operating System (RTOS) Lightweight M2M (LwM2M) client to
 flownexus, plus the built-in ``native_sim`` reference application.

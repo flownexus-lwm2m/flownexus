@@ -6,6 +6,11 @@
 Fleet UI
 ========
 
+.. meta::
+   :description: Use the flownexus fleet UI to inspect endpoints, view
+      telemetry, perform LwM2M operations, manage firmware updates, and
+      administer sites.
+
 The fleet UI at ``/fleet/`` shows the endpoints of your sites and queues
 operations and firmware updates for them. What you can change depends on your
 role in the site: Viewer reads and exports CSV, Operator also writes, executes,

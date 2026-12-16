@@ -6,6 +6,11 @@
 Local Quickstart
 ================
 
+.. meta::
+   :description: Run flownexus locally with mock devices or the containerized
+      stack and an emulated Zephyr native_sim device, including Django, Leshan,
+      and TimescaleDB.
+
 Run flownexus locally either with Python mock devices (fastest, no Zephyr
 toolchain required) or with the containerized server stack and an emulated
 Zephyr ``native_sim`` device.

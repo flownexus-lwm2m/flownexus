@@ -6,6 +6,11 @@
 System Architecture
 ===================
 
+.. meta::
+   :description: flownexus system architecture: a stateless Leshan LwM2M server,
+      Django backend, Celery task queue, TimescaleDB storage, and fleet UI
+      components.
+
 flownexus separates protocol handling from application logic by placing a
 stateless Eclipse Leshan LwM2M server in front of a Django backend and Celery
 task queue.

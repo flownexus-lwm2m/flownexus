@@ -6,6 +6,11 @@
 Customer Apps
 =============
 
+.. meta::
+   :description: Build a flownexus customer app as a Django app that adds pages
+      at /apps/{slug}/ with the same login, sites, and navigation as the fleet
+      UI.
+
 .. note::
 
    This page is a short overview. The full guide with an example app is not

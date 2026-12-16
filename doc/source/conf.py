@@ -11,6 +11,8 @@ import os
 import subprocess
 import tarfile
 import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import yaml
 
@@ -28,6 +30,9 @@ release = version
 extensions = [
     "mgram.sphinx",
     "sphinx_copybutton",
+    "sphinx_llm.txt",
+    "sphinx_sitemap",
+    "sphinxext.opengraph",
 ]
 
 copybutton_prompt_text = r"(?:host|local|vserver|uart):[^$]*\$ "
@@ -39,8 +44,26 @@ html_static_path = ["_static"]
 templates_path = ["_templates"]
 html_favicon = "_static/flownexus_favicon.svg"
 html_baseurl = "https://docs.flownexus.org/"
+html_extra_path = ["_extra"]
 html_show_copyright = False
 html_show_sphinx = False
+
+llms_txt_description = (
+    "flownexus documentation: self-hosted LwM2M device management for Zephyr devices."
+)
+llms_txt_full_build = False
+llms_txt_suffix_mode = "replace"
+llms_txt_nested_enabled = False
+llms_txt_preserve_unknown_nodes = False
+llms_txt_suppress_unknown_node_warnings = ["caption", "meta", "mgram_node"]
+
+sitemap_url_scheme = "{link}"
+sitemap_excludes = ["search.html", "genindex.html"]
+
+ogp_site_url = html_baseurl
+ogp_site_name = "flownexus documentation"
+ogp_image = "https://docs.flownexus.org/_static/og_logo.png"
+ogp_enable_meta_description = True
 
 html_css_files = [
     "custom.css",
@@ -62,11 +85,15 @@ def mgram_ref_resolver(app, fromdocname, ref):
 # builders keep the placeholder text.
 openapi_specs = {
     "reference/api_redoc": (
-        "flownexus Internal Django OpenAPI",
+        "Internal Django OpenAPI",
+        "Interactive ReDoc reference for the flownexus internal Django OpenAPI "
+        "schema, covering ingest, device operations, and fleet management routes.",
         "../build/generated/openapi-schema.yaml",
     ),
     "reference/public_api_redoc": (
-        "flownexus Public Device API",
+        "Public Device API",
+        "Interactive ReDoc reference for the flownexus public device API, covering "
+        "endpoints, values, history, firmware updates, and LwM2M operations.",
         "../build/generated/openapi-public-schema.yaml",
     ),
 }
@@ -74,10 +101,16 @@ redoc_uri = "../_static/vendor/redoc/redoc.standalone.js"
 
 
 def redoc_pages(app):
-    for page, (title, path) in openapi_specs.items():
+    for page, (title, description, path) in openapi_specs.items():
         with open(os.path.join(app.confdir, path), encoding="utf-8") as f:
             spec = json.dumps(yaml.safe_load(f)).replace("</", "<\\/")
-        context = {"spec": spec, "redoc_uri": redoc_uri, "redoc_title": title}
+        context = {
+            "spec": spec,
+            "redoc_uri": redoc_uri,
+            "redoc_title": title,
+            "redoc_description": description,
+            "redoc_canonical": f"{html_baseurl}{page}.html",
+        }
         yield page, context, "redoc.html"
 
 
@@ -117,9 +150,29 @@ def vendor_redoc(app):
         f.write(bundle.replace(REDOC_LOGO_URL.encode(), b"data:,"))
 
 
+def dedupe_sitemap(app, exception):
+    if exception or app.builder.name != "html":
+        return
+    path = Path(app.outdir) / "sitemap.xml"
+    if not path.exists():
+        return
+    tree = ET.parse(path)
+    root = tree.getroot()
+    seen = set()
+    for url in list(root):
+        loc = url.find("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")
+        if loc is not None and loc.text in seen:
+            root.remove(url)
+        elif loc is not None:
+            seen.add(loc.text)
+    ET.register_namespace("", "http://www.sitemaps.org/schemas/sitemap/0.9")
+    tree.write(path, xml_declaration=True, encoding="utf-8", method="xml")
+
+
 def setup(app):
     app.connect("builder-inited", vendor_redoc)
     app.connect("html-collect-pages", redoc_pages)
+    app.connect("build-finished", dedupe_sitemap, priority=900)
 
 
 html_theme_options = {

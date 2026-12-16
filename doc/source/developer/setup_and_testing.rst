@@ -6,6 +6,11 @@
 Setup, Test, and Release
 ========================
 
+.. meta::
+   :description: Set up the flownexus contributor toolchain, run unit, browser,
+      contract, and end-to-end tests locally, and follow the tag-driven release
+      pipeline.
+
 This page documents the local contributor toolchain, standalone service
 commands, automated test tiers, CI jobs, and the release pipeline. For the
 quickest local sandbox, start with :ref:`quickstart-mock`.

@@ -6,6 +6,11 @@
 Glossary
 ========
 
+.. meta::
+   :description: Glossary of Lightweight M2M (LwM2M) and flownexus terms,
+      including Endpoint, ResourceType, EndpointOperation, Site, and FOTA
+      concepts.
+
 This glossary defines the core Lightweight M2M (LwM2M) and flownexus domain
 terms referenced across the documentation with the ``:term:`` role.
 

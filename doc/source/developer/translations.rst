@@ -6,6 +6,11 @@
 Translations
 ============
 
+.. meta::
+   :description: Translate the flownexus Django UI with gettext catalogs for
+      German and Simplified Chinese, JavaScript client strings, and catalog
+      checks.
+
 The Django UI (``ui``, ``fleet``, ``core``, ``sensordata``) uses Django's
 translation framework. English is the source language; German (``de``) and
 Simplified Chinese (``zh-hans``) are the catalogs. For the user settings, see

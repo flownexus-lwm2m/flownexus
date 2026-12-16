@@ -6,6 +6,11 @@
 flownexus Configuration
 =======================
 
+.. meta::
+   :description: Canonical flownexus configuration reference: runtime
+      environment variables, GitHub Actions settings, Ansible defaults, systemd
+      Quadlets, and host paths.
+
 This page is the canonical reference for environment variables, GitHub Actions
 variables and secrets, Ansible role defaults, production systemd Quadlet units,
 and host file locations.

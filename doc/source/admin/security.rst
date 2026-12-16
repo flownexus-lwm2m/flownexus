@@ -6,6 +6,11 @@
 Security
 ========
 
+.. meta::
+   :description: Review flownexus security boundaries, firewall rules,
+      authentication, production defaults, secret handling, and operator
+      hardening controls.
+
 This chapter documents security boundaries, production defaults, secret
 management, and operator hardening controls for a single-host production
 deployment.

@@ -46,6 +46,20 @@ expect() {
     printf 'ok   %s -> %s\n' "$url" "$code"
 }
 
+expect_type() {
+    url="$1"
+    host="$2"
+    port="$3"
+    want="$4"
+    got=$(curl --path-as-is -sS -o /dev/null -w '%{content_type}' --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
+        --resolve "$host:$port:127.0.0.1" "$url")
+    if [ "$got" != "$want" ]; then
+        printf 'FAIL %s: got Content-Type %s, expected %s\n' "$url" "$got" "$want" >&2
+        exit 1
+    fi
+    printf 'ok   %s -> %s\n' "$url" "$got"
+}
+
 check_strict_csp() {
     host="$1"
     csp=$(curl -sS -D - -o /dev/null --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
@@ -154,7 +168,14 @@ run_case() {
     echo firmware > "$www/binaries/test.bin"
     echo "body{}" > "$www/static/ui/ui.css"
     echo landing > "$www/landing/index.html"
+    echo robots > "$www/landing/robots.txt"
+    echo sitemap > "$www/landing/sitemap.xml"
+    echo llms > "$www/landing/llms.txt"
     echo guide > "$www/docs/guide/index.html"
+    echo guide > "$www/docs/guide.md"
+    echo robots > "$www/docs/robots.txt"
+    echo sitemap > "$www/docs/sitemap.xml"
+    echo llms > "$www/docs/llms.txt"
 
     "$runtime" rm -f "$container" > /dev/null 2>&1 || true
     # Copy instead of bind mounts, so a remote container daemon works too.
@@ -239,7 +260,15 @@ run_case all-sites \
     flownexus_landing_host=example.test \
     flownexus_docs_host=docs.example.test
 expect "https://example.test:$https_port/" example.test "$https_port" 200
+expect "https://example.test:$https_port/robots.txt" example.test "$https_port" 200
+expect "https://example.test:$https_port/sitemap.xml" example.test "$https_port" 200
+expect "https://example.test:$https_port/llms.txt" example.test "$https_port" 200
 expect "https://docs.example.test:$https_port/guide" docs.example.test "$https_port" 200
+expect "https://docs.example.test:$https_port/guide.md" docs.example.test "$https_port" 200
+expect_type "https://docs.example.test:$https_port/guide.md" docs.example.test "$https_port" "text/markdown; charset=utf-8"
+expect "https://docs.example.test:$https_port/robots.txt" docs.example.test "$https_port" 200
+expect "https://docs.example.test:$https_port/sitemap.xml" docs.example.test "$https_port" 200
+expect "https://docs.example.test:$https_port/llms.txt" docs.example.test "$https_port" 200
 expect "https://dashboard.example.test:$https_port/admin/login/" dashboard.example.test "$https_port" 502
 check_strict_csp dashboard.example.test
 check_ingest_blocked dashboard.example.test

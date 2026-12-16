@@ -6,6 +6,11 @@
 Access Control
 ==============
 
+.. meta::
+   :description: Understand flownexus access control: Site membership roles,
+      Viewer, Operator, Admin, and Global Admin permissions, and single-tenant
+      boundaries.
+
 flownexus runs as a single-tenant application on a dedicated server per
 deployment. Within one deployment, optional :term:`Site` groupings organize
 devices and control which users can view telemetry or trigger operations. Sites

@@ -6,6 +6,11 @@
 Firmware Updates (FOTA)
 =======================
 
+.. meta::
+   :description: Firmware Over-the-Air (FOTA) updates in flownexus: upload
+      binaries, set Package URIs, track Object 5 state, and confirm MCUboot
+      images on Zephyr devices.
+
 flownexus implements Firmware Over-the-Air (FOTA) updates over Lightweight M2M
 (LwM2M) Object 5 (Firmware Update) using Pull mode over HTTP or HTTPS. The
 server writes the download link to ``5/0/1`` (Package URI), and the device

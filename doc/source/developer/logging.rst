@@ -6,6 +6,11 @@
 Logging Conventions
 ===================
 
+.. meta::
+   :description: Structured logging contract for flownexus contributors: log
+      levels, JSON envelope fields, and audit event names for Django, Celery,
+      and Leshan.
+
 This page defines the structured logging contract for Django, Celery, and
 Leshan contributors. For the production VictoriaLogs pipeline, retention caps,
 and operator LogsQL access, see :ref:`admin-observability`.

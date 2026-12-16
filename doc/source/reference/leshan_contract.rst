@@ -6,6 +6,11 @@
 Leshan Contract
 ===============
 
+.. meta::
+   :description: Leshan and Django internal HTTP contract: ingest requests from
+      Leshan, command requests to Leshan, and golden contract files under
+      contract/leshan/.
+
 Leshan and Django communicate over two internal HTTP APIs. The golden files in
 ``contract/leshan/`` record the exact requests and responses and are the
 reference for both sides. See ``contract/leshan/README.rst`` for the file

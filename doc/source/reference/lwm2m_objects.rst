@@ -6,6 +6,11 @@
 LwM2M Objects
 =============
 
+.. meta::
+   :description: Built-in LwM2M resource types seeded into flownexus: Object 3
+      Device, Object 5 Firmware Update, IPSO sensor objects, and internal
+      Object 10240.
+
 flownexus stores device telemetry and metadata in a generic schema keyed by
 :term:`ResourceType` rows. ``django_start.sh migrate`` loads the built-in types
 from ``server/django/db_initial_resource_types.json`` via

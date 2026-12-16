@@ -6,6 +6,11 @@
 Production Deployment
 =====================
 
+.. meta::
+   :description: Deploy flownexus to a single Debian host with Ansible, rootless
+      Podman containers, systemd Quadlets, nginx TLS, and Let's Encrypt
+      certificates.
+
 GitHub Actions deploys flownexus to a single Debian server with an Ansible
 playbook (``deploy/ansible``). The host runs CI-built container images from
 GitHub Container Registry (GHCR) as rootless Podman containers managed by

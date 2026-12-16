@@ -6,6 +6,11 @@
 APIs Overview
 =============
 
+.. meta::
+   :description: Overview of flownexus HTTP interfaces: the public device API,
+      Django internal API, Leshan ingest and command contract, and observability
+      log queries.
+
 flownexus exposes the public device API for customer integrations, and
 internal HTTP interfaces for Leshan ingest, device commands, host-local
 inspection, and log queries.

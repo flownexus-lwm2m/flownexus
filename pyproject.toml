@@ -61,7 +61,10 @@ docs = [
     "sphinx-autobuild>=2025.8.25",
     "sphinx-book-theme>=1.1.4",
     "sphinx-copybutton>=0.5.2",
+    "sphinx-llm>=1.2.0",
+    "sphinx-sitemap>=2.9.1",
     "sphinx>=9.1.0",
+    "sphinxext-opengraph>=0.13.0",
 ]
 
 # Deployment (Ansible playbook in deploy/ansible)

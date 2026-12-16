@@ -6,6 +6,11 @@
 Public Device API
 =================
 
+.. meta::
+   :description: Use the flownexus public device API at /api/v1/ to read
+      endpoint data, history, and values, and to send LwM2M read, write, and
+      execute operations.
+
 The public device API at ``/api/v1/`` lets customer integrations, scripts,
 and AI agents read endpoint data and send LwM2M operations. The interactive
 reference is :doc:`public_api_redoc`; Django serves the same OpenAPI schema at
