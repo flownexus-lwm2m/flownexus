@@ -1,7 +1,7 @@
 body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #f8fafc;
-  color: #1e293b;
+  background: oklch(97.6% 0.004 75);
+  color: oklch(26% 0.004 75);
   margin: 0;
   display: flex;
   min-height: 100vh;
@@ -11,7 +11,7 @@ body {
 
 .card {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid oklch(91.5% 0.004 75);
   border-radius: 8px;
   padding: 2rem;
   max-width: 440px;
@@ -25,18 +25,24 @@ h1 {
 
 p {
   margin: 0 0 1rem 0;
-  color: #475569;
+  color: oklch(50% 0.004 75);
   line-height: 1.5;
 }
 
 code {
-  background: #f1f5f9;
+  background: oklch(96.4% 0.004 75);
   padding: 0.15rem 0.4rem;
   border-radius: 4px;
   font-size: 0.9rem;
 }
 
 a {
-  color: #206bc4;
-  text-decoration: none;
+  color: inherit;
+  text-decoration: underline 1px oklch(60% 0.004 75);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: oklch(from #f59d18 min(l, 0.5) min(c, 0.11) h);
+  text-decoration: underline 2px #f59d18;
 }
