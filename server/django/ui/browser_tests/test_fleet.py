@@ -31,6 +31,7 @@ from sensordata.models import (
     ResourceType,
     SiteMembership,
 )
+from ui.browser_tests.settle import wait_for_settled
 
 expect = pytest.importorskip("playwright.sync_api").expect
 
@@ -75,7 +76,7 @@ def test_fleet_placeholder_loads_same_origin(
     page.route(url, _with_strict_csp)
 
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
 
     expect(page.locator(".page-title")).to_have_text("Overview")
     expect(page.locator("html")).to_have_attribute("data-bs-theme", color_scheme)

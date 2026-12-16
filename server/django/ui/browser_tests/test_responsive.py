@@ -31,7 +31,11 @@ from sensordata.models import (
     SiteMembership,
     UserProfile,
 )
+from ui.browser_tests.settle import wait_for_settled
 from ui.browser_tests.test_fleet import _with_strict_csp
+
+# Layout checks do not depend on the live refresh after the stream opens
+LAYOUT_QUIET_MS = 100
 
 expect = pytest.importorskip("playwright.sync_api").expect
 
@@ -174,7 +178,7 @@ def test_fleet_page_no_horizontal_overflow(
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
     response = page.goto(f"{live_server.url}{reverse(url_name, args=args)}")
     assert response is not None and response.status < 400
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page, quiet_ms=LAYOUT_QUIET_MS)
 
     overflow = page.evaluate(
         """() => ({
@@ -197,7 +201,7 @@ def test_operations_endpoint_name_stays_in_its_column(
     bravo.save(update_fields=["endpoint"])
     page.set_viewport_size(viewport)
     page.goto(f"{live_server.url}{reverse('fleet:operations')}")
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page, quiet_ms=LAYOUT_QUIET_MS)
     overlaps = page.evaluate(
         """() => [...document.querySelectorAll('.fnx-ops-table tbody td .fnx-ep-name')]
           .filter((a) =>
@@ -234,7 +238,7 @@ def test_fleet_page_in_german_fits(
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
     response = page.goto(f"{live_server.url}{reverse(url_name, args=args)}")
     assert response is not None and response.status < 400
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page, quiet_ms=LAYOUT_QUIET_MS)
     expect(page.locator("html")).to_have_attribute("lang", "de")
 
     overflow = page.evaluate(

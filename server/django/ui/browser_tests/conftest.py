@@ -10,7 +10,14 @@ import re
 import pytest
 from django.conf import settings
 
+from ui.browser_tests.settle import track_requests
+
 os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+
+
+@pytest.fixture(autouse=True)
+def request_tracker(page):
+    track_requests(page)
 
 
 @pytest.fixture(autouse=True)

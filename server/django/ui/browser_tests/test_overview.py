@@ -29,6 +29,7 @@ from sensordata.models import (
     ResourceType,
     SiteMembership,
 )
+from ui.browser_tests.settle import wait_for_settled
 
 expect = pytest.importorskip("playwright.sync_api").expect
 
@@ -110,7 +111,7 @@ def test_overview_renders_with_data_under_strict_csp(
     page.route(re.compile(r".*/events/\?.*"), _stream(f"site.{overview_site.pk}.summary"))
 
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
 
     expect(page.locator(".fnx-widget")).to_have_count(8)
     expect(page.locator("#w-firmware-title")).to_be_visible()
@@ -145,7 +146,7 @@ def test_live_refresh_preserves_filters_selection_and_focus(
     url = f"{live_server.url}{reverse('fleet:endpoints')}?q=alpha"
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
 
     page.get_by_role("checkbox", name="Select alpha").check()
     search = page.get_by_role("searchbox", name="Filter by name")
@@ -180,7 +181,7 @@ def test_live_refresh_preserves_deleted_firmware_row_versions(
     url = f"{live_server.url}{reverse('fleet:firmware')}?deleted=1"
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
 
     restore_versions = page.locator("form[action$='/restore/'] input[name='version']")
     expect(restore_versions).to_have_count(2)
@@ -205,7 +206,7 @@ def test_live_refresh_preserves_custom_period_range(
     url = f"{live_server.url}{reverse('fleet:operations')}"
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
 
     page.get_by_label("Period").select_option("custom")
     range_box = page.locator("[data-ui-period-range]")
@@ -241,7 +242,7 @@ def test_resync_while_modal_open_keeps_modal_and_defers_refresh(
     url = f"{live_server.url}{reverse('fleet:firmware')}"
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
 
     page.locator(".fnx-filterbar").get_by_role("button", name="Upload image…").click()
     dialog = page.get_by_role("dialog", name="Upload firmware image")
@@ -288,7 +289,7 @@ def test_endpoint_detail_filters_sse_events_by_endpoint_id(
         _stream(f"site.{overview_site.pk}.endpoints", ids=[bravo.pk]),
     )
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
     page.wait_for_timeout(400)
     assert len(hx_requests) == 1  # first-open refresh only; the bravo event adds none
 
@@ -333,7 +334,7 @@ def test_page_is_finished_before_first_paint(page, live_server, overview_site):
 def test_live_refresh_is_finished_before_first_paint(page, live_server, overview_site):
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
     page.goto(f"{live_server.url}{reverse('fleet:endpoints')}")
-    page.wait_for_load_state("networkidle")
+    wait_for_settled(page)
     record = f"() => queueMicrotask(() => {{ window.finishedAtSwap = ({FINISHED})(); }})"
     page.evaluate(f"document.addEventListener('htmx:afterSwap', {record}, {{ once: true }})")
 

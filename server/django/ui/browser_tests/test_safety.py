@@ -21,6 +21,7 @@ from sensordata.factories import (
     UserFactory,
 )
 from sensordata.models import EndpointOperation, ResourceType, SiteMembership
+from ui.browser_tests.settle import wait_for_settled
 from ui.browser_tests.test_fleet import _with_strict_csp
 
 expect = pytest.importorskip("playwright.sync_api").expect
@@ -91,7 +92,7 @@ def test_fleet_html_payloads_render_as_escaped_text(
 
     for path, expected_texts in cases:
         page.goto(f"{live_server.url}{path}")
-        page.wait_for_load_state("networkidle")
+        wait_for_settled(page)
 
         for text in expected_texts:
             expect(page.locator("body")).to_contain_text(text)
