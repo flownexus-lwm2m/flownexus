@@ -97,7 +97,12 @@ Testing and CI
 --------------
 
 The ``Makefile`` targets mirror the read-only CI workflow
-``.github/workflows/ci.yml``:
+``.github/workflows/ci.yml``. Targets declare their prerequisites, so they
+can run in parallel; ``-Otarget`` keeps each target's output together:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make -j -Otarget test-all
 
 .. list-table:: Make Targets and CI Parity
    :header-rows: 1
@@ -110,10 +115,10 @@ The ``Makefile`` targets mirror the read-only CI workflow
        ``compliance``, ``docs-html``, and ``deploy-test``.
    * - ``make system-test``
      - Mirrors CI ``zephyr-build`` and ``system-test``: ``checkpatch``,
-       ``build-native_sim``, ``test-sim``, container image builds, ``test-contract``,
-       ``image-smoke-test``, and ``test-e2e``.
+       ``test-sim`` (twister builds all native_sim scenarios), container image
+       builds, ``test-contract``, ``image-smoke-test``, and ``test-e2e``.
    * - ``make test-all``
-     - Runs ``checks`` followed by ``system-test``.
+     - Runs ``checks`` and ``system-test``.
    * - ``make compliance``
      - Runs ``ruff check``, ``ruff format --check``, and ``gitlint`` on local
        commits.

@@ -228,6 +228,8 @@ jobs:
     needs: [zephyr-build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      FLOWNEXUS_PREBUILT_IMAGES: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -290,10 +292,8 @@ jobs:
 
       - name: Check Leshan against golden files
         env:
-          FLOWNEXUS_RUN_E2E: "1"
           FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/zephyr.exe
           FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/contract-artifacts
-          PYTHONPATH: .:server/django
         run: |
           chmod +x "${FLOWNEXUS_ZEPHYR_BINARY}"
           make test-contract
@@ -305,17 +305,14 @@ jobs:
 
       - name: Run full-stack E2E
         env:
-          FLOWNEXUS_RUN_E2E: "1"
           FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/zephyr.exe
           FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/e2e-artifacts
-          FLOWNEXUS_LESHAN_IMAGE: localhost/flownexus-leshan:latest
-          PYTHONPATH: .:server/django
         run: make test-e2e
 
       - name: Pull Renode image
         if: inputs.run_renode == true
         # Pinned to Renode v1.16.1.16973
-        run: docker pull antmicro/renode@sha256:7905c3295be5b35a934ddb353e43e47e64c073b97da248d378b13c664b9fb061
+        run: docker pull docker.io/antmicro/renode@sha256:7905c3295be5b35a934ddb353e43e47e64c073b97da248d378b13c664b9fb061
 
       - name: Download Renode MCUboot artifacts
         if: inputs.run_renode == true
@@ -327,10 +324,7 @@ jobs:
       - name: Run Renode + MCUboot FOTA E2E
         if: inputs.run_renode == true
         env:
-          FLOWNEXUS_RUN_RENODE: "1"
           FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/renode-artifacts
-          FLOWNEXUS_LESHAN_IMAGE: localhost/flownexus-leshan:latest
-          PYTHONPATH: .:server/django
         run: make test-fota-renode
 
       - name: Upload failure artifacts

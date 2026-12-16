@@ -33,6 +33,10 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 # Build the native_sim binary unless FLOWNEXUS_ZEPHYR_BINARY names one (CI)
 SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,$(TWISTER_OUT)/native/twister.json)
 
+# Build the images the system tests run unless CI built them (FLOWNEXUS_PREBUILT_IMAGES=1)
+LESHAN_IMAGE := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image)
+IMAGES := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image django-image valkey-image)
+
 .PHONY: test-all checks system-test \
 	test-django test-browser translations check-translations test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
 	checkpatch build-native_sim test-sim build-renode leshan-image django-image valkey-image \
@@ -49,8 +53,7 @@ test-all: checks system-test
 checks: check-translations test-unit test-browser compliance docs-html deploy-test
 
 # ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
-system-test: checkpatch build-native_sim test-sim leshan-image django-image valkey-image \
-	test-contract image-smoke-test test-e2e
+system-test: checkpatch test-sim test-contract image-smoke-test test-e2e
 
 # --- Checks ---
 
@@ -67,33 +70,23 @@ test-db-down:
 
 DJANGO_TESTS := sensordata/tests/ fleet/ ui/tests/ api/tests.py
 
-# Run Django tests using uv (uses POSTGRES_HOST if set, e.g. CI services, else local tmpfs DB)
-test-django:
-	@if [ -z "$${POSTGRES_HOST:-}" ]; then \
-		CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" TEST_DB_PORT="$(TEST_DB_PORT)" \
-			TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up && \
-		cd server/django && POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$(TEST_DB_PORT)" \
-			POSTGRES_DB=flownexus POSTGRES_USER=flownexus POSTGRES_PASSWORD=flownexus \
-			uv run --extra test pytest $(DJANGO_TESTS); \
-	else \
-		cd server/django && uv run --extra test pytest $(DJANGO_TESTS); \
-	fi
+# Without POSTGRES_HOST (as CI's service sets it), the Django tests start and
+# use the local tmpfs DB. Shared as a prerequisite, it starts once under make -j.
+TEST_DB := $(if $(POSTGRES_HOST),,test-db-up)
+TEST_DB_ENV := $(if $(POSTGRES_HOST),,POSTGRES_HOST=127.0.0.1 POSTGRES_PORT=$(TEST_DB_PORT) \
+	POSTGRES_DB=flownexus POSTGRES_USER=flownexus POSTGRES_PASSWORD=flownexus)
+
+# Run Django tests using uv
+test-django: $(TEST_DB)
+	cd server/django && $(TEST_DB_ENV) uv run --extra test pytest $(DJANGO_TESTS)
 
 # Run the Playwright browser tests against a live server with the system Chrome.
 # Without Chrome: uv run --group browser playwright install chromium, then
 # make test-browser BROWSER_ARGS=
 BROWSER_ARGS ?= --browser-channel chrome
-BROWSER_PYTEST := uv run --extra test --group browser pytest -n 0 ui/browser_tests $(BROWSER_ARGS)
-test-browser:
-	@if [ -z "$${POSTGRES_HOST:-}" ]; then \
-		CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" TEST_DB_PORT="$(TEST_DB_PORT)" \
-			TIMESCALEDB_IMAGE="$(TIMESCALEDB_IMAGE)" devtools/test-db up && \
-		cd server/django && POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$(TEST_DB_PORT)" \
-			POSTGRES_DB=flownexus POSTGRES_USER=flownexus POSTGRES_PASSWORD=flownexus \
-			$(BROWSER_PYTEST); \
-	else \
-		cd server/django && $(BROWSER_PYTEST); \
-	fi
+test-browser: $(TEST_DB)
+	cd server/django && $(TEST_DB_ENV) \
+		uv run --extra test --group browser pytest -n 0 ui/browser_tests $(BROWSER_ARGS)
 
 # Run the Leshan server unit tests with the Maven image of the Containerfile.
 # The sources are copied inside the container; downloads stay in MAVEN_CACHE
@@ -192,15 +185,15 @@ valkey-image:
 		-f server/valkey/Dockerfile.valkey server/valkey
 
 # Check the Leshan server against the golden files in contract/leshan
-test-contract: $(SIM_BINARY)
+test-contract: $(SIM_BINARY) $(LESHAN_IMAGE)
 	$(SYSTEM_TEST) devtools.zephyr.e2e.test_contract
 
 # Run the Valkey, Leshan and Django images together and check basic function
-image-smoke-test:
+image-smoke-test: $(IMAGES)
 	devtools/image-smoke-test
 
 # Run the full-stack End-to-End scenarios
-test-e2e: $(SIM_BINARY)
+test-e2e: $(SIM_BINARY) $(LESHAN_IMAGE)
 	$(SYSTEM_TEST) devtools.zephyr.e2e.test_scenarios
 
 # Build signed nucleo_h753zi MCUboot images (v1, v2, v2-unconfirmed) for Tier-2 Renode E2E
@@ -211,7 +204,7 @@ build-renode:
 	$(call zephyr_link,renode,flownexus.client.renode.v2_unconfirmed,build-renode-v2-unconfirmed)
 
 # Run the Tier-2 Renode + MCUboot FOTA E2E scenarios
-test-fota-renode:
+test-fota-renode: $(LESHAN_IMAGE)
 	FLOWNEXUS_RUN_RENODE=1 $(SYSTEM_TEST) devtools.zephyr.e2e.test_fota_renode
 
 # --- Development ---
