@@ -246,6 +246,12 @@ Secrets can be repository secrets or ``production`` environment secrets.
    * - ``FLOWNEXUS_LANDING_HOST``
      - variable
      - Landing page host name; empty disables the site.
+   * - ``FLOWNEXUS_LANDING_ALIASES``
+     - variable
+     - Optional comma- or space-separated host names (for example
+       ``www.example.org``) added to the TLS certificate and 301-redirected to
+       ``FLOWNEXUS_LANDING_HOST``. Ignored when ``FLOWNEXUS_LANDING_HOST`` is
+       empty.
    * - ``FLOWNEXUS_DOCS_HOST``
      - variable
      - Documentation host name; empty disables the site and skips doc build.
