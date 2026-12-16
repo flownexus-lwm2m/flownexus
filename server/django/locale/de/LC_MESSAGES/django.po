@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 16:25+0000\n"
+"POT-Creation-Date: 2026-12-16 17:46+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -1782,17 +1782,6 @@ msgstr ""
 "Die Admins jedes Standorts vergeben die Rollen. Betrachter lesen, Bediener "
 "ändern auch Endpoints, Admins verwalten zusätzlich Mitglieder und API-Tokens."
 
-msgid "The audit log is not available here yet"
-msgstr "Das Audit-Log ist hier noch nicht verfügbar"
-
-msgid ""
-"flownexus already records sign-ins, role changes, API tokens, firmware "
-"uploads and operations. This tab will list them for the site."
-msgstr ""
-"flownexus zeichnet bereits Anmeldungen, Rollenänderungen, API-Tokens, "
-"Firmware-Uploads und Operations auf. Dieser Tab wird sie für den Standort "
-"auflisten."
-
 msgid "Settings sections"
 msgstr "Einstellungsbereiche"
 
@@ -2701,20 +2690,8 @@ msgstr "Sprache und Zeitzone gespeichert."
 msgid "Password changed. Other sessions are signed out."
 msgstr "Passwort geändert. Andere Sitzungen sind abgemeldet."
 
-msgid "Who did what, when, and from which token or address"
-msgstr "Wer hat was wann getan, und über welchen Token oder welche Adresse"
-
-msgid "Filter by user, event and endpoint"
-msgstr "Nach Benutzer, Ereignis und Endpoint filtern"
-
-msgid "Export for reviews"
-msgstr "Export für Reviews"
-
 msgid "Sites & Users"
 msgstr "Standorte & Benutzer"
-
-msgid "Audit"
-msgstr "Audit"
 
 msgid "The membership was not changed."
 msgstr "Die Mitgliedschaft wurde nicht geändert."

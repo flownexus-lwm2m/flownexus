@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 16:25+0000\n"
+"POT-Creation-Date: 2026-12-16 17:46+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1662,16 +1662,6 @@ msgstr ""
 "各站点的 Admin 分配角色。Viewer 可读取，Operator 还可更改 Endpoint，Admin 还"
 "可管理成员和 API Token。"
 
-msgid "The audit log is not available here yet"
-msgstr "审计 Log 在此处尚不可用"
-
-msgid ""
-"flownexus already records sign-ins, role changes, API tokens, firmware "
-"uploads and operations. This tab will list them for the site."
-msgstr ""
-"flownexus 已记录登录、角色变更、API Token、Firmware 上传和 Operation。此标签"
-"页将按站点列出它们。"
-
 msgid "Settings sections"
 msgstr "设置栏目"
 
@@ -2498,20 +2488,8 @@ msgstr "语言和时区已保存。"
 msgid "Password changed. Other sessions are signed out."
 msgstr "密码已修改。其他会话已退出登录。"
 
-msgid "Who did what, when, and from which token or address"
-msgstr "谁在何时通过哪个 Token 或地址做了什么"
-
-msgid "Filter by user, event and endpoint"
-msgstr "按用户、事件和 Endpoint 筛选"
-
-msgid "Export for reviews"
-msgstr "导出以供审查"
-
 msgid "Sites & Users"
 msgstr "站点与用户"
-
-msgid "Audit"
-msgstr "审计"
 
 msgid "The membership was not changed."
 msgstr "成员资格未更改。"
