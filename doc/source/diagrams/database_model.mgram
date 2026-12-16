@@ -68,6 +68,15 @@ class firmware col=3 row=3 : Firmware
   | binary: File
   | is_deleted: bool
 
+class reach_snap col=3 row=1 : FleetReachabilitySnapshot
+  | captured_at: dt (PK)
+  | total, online, …: int
+
+class fw_snap col=4 row=1 : FleetFirmwareSnapshot
+  | captured_at: dt (PK)
+  | firmware_version: str (PK)
+  | endpoint_count: int
+
 directed event.e -> endpoint.n to=1
 directed resource.n -> event.s to=0..1
 directed resource.w -> res_type.e to=1
@@ -86,3 +95,5 @@ directed latest -> res_type to=1
 directed operation -> api_token to=0..1
 directed operation -> user to=0..1
 directed fw_update -> user to=0..2
+directed reach_snap.s -> site.n to=1
+directed fw_snap.s -> site.e to=1

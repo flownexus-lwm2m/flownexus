@@ -56,3 +56,11 @@ Contract
    pump_monitor = "pump_monitor"
 
 ``server/django/ui/tests/sample_app`` is the minimal app that the tests use.
+
+Fleet Metrics
+-------------
+
+A ``fleet_metrics`` attribute or method on the ``AppConfig`` adds
+``fleet.metrics.Metric`` objects to the Overview widget **Fleet metrics**.
+``fleet.metrics`` does not import models, so ``apps.py`` can import it. Metric
+keys must be unique across the built-in metrics and all apps.

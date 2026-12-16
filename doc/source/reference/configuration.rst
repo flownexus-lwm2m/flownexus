@@ -129,6 +129,12 @@ Django and Celery
      - Interval of the Celery beat reachability sweep. Each sweep checks a
        slightly wider comparison window (interval + 5 s overlap) so minor
        scheduler jitter does not miss online to sleeping/offline transitions.
+   * - ``FLOWNEXUS_FLEET_SNAPSHOT_SECONDS``
+     - ``900``
+     - Interval of the Celery beat fleet snapshot. Each snapshot stores the
+       endpoint count per fleet state and per firmware version of every active
+       site. The Overview charts *Online rate* and *Firmware versions → Over
+       time* read these snapshots; TimescaleDB drops them after 90 days.
    * - ``FLOWNEXUS_DEMO_USER``
      - Empty
      - Username of the read-only visitor account. When set, the login page

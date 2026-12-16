@@ -62,9 +62,23 @@ Overview
 
 The tiles count all, online, sleeping, and offline endpoints and open the
 filtered endpoint list. **Anomalies** counts endpoints with a failed firmware
-update, independent of their reachability. The widgets show the firmware versions that endpoints
-report in ``/3/0/3``, readings per day, active and finished firmware updates,
-and the share of confirmed operations in the last 7 days.
+update, independent of their reachability. The widgets show these values:
+
+- **Firmware versions:** The versions that endpoints report in ``/3/0/3``.
+  **Over time** shows the share of each version as a stacked area chart.
+- **Telemetry activity:** Readings per day.
+- **Firmware updates:** Active and finished firmware updates.
+- **Operations health:** The share of confirmed operations in the last 7 days.
+- **Online rate:** The share of online and sleeping endpoints as a stacked
+  area chart.
+- **Fleet metrics:** The latest value per endpoint of each registered metric
+  that has values, for example the battery level (``/3/0/9``).
+
+A Celery beat task samples the fleet state and the firmware versions of each
+active site every 15 minutes (``FLOWNEXUS_FLEET_SNAPSHOT_SECONDS``), so
+**Online rate** and **Over time** stay empty until the first sample. Both
+charts cover the last hour up to 30 days. Up to 24 hours, they show every
+sample; 7 days use one sample per hour, 30 days one per 4 hours.
 
 Endpoints
 ---------
@@ -93,7 +107,10 @@ The tabs are:
   endpoint.
 - **Operations:** The writes and executes of this endpoint with their status.
 - **LwM2M:** All resources of the endpoint. **Current** shows the last value of
-  each resource, **History** every reported value.
+  each resource, **History** every reported value. If the path filter names
+  one integer, float, or boolean resource, **History** also shows a chart of
+  its values in the selected period. A series of more than 200 values shows
+  the mean (booleans: the last value) per time bucket.
 
 .. figure:: /_static/fleet_ui/lwm2m.webp
    :alt: LwM2M tab with the resources of object 3 and Write and Execute buttons
