@@ -26,7 +26,14 @@ from .fota import (
     reconcile_object5_from_read,
 )
 from .live_events import publish_endpoint_change, publish_reachability_changes
-from .models import Endpoint, EndpointOperation, FirmwareUpdate
+from .models import (
+    Endpoint,
+    EndpointOperation,
+    FirmwareUpdate,
+    FleetFirmwareSnapshot,
+    FleetReachabilitySnapshot,
+    Site,
+)
 
 # Check if we run in a container or locally
 LESHAN_URI = os.getenv("LESHAN_URI", "http://0.0.0.0:8080") + "/api"
@@ -281,6 +288,41 @@ def publish_reachability_transitions(*, now=None) -> int:
 def sweep_reachability_changes() -> int:
     """Periodic Celery beat task for online -> sleeping/offline transitions."""
     return publish_reachability_transitions()
+
+
+SNAPSHOT_COUNTS = ("total", "online", "sleeping", "offline", "never", "anomalies")
+
+
+@shared_task
+def snapshot_fleet_state() -> int:
+    """Periodic Celery beat task: store the fleet state and firmware versions per active site."""
+    from .services import site_firmware_counts, site_fleet_counts
+
+    now = timezone.now()
+    counts = site_fleet_counts(now=now)
+    firmware = site_firmware_counts()
+    site_ids = list(Site.objects.filter(is_active=True).values_list("pk", flat=True))
+    reachability = []
+    versions = []
+    for site_id in site_ids:
+        row = counts.get(site_id, {})
+        reachability.append(
+            FleetReachabilitySnapshot(
+                site_id=site_id,
+                captured_at=now,
+                **{name: row.get(name, 0) for name in SNAPSHOT_COUNTS},
+            )
+        )
+        versions.extend(
+            FleetFirmwareSnapshot(
+                site_id=site_id, captured_at=now, firmware_version=version, endpoint_count=n
+            )
+            for version, n in firmware.get(site_id, {}).items()
+        )
+    with transaction.atomic():
+        FleetReachabilitySnapshot.objects.bulk_create(reachability)
+        FleetFirmwareSnapshot.objects.bulk_create(versions)
+    return len(reachability)
 
 
 @shared_task

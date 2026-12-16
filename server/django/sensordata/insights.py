@@ -10,10 +10,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
+from django.db import connection
 from django.db.models import Count, Q, QuerySet
 
 from . import queries, services
-from .models import Endpoint, EndpointOperation, FirmwareUpdate
+from .models import (
+    Endpoint,
+    EndpointOperation,
+    FirmwareUpdate,
+    FleetFirmwareSnapshot,
+    FleetReachabilitySnapshot,
+)
 from .versions import version_key
 
 TELEMETRY_DAYS = 7
@@ -77,8 +84,53 @@ class UpdateHealth:
         return self.succeeded + self.failed
 
 
+@dataclass(frozen=True)
+class ReachabilitySample:
+    at: datetime
+    total: int
+    online: int
+    sleeping: int
+
+
+@dataclass(frozen=True)
+class FirmwareSample:
+    at: datetime
+    counts: dict[str, int]
+
+
+@dataclass(frozen=True)
+class FirmwareSeries:
+    samples: list[FirmwareSample]
+    start: datetime
+    end: datetime
+    step: timedelta
+
+    @property
+    def empty(self) -> bool:
+        return not any(sample.counts for sample in self.samples)
+
+
 def _readable(principal: services.Principal, scope: QuerySet[Endpoint]) -> QuerySet[Endpoint]:
     return services.list_endpoints(principal).filter(pk__in=scope.values("pk")).order_by()
+
+
+def _scope_sites(principal: services.Principal, scope: QuerySet[Endpoint]) -> list[int]:
+    return list(_readable(principal, scope).values_list("site_id", flat=True).distinct())
+
+
+def _runs_sql() -> str:
+    """CTE runs: the newest snapshot run per time_bucket; params site_ids, start, end, step.
+
+    Relies on snapshot_fleet_state() writing all sites with one captured_at.
+    """
+    return f"""
+        WITH runs AS (
+            SELECT max(captured_at) AS at
+            FROM {FleetReachabilitySnapshot._meta.db_table}
+            WHERE site_id = ANY(%s) AND captured_at BETWEEN %s AND %s
+            GROUP BY time_bucket(%s, captured_at)
+        )
+    """
 
 
 def firmware_versions(
@@ -199,4 +251,73 @@ def update_health(
         failed=finished["failed"],
         active_count=active.count(),
         active=list(active[:3]),
+    )
+
+
+def online_rate_series(
+    principal: services.Principal,
+    *,
+    scope: QuerySet[Endpoint],
+    start: datetime,
+    now: datetime,
+    step: timedelta,
+) -> list[ReachabilitySample]:
+    """Online and sleeping endpoints over time, one sample per step from the fleet snapshots."""
+    site_ids = _scope_sites(principal, scope)
+    table = FleetReachabilitySnapshot._meta.db_table
+    sql = f"""{_runs_sql()}
+        SELECT r.captured_at, SUM(r.total), SUM(r.online), SUM(r.sleeping)
+        FROM {table} AS r
+        JOIN runs ON r.captured_at = runs.at
+        WHERE r.site_id = ANY(%s) AND r.captured_at BETWEEN %s AND %s
+        GROUP BY r.captured_at
+        ORDER BY r.captured_at
+    """
+    samples = []
+    if site_ids:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, [site_ids, start, now, step, site_ids, start, now])
+            samples = [
+                ReachabilitySample(at, int(total), int(online), int(sleeping))
+                for at, total, online, sleeping in cursor.fetchall()
+            ]
+    return samples
+
+
+def firmware_version_series(
+    principal: services.Principal,
+    *,
+    scope: QuerySet[Endpoint],
+    start: datetime,
+    now: datetime,
+    step: timedelta,
+) -> FirmwareSeries:
+    """Endpoints per firmware version over time, one sample per step from the fleet snapshots.
+
+    Each sample is the newest snapshot run in its time_bucket of width step. counts maps
+    the version ("" when not reported) to its endpoints in the sites of the scope.
+    """
+    site_ids = _scope_sites(principal, scope)
+    sql = f"""{_runs_sql()}
+        SELECT runs.at, f.firmware_version, SUM(f.endpoint_count)::bigint
+        FROM runs
+        LEFT JOIN {FleetFirmwareSnapshot._meta.db_table} AS f
+            ON f.captured_at = runs.at AND f.site_id = ANY(%s)
+            AND f.captured_at BETWEEN %s AND %s
+        GROUP BY runs.at, f.firmware_version
+        ORDER BY runs.at
+    """
+    by_time: dict[datetime, dict[str, int]] = {}
+    if site_ids:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, [site_ids, start, now, step, site_ids, start, now])
+            for at, version, count in cursor.fetchall():
+                counts = by_time.setdefault(at, {})
+                if version is not None and count:
+                    counts[version] = int(count)
+    return FirmwareSeries(
+        samples=[FirmwareSample(at, counts) for at, counts in by_time.items()],
+        start=start,
+        end=now,
+        step=step,
     )

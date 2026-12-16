@@ -366,6 +366,33 @@ class LatestResource(models.Model):
         return f"{self.endpoint} - {self.resource_type} - {self.timestamp_created}"
 
 
+class FleetReachabilitySnapshot(models.Model):
+    """Endpoint counts per fleet state of one site at one sample time (TimescaleDB hypertable)."""
+
+    pk = models.CompositePrimaryKey("site", "captured_at")
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, db_index=False)
+    captured_at = models.DateTimeField()
+    total = models.PositiveIntegerField(default=0)
+    online = models.PositiveIntegerField(default=0)
+    sleeping = models.PositiveIntegerField(default=0)
+    offline = models.PositiveIntegerField(default=0)
+    never = models.PositiveIntegerField(default=0)
+    anomalies = models.PositiveIntegerField(default=0)
+
+
+class FleetFirmwareSnapshot(models.Model):
+    """Endpoints per reported firmware version of one site at one sample time (hypertable).
+
+    An empty firmware_version counts the endpoints that never reported 3/0/3.
+    """
+
+    pk = models.CompositePrimaryKey("site", "firmware_version", "captured_at")
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, db_index=False)
+    firmware_version = models.TextField(blank=True, default="")
+    captured_at = models.DateTimeField()
+    endpoint_count = models.PositiveIntegerField(default=0)
+
+
 class ActorRole(models.TextChoices):
     VIEWER = "VIEWER", _("Viewer")
     OPERATOR = "OPERATOR", _("Operator")

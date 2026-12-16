@@ -441,6 +441,28 @@ def count_endpoints(
     )
 
 
+def site_fleet_counts(*, now: datetime) -> dict[int, dict[str, int]]:
+    """Count all endpoints per site like count_endpoints(), for the fleet snapshots."""
+    endpoints = Endpoint.objects.annotate(
+        fleet_state=_fleet_state_expression(now),
+        newest_update_status=newest_update("status"),
+    ).order_by()
+    rows = endpoints.values("site_id").annotate(
+        total=Count("pk"),
+        **{state: Count("pk", filter=_state_filter(state)) for state in STATE_FILTERS},
+    )
+    return {row.pop("site_id"): row for row in rows}
+
+
+def site_firmware_counts() -> dict[int, dict[str, int]]:
+    """Endpoints per site and reported firmware version ("" when not reported)."""
+    counts: dict[int, dict[str, int]] = {}
+    rows = Endpoint.objects.order_by().values("site_id", "firmware_version").annotate(n=Count("pk"))
+    for row in rows:
+        counts.setdefault(row["site_id"], {})[row["firmware_version"]] = row["n"]
+    return counts
+
+
 def query_endpoints(
     principal: Principal,
     query: EndpointQuery,

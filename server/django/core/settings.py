@@ -325,11 +325,17 @@ EVENTS_SUMMARY_SECONDS = float(os.getenv("FLOWNEXUS_EVENTS_SUMMARY_SECONDS", "15
 # Periodic reachability sweep: publishes endpoints events when an endpoint changes
 # from online to sleeping/offline without a report of its own.
 REACHABILITY_SWEEP_SECONDS = float(os.getenv("FLOWNEXUS_REACHABILITY_SWEEP_SECONDS", "30"))
+# Fleet snapshots for the Overview time series (online rate, firmware versions over time)
+FLEET_SNAPSHOT_SECONDS = float(os.getenv("FLOWNEXUS_FLEET_SNAPSHOT_SECONDS", "900"))
 CELERY_BEAT_SCHEDULE = {
     "sweep-reachability-changes": {
         "task": "sensordata.tasks.sweep_reachability_changes",
         "schedule": REACHABILITY_SWEEP_SECONDS,
-    }
+    },
+    "snapshot-fleet-state": {
+        "task": "sensordata.tasks.snapshot_fleet_state",
+        "schedule": FLEET_SNAPSHOT_SECONDS,
+    },
 }
 
 # Password validation
