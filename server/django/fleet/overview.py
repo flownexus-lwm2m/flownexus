@@ -488,9 +488,22 @@ def _operations_widget(request, principal: Principal, scope, all_sites: bool, no
             }
         )
     footer.append({"href": operations_url, "label": _("All operations")})
+    pending = None
+    if data.pending:
+        pending = {
+            "href": f"{operations_url}?status=pending",
+            "label": ngettext(
+                "%(count)s operation pending",
+                "%(count)s operations pending",
+                data.pending,
+            )
+            % {"count": _num(data.pending)},
+            "oldest": data.oldest_pending,
+        }
     return {
         "subtitle": _("Writes and executes, last 7 days"),
         "done": data.done,
+        "pending": pending,
         "rate": percent(data.confirmed, data.done),
         "headline_label": ngettext(
             "confirmed of %(count)s completed operation",

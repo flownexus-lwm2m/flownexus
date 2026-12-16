@@ -443,6 +443,32 @@ def test_operations_health_deduplicates_latest_bad_op_per_endpoint_in_db():
     assert [op.pk for op in health.affected] == expected_latest[:3]
 
 
+def test_operations_health_counts_pending_outside_window(client, overview_data):
+    site, online = overview_data
+    resource_type = ResourceType.objects.get(object_id=3, resource_id=9)
+    old = EndpointOperationFactory(
+        endpoint=online, resource_type=resource_type, status=EndpointOperation.Status.QUEUED
+    )
+    created = timezone.now() - timedelta(days=10)
+    EndpointOperation.objects.filter(pk=old.pk).update(timestamp_created=created)
+    EndpointOperationFactory(
+        endpoint=online, resource_type=resource_type, status=EndpointOperation.Status.SENDING
+    )
+
+    health = insights.operations_health(
+        Principal.for_user(SiteMembership.objects.get(site=site).user),
+        scope=Endpoint.objects.filter(site=site),
+        now=timezone.now(),
+    )
+    page = client.get(OVERVIEW).content.decode()
+
+    assert health.pending == 3
+    assert health.oldest_pending == created
+    assert "3 operations pending" in page
+    assert "oldest: " in page
+    assert f"{reverse('fleet:operations')}?status=pending" in page
+
+
 def test_fleet_list_views_subscribe_only_to_rendered_topics(client, overview_data):
     site, _ = overview_data
     ep_live = client.get(reverse("fleet:endpoints")).context["live_url"]

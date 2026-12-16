@@ -364,6 +364,11 @@ msgstr "未确认（7 天）"
 msgid "All operations"
 msgstr "所有 Operation"
 
+#, python-format
+msgid "%(count)s operation pending"
+msgid_plural "%(count)s operations pending"
+msgstr[0] "%(count)s 个 Operation 待处理"
+
 msgid "Writes and executes, last 7 days"
 msgstr "Write 和 Execute，最近 7 天"
 
@@ -1002,6 +1007,13 @@ msgstr "暂无采样"
 
 msgid "The share of reachable endpoints is sampled every 15 minutes."
 msgstr "可达 Endpoint 占比每 15 分钟采样一次。"
+
+msgid "No operation completed in the last 7 days."
+msgstr "最近 7 天没有完成的 Operation。"
+
+#, python-format
+msgid "oldest: %(time)s"
+msgstr "最早：%(time)s"
 
 msgid "No operations in the last 7 days"
 msgstr "最近 7 天没有 Operation"

@@ -378,6 +378,12 @@ msgstr "Unbestätigt (7 T)"
 msgid "All operations"
 msgstr "Alle Operations"
 
+#, python-format
+msgid "%(count)s operation pending"
+msgid_plural "%(count)s operations pending"
+msgstr[0] "%(count)s Operation ausstehend"
+msgstr[1] "%(count)s Operations ausstehend"
+
 msgid "Writes and executes, last 7 days"
 msgstr "Writes und Executes, letzte 7 Tage"
 
@@ -1068,6 +1074,13 @@ msgstr "Noch keine Stichproben"
 
 msgid "The share of reachable endpoints is sampled every 15 minutes."
 msgstr "Der Anteil erreichbarer Endpoints wird alle 15 Minuten erfasst."
+
+msgid "No operation completed in the last 7 days."
+msgstr "Keine Operation in den letzten 7 Tagen abgeschlossen."
+
+#, python-format
+msgid "oldest: %(time)s"
+msgstr "älteste: %(time)s"
 
 msgid "No operations in the last 7 days"
 msgstr "Keine Operations in den letzten 7 Tagen"

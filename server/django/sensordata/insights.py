@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
 from django.db import connection
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Count, Min, Q, QuerySet
 
 from . import queries, services
 from .models import (
@@ -67,6 +67,8 @@ class OperationHealth:
     failed: int
     affected: list[EndpointOperation]
     bad_endpoints: int
+    pending: int = 0
+    oldest_pending: datetime | None = None
 
     @property
     def done(self) -> int:
@@ -179,7 +181,8 @@ def telemetry_activity(
 def operations_health(
     principal: services.Principal, *, scope: QuerySet[Endpoint], now: datetime
 ) -> OperationHealth:
-    """Outcomes of operations in the last 7 days, and the latest bad one per endpoint."""
+    """Outcomes of operations in the last 7 days, the latest bad one per endpoint, and all
+    pending operations regardless of age."""
     readable = _readable(principal, scope)
     base = EndpointOperation.objects.filter(
         endpoint__in=readable.values("pk"),
@@ -204,12 +207,18 @@ def operations_health(
         .select_related("endpoint__site", "resource_type")
         .order_by("-timestamp_created", "-id")[:3]
     )
+    pending = EndpointOperation.objects.filter(
+        endpoint__in=readable.values("pk"),
+        status__in=services.OPERATION_STATUS_GROUPS["pending"],
+    ).aggregate(count=Count("pk"), oldest=Min("timestamp_created"))
     return OperationHealth(
         confirmed=counts["confirmed"],
         unconfirmed=counts["unconfirmed"],
         failed=counts["failed"],
         affected=affected,
         bad_endpoints=counts["bad_endpoints"],
+        pending=pending["count"],
+        oldest_pending=pending["oldest"],
     )
 
 

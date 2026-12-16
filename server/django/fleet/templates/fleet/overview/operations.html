@@ -8,6 +8,13 @@
   <span class="fnx-muted">{{ widget.headline_label }}</span>
 </div>
 {% include "fleet/overview/outcomes.html" with outcomes=widget.outcomes %}
+{% elif widget.pending %}
+<p class="fnx-muted mb-0">{% translate "No operation completed in the last 7 days." %}</p>
+{% endif %}
+{% if widget.pending %}
+<p class="fnx-muted mt-3 mb-0" data-ov-pending><a href="{{ widget.pending.href }}">{{ widget.pending.label }}</a> · {% ui_time widget.pending.oldest "recent" as oldest %}{% blocktranslate with time=oldest %}oldest: {{ time }}{% endblocktranslate %}</p>
+{% endif %}
+{% if widget.done %}
 {% if widget.affected %}
 <ul class="fnx-wlist mt-3">
   {% for item in widget.affected %}
@@ -22,7 +29,7 @@
   {% endfor %}
 </ul>
 {% endif %}
-{% else %}
+{% elif not widget.pending %}
 {% translate "No operations in the last 7 days" as title %}
 {% empty_state "activity" title size="widget" %}
 {% endif %}
