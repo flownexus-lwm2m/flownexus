@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-"""Settings (Members, API tokens, Sites & Users, Audit) and Profile (P-004 step 3.6)."""
+"""Settings (Members, API tokens, Sites & Users) and Profile (P-004 step 3.6)."""
 
 from datetime import timedelta
 from unittest import mock
@@ -26,7 +26,6 @@ pytestmark = pytest.mark.django_db
 MEMBERS = reverse("fleet:settings")
 TOKENS = reverse("fleet:settings-tokens")
 SITES = reverse("fleet:settings-sites")
-AUDIT = reverse("fleet:settings-audit")
 PROFILE = reverse("fleet:profile")
 
 
@@ -69,7 +68,7 @@ class TestAccess:
     def test_below_admin_sees_403_empty_state(self, client, site, role):
         client.force_login(member(site, role).user)
 
-        for url in (MEMBERS, TOKENS, AUDIT):
+        for url in (MEMBERS, TOKENS):
             response = client.get(url)
             assert response.status_code == 403
             assert "Settings need the Admin role" in html(response)
@@ -106,13 +105,6 @@ class TestAccess:
         client.force_login(UserFactory(is_superuser=True))
         use_site(client, site.id)
         assert 'data-ui-tab="sites"' in html(client.get(MEMBERS))
-
-    def test_audit_is_a_placeholder(self, client, admin):
-        response = client.get(AUDIT)
-
-        assert response.status_code == 200
-        assert "The audit log is not available here yet" in html(response)
-        assert "Soon" in html(response)
 
 
 class TestMembers:

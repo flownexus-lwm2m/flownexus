@@ -24,8 +24,8 @@ Sites and Navigation
   more than one site also get **All sites**, which is read-only: switch to a
   single site to write, execute, reboot, or start updates.
 - **Soon:** Pages and tabs with this label (Issues, Logs & Metrics, Rollouts,
-  Audit, and the endpoint tabs Config, Logs & Metrics, Coredumps) are not
-  available yet.
+  and the endpoint tabs Config, Logs & Metrics, Coredumps) are not available
+  yet.
 - **User menu:** Profile (password, language, time zone, memberships), theme
   (light, dark, system), language, and log out. The tooltip of a time shows
   UTC.
@@ -167,7 +167,6 @@ Settings needs the Admin role in the site.
   :doc:`/reference/public_api`). A token is shown only once.
 - **Sites & Users:** Superusers only. Creates and renames sites and creates
   users.
-- **Audit:** Not available yet.
 
 Status Reference
 ----------------

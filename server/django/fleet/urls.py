@@ -36,7 +36,6 @@ urlpatterns = [
     path("settings/", views.settings, name="settings"),
     path("settings/tokens/", views.settings_tokens, name="settings-tokens"),
     path("settings/sites/", views.settings_sites, name="settings-sites"),
-    path("settings/audit/", views.settings_audit, name="settings-audit"),
     path("settings/members/save/", views.member_save, name="member-save"),
     path("settings/members/remove/", views.member_remove, name="member-remove"),
     path("settings/tokens/create/", views.token_create, name="token-create"),

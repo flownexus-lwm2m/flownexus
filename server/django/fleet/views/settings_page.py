@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-"""Settings: Members, API tokens, Sites & Users (superusers), and Audit (placeholder).
+"""Settings: Members, API tokens, and Sites & Users (superusers).
 
 Admins manage the members and API tokens of the current site; "All sites" lists those of
 every site the user administers, read-only. Sites & Users is global and superuser-only,
@@ -43,11 +43,6 @@ from ..forms import (
 from .updates import fleet_next
 
 Role = SiteMembership.Role
-AUDIT_ITEMS = (
-    gettext_lazy("Who did what, when, and from which token or address"),
-    gettext_lazy("Filter by user, event and endpoint"),
-    gettext_lazy("Export for reviews"),
-)
 
 
 @dataclass(frozen=True)
@@ -56,14 +51,12 @@ class Tab:
     label: str
     url_name: str
     superuser: bool = False
-    soon: bool = False
 
 
 TABS = (
     Tab("members", gettext_lazy("Members"), "fleet:settings"),
     Tab("tokens", gettext_lazy("API tokens"), "fleet:settings-tokens"),
     Tab("sites", gettext_lazy("Sites & Users"), "fleet:settings-sites", superuser=True),
-    Tab("audit", gettext_lazy("Audit"), "fleet:settings-audit", soon=True),
 )
 
 
@@ -460,11 +453,3 @@ def endpoints_move(request):
         )
         messages.success(request, text % {"count": moved, "site": target.name})
     return redirect(next_url)
-
-
-# ---------- Audit ----------
-
-
-@fleet_access_required
-def settings_audit(request):
-    return _page(request, "audit", {"audit_items": AUDIT_ITEMS})

@@ -61,7 +61,6 @@ NAVIGATION = (
         also_active=(
             "fleet:settings-tokens",
             "fleet:settings-sites",
-            "fleet:settings-audit",
             "fleet:member-save",
             "fleet:token-create",
             "fleet:site-create",

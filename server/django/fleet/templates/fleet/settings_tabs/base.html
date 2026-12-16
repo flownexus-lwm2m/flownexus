@@ -16,7 +16,6 @@
           <a class="nav-link{% if item.active %} active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %} data-ui-tab="{{ item.tab.key }}">
             <span class="fnx-tab-label" data-text="{{ item.tab.label }}">{{ item.tab.label }}</span>
             {% if item.count %}<span class="fnx-tab-count" title="{% blocktranslate count count=item.count %}{{ count }} endpoint in the default site{% plural %}{{ count }} endpoints in the default site{% endblocktranslate %}">{{ item.count }}</span>{% endif %}
-            {% if item.tab.soon %}<span class="fnx-tab-soon" title="{% translate 'Placeholder: planned, no content yet' %}">{% translate "Soon" %}</span>{% endif %}
           </a>
         </li>
         {% endfor %}
