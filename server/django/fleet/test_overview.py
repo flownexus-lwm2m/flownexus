@@ -5,7 +5,7 @@
 #
 """Fleet Overview: summary, widgets, empty state, and the live-update contract (step 3.5)."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -332,6 +332,24 @@ def test_overview_renders_online_rate_and_firmware_trend(client, overview_data):
     assert hour.content.decode().count('class="fnx-area-svg"') == 2
     assert f"{reverse('fleet:endpoints')}?fw=v1.2.0" in trend
     assert "No firmware history yet" not in trend
+
+
+def test_area_chart_ends_at_newest_sample_unless_stale():
+    from fleet.overview import Layer, _area_chart
+
+    step = timedelta(minutes=15)
+    end = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    layers = [Layer(("online",), "Online", "x")]
+
+    def chart_end(newest):
+        return _area_chart(
+            layers, [insights.Sample(newest, {"online": 1}, 1)], end - step * 8, end, step, ""
+        )
+
+    fresh = chart_end(end - timedelta(minutes=10))
+    assert fresh["end"] == end - timedelta(minutes=10)
+    assert fresh["end"] - fresh["start"] == step * 8
+    assert chart_end(end - step * 3)["end"] == end
 
 
 def test_area_chart_splits_at_missing_samples():

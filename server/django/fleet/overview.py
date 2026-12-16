@@ -154,8 +154,12 @@ class Layer:
 def _area_chart(layers: list[Layer], samples, start, end, step, aria) -> dict[str, Any] | None:
     """SVG polygons of stacked areas, first layer at the bottom; None without data.
 
-    A missing sample (gap > 2 steps or no endpoints) splits the areas into runs.
+    A missing sample (gap > 2 steps or no endpoints) splits the areas into runs. The window
+    ends at the newest sample unless that is stale, so a stopped snapshot task shows as a gap.
     """
+    newest = max((sample.at for sample in samples if sample.total), default=None)
+    if newest is not None and end - 2 * step < newest < end:
+        start, end = start - (end - newest), newest
     span = (end - start).total_seconds()
 
     def x(when) -> float:
