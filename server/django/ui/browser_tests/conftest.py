@@ -31,6 +31,8 @@ def stub_event_stream(page):
             body="retry: 600000\n\n",
         ),
     )
+    yield
+    page.unroute_all(behavior="ignoreErrors")
 
 
 @pytest.fixture
