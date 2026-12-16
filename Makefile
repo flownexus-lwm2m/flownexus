@@ -6,6 +6,17 @@
 # Runtime for the image builds, e.g. make leshan-image CONTAINER_RUNTIME=docker
 CONTAINER_RUNTIME ?= podman
 
+# Default parallelism for aggregate test targets (GNU Make >= 4.4; override with
+# JOBS=N or pass -j1 for serial live output). Scoped to avoid -Otarget buffering
+# on interactive or single-target runs.
+JOBS ?= 4
+PARALLEL_GOALS := test-all checks system-test test-unit
+ifneq (,$(filter $(PARALLEL_GOALS),$(MAKECMDGOALS)))
+ifeq (,$(filter -j%,$(MAKEFLAGS)))
+MAKEFLAGS += -j$(JOBS) -Otarget
+endif
+endif
+
 # Runs west and twister with Zephyr's and MCUboot's Python requirements, resolved
 # by uv. CI runs in Zephyr's ci-base image with them installed: ZEPHYR_RUN=
 ZEPHYR_REQS := ../zephyr/scripts

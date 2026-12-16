@@ -97,12 +97,12 @@ Testing and CI
 --------------
 
 The ``Makefile`` targets mirror the read-only CI workflow
-``.github/workflows/ci.yml``. Targets declare their prerequisites, so they
-can run in parallel; ``-Otarget`` keeps each target's output together:
-
-.. code-block:: console
-
-   host:~/workspace/flownexus$ make -j -Otarget test-all
+``.github/workflows/ci.yml``. Targets declare their prerequisites, so
+``test-all``, ``checks``, ``system-test``, and ``test-unit`` run their
+steps in parallel by default (``JOBS=4``, with GNU Make 4.4 or later; older
+versions run serially). ``-Otarget`` prints each step's output when it
+finishes. Set ``JOBS=N`` to change the job count, or pass ``-j1`` for serial
+runs with live output.
 
 .. list-table:: Make Targets and CI Parity
    :header-rows: 1
@@ -181,10 +181,11 @@ can run in parallel; ``-Otarget`` keeps each target's output together:
        ``tmpfs``-backed TimescaleDB, Django, Valkey, Celery, and Leshan
        instances.
    * - ``make build-native_sim``
-     - Builds both ``native_sim`` Lightweight M2M (LwM2M) client binaries for
-       online (``U``) and Queue Mode (``UQ``) operation.
+     - Builds the ``native_sim`` Lightweight M2M (LwM2M) client scenarios with
+       Twister; ``devtools/zephyr/client/build`` and ``build-queue`` link to
+       the online (``U``) and Queue Mode (``UQ``) binaries.
    * - ``make build-renode`` / ``make test-fota-renode``
-     - Builds signed ``nucleo_h753zi`` MCUboot images and runs Tier-2 Renode
+     - Builds signed ``nucleo_h753zi`` MCUboot images with Twister and runs Tier-2 Renode
        Firmware Over-the-Air (FOTA) E2E tests (requires
        ``antmicro/renode:latest``, ``/dev/net/tun``, and the Zephyr ARM SDK).
    * - ``make run-fleet-sim``
@@ -193,7 +194,9 @@ can run in parallel; ``-Otarget`` keeps each target's output together:
 
 ``test-contract`` and ``test-e2e`` build the ``native_sim`` binary
 automatically unless ``FLOWNEXUS_ZEPHYR_BINARY`` points to a prebuilt binary.
-Set ``FLOWNEXUS_LESHAN_IMAGE`` to test against a different Leshan image (such
+They and ``image-smoke-test`` build the container images they use unless
+``FLOWNEXUS_PREBUILT_IMAGES=1`` is set, as in CI. Set
+``FLOWNEXUS_LESHAN_IMAGE`` to test against a different Leshan image (such
 as one pulled from GitHub Container Registry (GHCR)).
 
 CI Workflows
