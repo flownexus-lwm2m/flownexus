@@ -56,6 +56,7 @@ llms_txt_suffix_mode = "replace"
 llms_txt_nested_enabled = False
 llms_txt_preserve_unknown_nodes = False
 llms_txt_suppress_unknown_node_warnings = ["caption", "meta", "mgram_node"]
+markdown_http_base = html_baseurl.rstrip("/")
 
 sitemap_url_scheme = "{link}"
 sitemap_excludes = ["search.html", "genindex.html"]
