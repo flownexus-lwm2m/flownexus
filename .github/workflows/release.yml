@@ -137,6 +137,7 @@ jobs:
       DASHBOARD_HOST: ${{ vars.FLOWNEXUS_DASHBOARD_HOST }}
       FW_HOST: ${{ vars.FLOWNEXUS_FW_HOST }}
       LANDING_HOST: ${{ vars.FLOWNEXUS_LANDING_HOST }}
+      LANDING_ALIASES: ${{ vars.FLOWNEXUS_LANDING_ALIASES }}
       DOCS_HOST: ${{ vars.FLOWNEXUS_DOCS_HOST }}
       DEPLOY_HOST: ${{ vars.DEPLOY_HOST || vars.FLOWNEXUS_DASHBOARD_HOST }}
       DEPLOY_USER: ${{ vars.DEPLOY_USER || 'flownexus' }}
@@ -231,6 +232,7 @@ jobs:
             --arg dashboard "$DASHBOARD_HOST" \
             --arg fw "$FW_HOST" \
             --arg landing_host "$LANDING_HOST" \
+            --arg landing_aliases "$LANDING_ALIASES" \
             --arg docs_host "$DOCS_HOST" \
             --arg cert_name "${TLS_CERT_NAME:-$DASHBOARD_HOST}" \
             --arg prefix "$IMAGE_PREFIX" \
@@ -249,6 +251,7 @@ jobs:
               flownexus_fw_host: $fw,
               flownexus_firmware_relative_uri: $fw_relative_uri,
               flownexus_landing_host: $landing_host,
+              flownexus_landing_aliases: ($landing_aliases | [splits("[,\\s]+") | select(length > 0)]),
               flownexus_docs_host: $docs_host,
               flownexus_tls_cert_name: $cert_name,
               flownexus_image_prefix: $prefix,
@@ -277,7 +280,12 @@ jobs:
           check "https://${DASHBOARD_HOST}/admin/login/" 200
           # The firmware host serves files only; TLS must still verify.
           check "https://${FW_HOST}/" 404
-          if [ -n "$LANDING_HOST" ]; then check "https://${LANDING_HOST}/" 200; fi
+          if [ -n "$LANDING_HOST" ]; then
+            check "https://${LANDING_HOST}/" 200
+            for alias in $(printf '%s\n' "$LANDING_ALIASES" | tr ',' ' '); do
+              check "https://${alias}/" 301
+            done
+          fi
           if [ -n "$DOCS_HOST" ]; then check "https://${DOCS_HOST}/" 200; fi
 
   github-release:

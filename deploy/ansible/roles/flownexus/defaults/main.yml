@@ -14,11 +14,18 @@ flownexus_image_tag: ""       # sha-<short sha>
 
 # Optional sites; empty disables the site
 flownexus_landing_host: ""
+flownexus_landing_aliases: []  # e.g. [www.example.org]; 301-redirect to landing host
 flownexus_docs_host: ""
 
+flownexus_landing_redirect_hosts: >-
+  {{ flownexus_landing_aliases | map('trim') | select
+     | reject('equalto', flownexus_landing_host) | unique | list
+     if flownexus_landing_host else [] }}
+
 flownexus_hosts: >-
-  {{ [flownexus_landing_host, flownexus_docs_host, flownexus_fw_host, flownexus_dashboard_host]
-     | select | list }}
+  {{ (([flownexus_landing_host, flownexus_docs_host, flownexus_fw_host, flownexus_dashboard_host]
+       | select | list)
+      + flownexus_landing_redirect_hosts) | unique | list }}
 
 # Images pulled per release, and the quadlet units in start order
 flownexus_services: [django, valkey, leshan]

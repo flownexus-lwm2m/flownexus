@@ -60,6 +60,33 @@ expect_type() {
     printf 'ok   %s -> %s\n' "$url" "$got"
 }
 
+expect_redirect() {
+    url="$1"
+    host="$2"
+    port="$3"
+    want_code="$4"
+    want_location="$5"
+    headers=$(curl --path-as-is -sS -D - -o /dev/null --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
+        --resolve "$host:$port:127.0.0.1" "$url")
+    code=$(printf '%s\n' "$headers" | awk 'NR==1 {print $2}')
+    location=$(printf '%s\n' "$headers" | awk 'BEGIN{IGNORECASE=1} /^location:/ {sub(/^[^:]+:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}')
+    if [ "$code" != "$want_code" ] || [ "$location" != "$want_location" ]; then
+        printf 'FAIL %s: got %s (%s), expected %s (%s)\n' "$url" "$code" "$location" "$want_code" "$want_location" >&2
+        exit 1
+    fi
+    printf 'ok   %s -> %s %s\n' "$url" "$code" "$location"
+}
+
+expect_tls_rejected() {
+    host="$1"
+    if curl -sS -o /dev/null --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
+        --resolve "$host:$https_port:127.0.0.1" "https://$host:$https_port/" 2> /dev/null; then
+        printf 'FAIL TLS reject %s: handshake succeeded unexpectedly\n' "$host" >&2
+        exit 1
+    fi
+    printf 'ok   TLS reject %s\n' "$host"
+}
+
 check_strict_csp() {
     host="$1"
     csp=$(curl -sS -D - -o /dev/null --cacert "$work/root/etc/nginx/test-cert/fullchain.pem" \
@@ -253,17 +280,23 @@ check_api_rate_limit dashboard.customer.test
 expect "https://updates.customer.test:$https_port/binaries/test.bin" updates.customer.test "$https_port" 200
 expect "https://updates.customer.test:$https_port/" updates.customer.test "$https_port" 404
 expect "http://updates.customer.test:$http_port/binaries/test.bin" updates.customer.test "$http_port" 301
+expect_tls_rejected unknown.customer.test
 check_observability_proxy
 
 run_case all-sites \
     flownexus_dashboard_host=dashboard.example.test \
     flownexus_fw_host=fw.example.test \
     flownexus_landing_host=example.test \
+    '{"flownexus_landing_aliases":["www.example.test"]}' \
     flownexus_docs_host=docs.example.test
 expect "https://example.test:$https_port/" example.test "$https_port" 200
 expect "https://example.test:$https_port/robots.txt" example.test "$https_port" 200
 expect "https://example.test:$https_port/sitemap.xml" example.test "$https_port" 200
 expect "https://example.test:$https_port/llms.txt" example.test "$https_port" 200
+expect_redirect "https://www.example.test:$https_port/" www.example.test "$https_port" 301 "https://example.test/"
+expect_redirect "https://www.example.test:$https_port/docs?ref=www" www.example.test "$https_port" 301 "https://example.test/docs?ref=www"
+expect_redirect "http://www.example.test:$http_port/docs?ref=www" www.example.test "$http_port" 301 "https://example.test/docs?ref=www"
+expect_tls_rejected unknown.example.test
 expect "https://docs.example.test:$https_port/guide" docs.example.test "$https_port" 200
 expect "https://docs.example.test:$https_port/guide.md" docs.example.test "$https_port" 200
 expect_type "https://docs.example.test:$https_port/guide.md" docs.example.test "$https_port" "text/markdown; charset=utf-8"

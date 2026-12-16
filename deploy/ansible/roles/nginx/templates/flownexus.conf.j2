@@ -10,6 +10,9 @@
 {% if flownexus_landing_host %}
 #   {{ flownexus_landing_host }} - Landing page (static HTML)
 {% endif %}
+{% if flownexus_landing_redirect_hosts %}
+#   {{ flownexus_landing_redirect_hosts | join(', ') }} - Redirect to {{ flownexus_landing_host }}
+{% endif %}
 {% if flownexus_docs_host %}
 #   {{ flownexus_docs_host }} - Documentation (Sphinx HTML)
 {% endif %}
@@ -53,6 +56,15 @@ log_format flownexus_json escape=json
     '"upstream_status":"$upstream_status",'
     '"user_agent":"$http_user_agent"}';
 
+# --------------------------------------------------------------------------
+# Reject TLS handshakes for unknown host names or direct IP requests
+# --------------------------------------------------------------------------
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
 {% if flownexus_landing_host %}
 # --------------------------------------------------------------------------
 # {{ flownexus_landing_host }} — Landing page
@@ -91,6 +103,27 @@ server {
 
     access_log /var/log/nginx/access.json.log flownexus_json;
     error_log  /var/log/nginx/error.log warn;
+}
+{% endif %}
+
+{% if flownexus_landing_redirect_hosts %}
+# --------------------------------------------------------------------------
+# {{ flownexus_landing_redirect_hosts | join(', ') }} — Redirect to {{ flownexus_landing_host }}
+# --------------------------------------------------------------------------
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name {{ flownexus_landing_redirect_hosts | join(' ') }};
+
+    ssl_certificate     {{ flownexus_tls_cert_dir }}/fullchain.pem;
+    ssl_certificate_key {{ flownexus_tls_cert_dir }}/privkey.pem;
+    server_tokens off;
+
+    access_log /var/log/nginx/access.json.log flownexus_json;
+    error_log  /var/log/nginx/error.log warn;
+
+    return 301 https://{{ flownexus_landing_host }}$request_uri;
 }
 {% endif %}
 
@@ -313,11 +346,22 @@ server {
 server {
     listen 80;
     listen [::]:80;
-    server_name {{ flownexus_hosts | join(' ') }};
+    server_name {{ flownexus_hosts | difference(flownexus_landing_redirect_hosts) | join(' ') }};
     access_log /var/log/nginx/access.json.log flownexus_json;
     error_log  /var/log/nginx/error.log warn;
     return 301 https://$host$request_uri;
 }
+{% if flownexus_landing_redirect_hosts %}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ flownexus_landing_redirect_hosts | join(' ') }};
+    access_log /var/log/nginx/access.json.log flownexus_json;
+    error_log  /var/log/nginx/error.log warn;
+    return 301 https://{{ flownexus_landing_host }}$request_uri;
+}
+{% endif %}
 
 # --------------------------------------------------------------------------
 # localhost — Health check / internal access (plain HTTP, no TLS)

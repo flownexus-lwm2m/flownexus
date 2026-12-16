@@ -17,6 +17,7 @@ all:
         flownexus_fw_host: fw.example.org
         # Optional sites, off when unset
         # flownexus_landing_host: example.org
+        # flownexus_landing_aliases: [www.example.org]
         # flownexus_docs_host: docs.example.org
         flownexus_image_prefix: ghcr.io/example/flownexus
         flownexus_letsencrypt_email: admin@example.org
