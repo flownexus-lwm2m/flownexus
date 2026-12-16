@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 16:08+0000\n"
+"POT-Creation-Date: 2026-12-16 16:25+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -269,12 +269,8 @@ msgstr "其他"
 msgid "Not reported"
 msgstr "未报告"
 
-msgid "Today"
-msgstr "今天"
-
-#, python-format
-msgid "Share of endpoints per firmware version; latest sample: %(latest)s"
-msgstr "各固件版本的端点占比；最近一次采样：%(latest)s"
+msgid "Share of endpoints per firmware version"
+msgstr "各固件版本的端点占比"
 
 #, python-format
 msgid "Reported in 3/0/3 by %(count)s endpoint in %(scope)s"
@@ -290,22 +286,20 @@ msgstr[0] "%(count)s 个 Endpoint"
 msgid "Latest value per endpoint in %(scope)s"
 msgstr "%(scope)s 中每个 Endpoint 的最新值"
 
-#, python-format
-msgid "%(rate)s reachable (%(online)s online, %(sleeping)s sleeping)"
-msgstr "%(rate)s 可达（%(online)s 在线，%(sleeping)s 休眠）"
-
 msgid "Online"
 msgstr "在线"
 
 msgid "Sleeping"
 msgstr "休眠中"
 
-#, python-format
-msgid "Reachable endpoints; latest sample: %(latest)s"
-msgstr "可达端点；最近一次采样：%(latest)s"
+msgid "Share of online and sleeping endpoints"
+msgstr "在线和休眠端点的占比"
 
 msgid "Online + sleeping endpoints over time"
 msgstr "在线 + 休眠端点随时间变化"
+
+msgid "Today"
+msgstr "今天"
 
 msgid " (so far)"
 msgstr " （截至目前）"
@@ -974,6 +968,9 @@ msgstr "随时间变化"
 msgid "Time range"
 msgstr "时间段"
 
+msgid "Firmware versions, newest first"
+msgstr "Firmware 版本，最新在前"
+
 msgid "No firmware history yet"
 msgstr "暂无 Firmware 历史"
 
@@ -981,9 +978,6 @@ msgid ""
 "Firmware versions are sampled every 15 minutes; the chart fills from the "
 "first sample on."
 msgstr "Firmware 版本每 15 分钟采样一次；图表从第一次采样起开始显示数据。"
-
-msgid "Firmware versions, newest first"
-msgstr "Firmware 版本，最新在前"
 
 #, python-format
 msgid "Show endpoints with %(label)s"

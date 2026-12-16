@@ -161,7 +161,7 @@ def test_overview_trend_view_without_snapshots_shows_empty_state(client, overvie
     assert "No firmware history yet" in page
     assert "No samples yet" in page
     assert 'data-widget="online"' in page
-    assert 'class="fnx-area-1"' not in page
+    assert "<polygon" not in page
 
 
 def _snapshot_at(when):
@@ -225,9 +225,9 @@ def test_online_rate_series_samples_snapshot_runs_in_scope(overview_data):
     fine = series(timedelta(minutes=15))
     coarse = series(timedelta(days=1))
 
-    assert [(s.at, s.total, s.online, s.sleeping) for s in fine] == [
-        (earlier, 4, 1, 1),
-        (later, 5, 4, 0),
+    assert [(s.at, s.total, s.counts) for s in fine] == [
+        (earlier, 4, {"online": 1, "sleeping": 1}),
+        (later, 5, {"online": 4, "sleeping": 0}),
     ]
     assert [s.at for s in coarse] == [later]
 
@@ -276,13 +276,12 @@ def test_firmware_series_sums_sites_per_snapshot_run(overview_data):
     single = series(Endpoint.objects.filter(site=site), timedelta(minutes=15))
     coarse = series(Endpoint.objects.filter(site=site), timedelta(days=1))
 
-    assert [(s.at, s.counts) for s in both.samples] == [
+    assert [(s.at, s.counts) for s in both] == [
         (earlier, {"v1.0.0": 4, "v1.2.0": 2}),
         (later, {"v1.2.0": 3, "": 1}),
     ]
-    assert [s.counts for s in single.samples] == [{"v1.0.0": 4}, {"v1.2.0": 3, "": 1}]
-    assert [s.at for s in coarse.samples] == [later]
-    assert not single.empty
+    assert [s.counts for s in single] == [{"v1.0.0": 4}, {"v1.2.0": 3, "": 1}]
+    assert [s.at for s in coarse] == [later]
 
 
 def test_series_hide_sites_outside_the_principal(overview_data):
@@ -299,9 +298,16 @@ def test_series_hide_sites_outside_the_principal(overview_data):
 
     hour = {"start": now - timedelta(hours=1), "now": now, "step": timedelta(minutes=15)}
     assert insights.online_rate_series(principal, scope=scope, **hour) == []
-    assert insights.firmware_version_series(
-        principal, scope=scope, start=now - timedelta(hours=1), now=now, step=timedelta(minutes=15)
-    ).empty
+    assert (
+        insights.firmware_version_series(
+            principal,
+            scope=scope,
+            start=now - timedelta(hours=1),
+            now=now,
+            step=timedelta(minutes=15),
+        )
+        == []
+    )
 
 
 def test_overview_renders_online_rate_and_firmware_trend(client, overview_data):
@@ -314,15 +320,13 @@ def test_overview_renders_online_rate_and_firmware_trend(client, overview_data):
     trend = client.get(OVERVIEW, {"fwview": "trend"}).content.decode()
     hour = client.get(OVERVIEW, {"fwview": "trend", "fwrange": "1h", "onrange": "1h"})
 
-    assert "latest sample: 80 % reachable (80 % online, 0 % sleeping)" in page
-    assert 'class="fnx-area-ok"' in page and 'class="fnx-area-sleeping"' not in page
+    assert 'polygon class="fnx-rate-ok"' in page
+    assert 'polygon class="fnx-rate-sleeping"' not in page
     other_range = client.get(OVERVIEW, {"onrange": "1h", "fwview": "trend"}).content.decode()
     assert "onrange=1h&amp;fwview=trend&amp;fwrange=4h" in other_range
     assert "No samples yet" not in page
-    assert 'class="fnx-area-1"' in trend
-    latest = "v1.2.0 40 %, v1.0.0 20 %, v0.9.0 20 %, Not reported 20 %"
-    assert f"latest sample: {latest}" in trend
-    assert 'class="fnx-area-1"' in trend and 'fill="url(#fnx-area-hatch)"' in trend
+    assert 'polygon class="fnx-chart-fill-1"' in trend
+    assert 'polygon class="fnx-chart-fill-1"' in trend and 'fill="url(#fnx-area-hatch)"' in trend
     assert 'aria-current="page">24 h<' in trend
     assert 'aria-current="page">1 h<' in hour.content.decode()
     assert hour.content.decode().count('class="fnx-area-svg"') == 2
@@ -336,12 +340,12 @@ def test_area_chart_splits_at_missing_samples():
     start = timezone.now().replace(microsecond=0)
     step = timedelta(minutes=15)
     samples = [
-        (start + step * n, counts, sum(counts.values()))
+        insights.Sample(start + step * n, counts, sum(counts.values()))
         for n, counts in ((0, {"v2": 1, "v1": 3}), (1, {"v2": 2, "v1": 2}), (6, {"v2": 4}))
     ]
-    layers = [Layer(("v1",), "v1", "fnx-area-2"), Layer(("v2",), "v2", "fnx-area-1")]
+    layers = [Layer(("v1",), "v1", "fnx-chart-fill-2"), Layer(("v2",), "v2", "fnx-chart-fill-1")]
 
-    chart = _area_chart(layers, samples, start, start + step * 8, step)
+    chart = _area_chart(layers, samples, start, start + step * 8, step, "aria")
 
     older, newest = chart["layers"]
     assert len(newest["polygons"]) == 2

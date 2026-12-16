@@ -12,17 +12,17 @@
   </nav>{% endif %}
 </div>
 {% if widget.view == "trend" %}
-{% if widget.trend.empty %}
-{% translate "No firmware history yet" as title %}
-{% translate "Firmware versions are sampled every 15 minutes; the chart fills from the first sample on." as text %}
-{% empty_state "chart-line" title text size="widget" %}
-{% else %}
+{% if widget.trend.chart %}
 {% include "fleet/overview/area_chart.html" with chart=widget.trend.chart %}
 <ul class="fnx-trend-legend" aria-label="{% translate 'Firmware versions, newest first' %}">
   {% for bucket in widget.trend.legend %}
   <li{% if bucket.title %} title="{{ bucket.title }}"{% endif %}><span class="fnx-swatch{% if bucket.hatch %} fnx-legend-hatch fnx-chart-fill-hatch{% else %} fnx-chart-fill-{{ bucket.fill }}{% endif %}"></span>{% if bucket.href %}<a href="{{ bucket.href }}"{% if bucket.code %} class="fnx-code"{% endif %}>{{ bucket.label }}</a>{% else %}<span>{{ bucket.label }}</span>{% endif %}</li>
   {% endfor %}
 </ul>
+{% else %}
+{% translate "No firmware history yet" as title %}
+{% translate "Firmware versions are sampled every 15 minutes; the chart fills from the first sample on." as text %}
+{% empty_state "chart-line" title text size="widget" %}
 {% endif %}
 {% else %}
 <div class="fnx-stack mb-3" role="img" aria-label="{{ widget.aria }}">

@@ -9,7 +9,7 @@
 </div>
 {% if widget.chart %}
 {% include "fleet/overview/area_chart.html" with chart=widget.chart %}
-<ul class="fnx-trend-legend">{% for item in widget.legend %}<li><span class="fnx-swatch fnx-rate-{{ item.tone }}"></span>{{ item.label }}</li>{% endfor %}</ul>
+<ul class="fnx-trend-legend">{% for item in widget.legend %}<li><span class="fnx-swatch {{ item.css }}"></span>{{ item.label }}</li>{% endfor %}</ul>
 {% else %}
 {% translate "No samples yet" as title %}
 {% translate "The share of reachable endpoints is sampled every 15 minutes." as text %}

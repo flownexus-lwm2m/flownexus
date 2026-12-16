@@ -545,8 +545,8 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-bars-partial { opacity: .45; }
 .fnx-bars-label { font-size: .75rem; color: var(--tblr-secondary-color); white-space: nowrap; }
 /* Online rate: online (bottom) and sleeping per day on a 100 % track. */
-.fnx-rate-ok { background: var(--fnx-status-ok-ui); }
-.fnx-rate-sleeping { background: var(--fnx-status-sleeping-ui); }
+.fnx-rate-ok { background: var(--fnx-status-ok-ui); fill: var(--fnx-status-ok-ui); }
+.fnx-rate-sleeping { background: var(--fnx-status-sleeping-ui); fill: var(--fnx-status-sleeping-ui); }
 /* Firmware "Over time": one stacked column per day, share per version, newest version at the bottom. */
 .fnx-trend-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .8125rem; }
 .fnx-trend-legend li { display: inline-flex; align-items: center; gap: .4rem; }

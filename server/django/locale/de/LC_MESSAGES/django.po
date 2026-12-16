@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 16:08+0000\n"
+"POT-Creation-Date: 2026-12-16 16:25+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -273,13 +273,8 @@ msgstr "Andere"
 msgid "Not reported"
 msgstr "Nicht gemeldet"
 
-msgid "Today"
-msgstr "Heute"
-
-#, python-format
-msgid "Share of endpoints per firmware version; latest sample: %(latest)s"
-msgstr ""
-"Anteil der Endpoints pro Firmware-Version; letzte Stichprobe: %(latest)s"
+msgid "Share of endpoints per firmware version"
+msgstr "Anteil der Endpoints pro Firmware-Version"
 
 #, python-format
 msgid "Reported in 3/0/3 by %(count)s endpoint in %(scope)s"
@@ -297,22 +292,20 @@ msgstr[1] "%(count)s Endpoints"
 msgid "Latest value per endpoint in %(scope)s"
 msgstr "Neuester Wert pro Endpoint in %(scope)s"
 
-#, python-format
-msgid "%(rate)s reachable (%(online)s online, %(sleeping)s sleeping)"
-msgstr "%(rate)s erreichbar (%(online)s online, %(sleeping)s schlafend)"
-
 msgid "Online"
 msgstr "Online"
 
 msgid "Sleeping"
 msgstr "Schlafend"
 
-#, python-format
-msgid "Reachable endpoints; latest sample: %(latest)s"
-msgstr "Erreichbare Endpoints; letzte Stichprobe: %(latest)s"
+msgid "Share of online and sleeping endpoints"
+msgstr "Anteil der Endpoints online und schlafend"
 
 msgid "Online + sleeping endpoints over time"
 msgstr "Online + schlafende Endpoints im Zeitverlauf"
+
+msgid "Today"
+msgstr "Heute"
 
 msgid " (so far)"
 msgstr " (bisher)"
@@ -1037,6 +1030,9 @@ msgstr "Im Zeitverlauf"
 msgid "Time range"
 msgstr "Zeitraum"
 
+msgid "Firmware versions, newest first"
+msgstr "Firmware-Versionen, neueste zuerst"
+
 msgid "No firmware history yet"
 msgstr "Noch kein Firmware-Verlauf"
 
@@ -1046,9 +1042,6 @@ msgid ""
 msgstr ""
 "Firmware-Versionen werden alle 15 Minuten erfasst; das Diagramm füllt sich "
 "ab der ersten Stichprobe."
-
-msgid "Firmware versions, newest first"
-msgstr "Firmware-Versionen, neueste zuerst"
 
 #, python-format
 msgid "Show endpoints with %(label)s"

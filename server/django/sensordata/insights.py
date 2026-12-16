@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import NamedTuple
 
 from django.db import connection
 from django.db.models import Count, Q, QuerySet
@@ -84,30 +85,12 @@ class UpdateHealth:
         return self.succeeded + self.failed
 
 
-@dataclass(frozen=True)
-class ReachabilitySample:
-    at: datetime
-    total: int
-    online: int
-    sleeping: int
+class Sample(NamedTuple):
+    """Endpoint counts of one snapshot run; total is the base of the shares."""
 
-
-@dataclass(frozen=True)
-class FirmwareSample:
     at: datetime
     counts: dict[str, int]
-
-
-@dataclass(frozen=True)
-class FirmwareSeries:
-    samples: list[FirmwareSample]
-    start: datetime
-    end: datetime
-    step: timedelta
-
-    @property
-    def empty(self) -> bool:
-        return not any(sample.counts for sample in self.samples)
+    total: int
 
 
 def _readable(principal: services.Principal, scope: QuerySet[Endpoint]) -> QuerySet[Endpoint]:
@@ -261,7 +244,7 @@ def online_rate_series(
     start: datetime,
     now: datetime,
     step: timedelta,
-) -> list[ReachabilitySample]:
+) -> list[Sample]:
     """Online and sleeping endpoints over time, one sample per step from the fleet snapshots."""
     site_ids = _scope_sites(principal, scope)
     table = FleetReachabilitySnapshot._meta.db_table
@@ -278,7 +261,7 @@ def online_rate_series(
         with connection.cursor() as cursor:
             cursor.execute(sql, [site_ids, start, now, step, site_ids, start, now])
             samples = [
-                ReachabilitySample(at, int(total), int(online), int(sleeping))
+                Sample(at, {"online": int(online), "sleeping": int(sleeping)}, int(total))
                 for at, total, online, sleeping in cursor.fetchall()
             ]
     return samples
@@ -291,7 +274,7 @@ def firmware_version_series(
     start: datetime,
     now: datetime,
     step: timedelta,
-) -> FirmwareSeries:
+) -> list[Sample]:
     """Endpoints per firmware version over time, one sample per step from the fleet snapshots.
 
     Each sample is the newest snapshot run in its time_bucket of width step. counts maps
@@ -315,9 +298,4 @@ def firmware_version_series(
                 counts = by_time.setdefault(at, {})
                 if version is not None and count:
                     counts[version] = int(count)
-    return FirmwareSeries(
-        samples=[FirmwareSample(at, counts) for at, counts in by_time.items()],
-        start=start,
-        end=now,
-        step=step,
-    )
+    return [Sample(at, counts, sum(counts.values())) for at, counts in by_time.items()]

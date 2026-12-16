@@ -370,6 +370,5 @@ def test_firmware_trend_shows_area_chart_under_strict_csp(
 
     chart = page.locator('[data-widget="firmware"] .fnx-area-svg')
     expect(chart).to_be_visible()
-    expect(chart).to_have_attribute("aria-label", re.compile("v1.2.0 83 %"))
-    expect(page.locator(".fnx-area-1").first).to_have_css("fill", re.compile("oklch"))
+    expect(chart.locator("polygon.fnx-chart-fill-1").first).to_have_css("fill", re.compile("oklch"))
     assert _without_stream_end(console_errors) == []

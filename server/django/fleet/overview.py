@@ -41,22 +41,15 @@ SIZES = {
 }
 FIRMWARE_SHOWN = 4
 AREA_WIDTH, AREA_HEIGHT = 600, 160
-# Bucket width per range of the area charts; None keeps every snapshot.
+# Bucket width and label per range of the area charts; None keeps every snapshot.
 TREND_RANGES = {
-    "1h": None,
-    "4h": None,
-    "24h": None,
-    "7d": timedelta(hours=1),
-    "30d": timedelta(hours=4),
+    "1h": (None, gettext_lazy("1 h")),
+    "4h": (None, gettext_lazy("4 h")),
+    "24h": (None, gettext_lazy("24 h")),
+    "7d": (timedelta(hours=1), gettext_lazy("7 d")),
+    "30d": (timedelta(hours=4), gettext_lazy("30 d")),
 }
 TREND_RANGE_DEFAULT = "24h"
-TREND_RANGE_LABELS = {
-    "1h": gettext_lazy("1 h"),
-    "4h": gettext_lazy("4 h"),
-    "24h": gettext_lazy("24 h"),
-    "7d": gettext_lazy("7 d"),
-    "30d": gettext_lazy("30 d"),
-}
 SUMMARY_TOPIC = "summary"
 
 
@@ -148,10 +141,6 @@ def _share(count: int, total: int) -> dict[str, str]:
     return {"pct": percent(count, total), "width": f"{100 * count / total:.2f}" if total else "0"}
 
 
-def _day_label(day) -> str:
-    return _("Today") if day.partial else date_format(day.day, "D")
-
-
 @dataclass(frozen=True)
 class Layer:
     """One stacked area: the sum of the counts under keys, as a share of the sample total."""
@@ -162,11 +151,10 @@ class Layer:
     hatch: bool = False
 
 
-def _area_chart(layers: list[Layer], samples, start, end, step) -> dict[str, Any]:
-    """SVG polygons of stacked areas, first layer at the bottom.
+def _area_chart(layers: list[Layer], samples, start, end, step, aria) -> dict[str, Any] | None:
+    """SVG polygons of stacked areas, first layer at the bottom; None without data.
 
-    samples are (time, counts, total) tuples. A missing sample (gap > 2 steps or no
-    endpoints) splits the areas into runs.
+    A missing sample (gap > 2 steps or no endpoints) splits the areas into runs.
     """
     span = (end - start).total_seconds()
 
@@ -176,30 +164,29 @@ def _area_chart(layers: list[Layer], samples, start, end, step) -> dict[str, Any
     runs: list[list] = []
     previous = None
     for sample in samples:
-        if not sample[2]:
+        if not sample.total:
             previous = None
             continue
-        if previous is None or sample[0] - previous > 2 * step:
+        if previous is None or sample.at - previous > 2 * step:
             runs.append([])
         runs[-1].append(sample)
-        previous = sample[0]
+        previous = sample.at
+    if not runs:
+        return None
     polygons: list[list[str]] = [[] for _layer in layers]
     for run in runs:
-        edges = [(x(at), counts, total) for at, counts, total in run]
+        edges = [(x(sample.at), sample) for sample in run]
         if len(edges) == 1:
             half = AREA_WIDTH * step.total_seconds() / span / 2
-            at_x, counts, total = edges[0]
-            edges = [
-                (max(0.0, at_x - half), counts, total),
-                (min(AREA_WIDTH, at_x + half), counts, total),
-            ]
+            at_x, sample = edges[0]
+            edges = [(max(0.0, at_x - half), sample), (min(AREA_WIDTH, at_x + half), sample)]
         tops: list[list[tuple[float, float]]] = [[] for _layer in layers]
         bottoms: list[list[tuple[float, float]]] = [[] for _layer in layers]
-        for at_x, counts, total in edges:
+        for at_x, sample in edges:
             share = 0.0
             for index, layer in enumerate(layers):
                 bottoms[index].append((at_x, AREA_HEIGHT * (1 - share)))
-                share += sum(counts.get(key, 0) for key in layer.keys) / total
+                share += sum(sample.counts.get(key, 0) for key in layer.keys) / sample.total
                 tops[index].append((at_x, AREA_HEIGHT * (1 - share)))
         for index in range(len(layers)):
             if tops[index] == bottoms[index]:
@@ -208,9 +195,9 @@ def _area_chart(layers: list[Layer], samples, start, end, step) -> dict[str, Any
             polygons[index].append(" ".join(f"{px:.1f},{py:.1f}" for px, py in outline))
     return {
         "viewbox": f"0 0 {AREA_WIDTH} {AREA_HEIGHT}",
-        "height": AREA_HEIGHT,
         "start": start,
         "end": end,
+        "aria": aria,
         "hatch": any(layer.hatch for layer in layers),
         "layers": [
             {"layer": layer, "polygons": shapes}
@@ -220,53 +207,38 @@ def _area_chart(layers: list[Layer], samples, start, end, step) -> dict[str, Any
     }
 
 
-def _latest(samples) -> tuple[dict[str, int], int]:
-    """counts and total of the newest sample with endpoints."""
-    _at, counts, total = next(sample for sample in reversed(samples) if sample[2])
-    return counts, total
-
-
 def _trend_range(request, param: str, **link_params: str):
-    """The selected range key, its bucket width, and the links of the range selector."""
+    """The start and bucket width of the selected range, and the links of the range selector."""
     key = request.GET.get(param)
     key = key if key in TREND_RANGES else TREND_RANGE_DEFAULT
-    step = TREND_RANGES[key] or timedelta(seconds=settings.FLEET_SNAPSHOT_SECONDS)
+    step = TREND_RANGES[key][0] or timedelta(seconds=settings.FLEET_SNAPSHOT_SECONDS)
     links = [
         {
             "label": label,
             "active": option == key,
             "url": _live_url(request, **link_params, **{param: option}),
         }
-        for option, label in TREND_RANGE_LABELS.items()
+        for option, (_width, label) in TREND_RANGES.items()
     ]
-    return key, step, links
+    return PERIODS[key], step, links
 
 
 def _firmware_trend(request, principal: Principal, scope, now) -> dict[str, Any]:
-    key, step, ranges = _trend_range(request, "fwrange", fwview="trend")
-    series = insights.firmware_version_series(
-        principal, scope=scope, start=now - PERIODS[key], now=now, step=step
+    period, step, ranges = _trend_range(request, "fwrange", fwview="trend")
+    start = now - period
+    samples = insights.firmware_version_series(
+        principal, scope=scope, start=start, now=now, step=step
     )
-    if series.empty:
-        return {"empty": True, "ranges": ranges}
-    seen = {version for sample in series.samples for version in sample.counts}
+    seen = {version for sample in samples for version in sample.counts}
     versions = sorted((v for v in seen if v), key=version_key, reverse=True)
     legend = _firmware_legend(versions, "" in seen)
-
-    def describe(counts, total) -> str:
-        parts = (bucket.counted(counts, total) for bucket in legend)
-        return ", ".join(f"{part.label} {part.pct}" for part in parts if part.count)
-
     layers = [
-        Layer(b.versions, b.label, "fnx-area-hatch" if b.hatch else f"fnx-area-{b.fill}", b.hatch)
+        Layer(b.versions, b.label, f"fnx-chart-fill-{'hatch' if b.hatch else b.fill}", b.hatch)
         for b in reversed(legend)
     ]
-    samples = [(s.at, s.counts, sum(s.counts.values())) for s in series.samples]
-    chart = _area_chart(layers, samples, series.start, series.end, step)
-    chart["aria"] = _("Share of endpoints per firmware version; latest sample: %(latest)s") % {
-        "latest": describe(*_latest(samples))
-    }
-    return {"empty": False, "ranges": ranges, "legend": legend, "chart": chart}
+    aria = _("Share of endpoints per firmware version")
+    chart = _area_chart(layers, samples, start, now, step, aria)
+    return {"ranges": ranges, "legend": legend, "chart": chart}
 
 
 def _firmware_widget(request, principal: Principal, scope, all_sites: bool, now) -> dict:
@@ -324,37 +296,19 @@ def _metrics_widget(request, principal: Principal, scope, all_sites: bool, now) 
 
 
 def _online_widget(request, principal: Principal, scope, all_sites: bool, now) -> dict:
-    key, step, ranges = _trend_range(request, "onrange")
-    series = insights.online_rate_series(
-        principal, scope=scope, start=now - PERIODS[key], now=now, step=step
-    )
-
-    def describe(counts, total) -> str:
-        return _("%(rate)s reachable (%(online)s online, %(sleeping)s sleeping)") % {
-            "rate": percent(counts["online"] + counts["sleeping"], total),
-            "online": percent(counts["online"], total),
-            "sleeping": percent(counts["sleeping"], total),
-        }
-
-    layers = [
-        Layer(("online",), _("Online"), "fnx-area-ok"),
-        Layer(("sleeping",), _("Sleeping"), "fnx-area-sleeping"),
+    period, step, ranges = _trend_range(request, "onrange")
+    start = now - period
+    samples = insights.online_rate_series(principal, scope=scope, start=start, now=now, step=step)
+    legend = [
+        Layer(("online",), _("Online"), "fnx-rate-ok"),
+        Layer(("sleeping",), _("Sleeping"), "fnx-rate-sleeping"),
     ]
-    samples = [(s.at, {"online": s.online, "sleeping": s.sleeping}, s.total) for s in series]
-    chart = None
-    if any(total for _at, _counts, total in samples):
-        chart = _area_chart(layers, samples, now - PERIODS[key], now, step)
-        chart["aria"] = _("Reachable endpoints; latest sample: %(latest)s") % {
-            "latest": describe(*_latest(samples))
-        }
+    aria = _("Share of online and sleeping endpoints")
     return {
         "subtitle": _("Online + sleeping endpoints over time"),
         "ranges": ranges,
-        "chart": chart,
-        "legend": [
-            {"tone": "ok", "label": _("Online")},
-            {"tone": "sleeping", "label": _("Sleeping")},
-        ],
+        "chart": _area_chart(legend, samples, start, now, step, aria),
+        "legend": legend,
     }
 
 
@@ -363,7 +317,7 @@ def _telemetry_widget(request, principal: Principal, scope, all_sites: bool, now
     maximum = max((day.count for day in data.days), default=0) or 1
     days = []
     for day in data.days:
-        label = _day_label(day)
+        label = _("Today") if day.partial else date_format(day.day, "D")
         suffix = _(" (so far)") if day.partial else ""
         title = ngettext(
             "%(day)s%(suffix)s: %(count)s reading",
