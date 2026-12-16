@@ -23,7 +23,7 @@ from .harness import HarnessError, ManagedProcess, ProcessSupervisor, free_tcp_p
 # Pinned to Renode v1.16.1.16973
 RENODE_IMAGE = os.environ.get(
     "FLOWNEXUS_RENODE_IMAGE",
-    "antmicro/renode@sha256:7905c3295be5b35a934ddb353e43e47e64c073b97da248d378b13c664b9fb061",
+    "docker.io/antmicro/renode@sha256:7905c3295be5b35a934ddb353e43e47e64c073b97da248d378b13c664b9fb061",
 )
 RENODE_HOST_IP = "192.0.2.2"
 RENODE_DEVICE_IP = "192.0.2.1"
