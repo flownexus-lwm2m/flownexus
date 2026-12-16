@@ -738,6 +738,16 @@
     }
   }
 
+  window.addEventListener("pagehide", () => {
+    sources.forEach((source) => source.close());
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && sources.size) {
+      location.reload();
+    }
+  });
+
   document.addEventListener("htmx:sseOpen", (event) => {
     const source = event.detail.source;
     sources.set(event.target, source);
@@ -878,6 +888,72 @@
     const dialog = document.querySelector(".modal[data-ui-open]");
     if (dialog && window.tabler?.Modal) {
       window.tabler.Modal.getOrCreateInstance(dialog).show();
+    }
+  });
+
+  // ---------- inline SVG history chart hover ----------
+
+  function chartHide(svg) {
+    const root = svg.closest("[data-ui-chart-root]");
+    svg.querySelector("[data-ui-chart-crosshair]")?.setAttribute("hidden", "");
+    svg.querySelector("[data-ui-chart-active]")?.setAttribute("hidden", "");
+    const readout = root?.querySelector("[data-ui-chart-readout]");
+    if (readout) {
+      readout.replaceChildren();
+    }
+  }
+
+  document.addEventListener("pointermove", (event) => {
+    const svg = event.target.closest?.("svg[data-ui-chart]");
+    if (!svg) {
+      return;
+    }
+    const points = svg.querySelectorAll(".fnx-history-point");
+    if (!points.length) {
+      return;
+    }
+    const matrix = svg.getScreenCTM();
+    if (!matrix) {
+      return;
+    }
+    // The viewBox keeps its aspect ratio, so the drawing can be narrower than the element.
+    const cursorX = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()).x;
+    let nearest = points[0];
+    let best = Math.abs(Number(nearest.dataset.x) - cursorX);
+    for (let i = 1; i < points.length; i += 1) {
+      const dist = Math.abs(Number(points[i].dataset.x) - cursorX);
+      if (dist < best) {
+        best = dist;
+        nearest = points[i];
+      }
+    }
+    const { x, y, value, time } = nearest.dataset;
+    const crosshair = svg.querySelector("[data-ui-chart-crosshair]");
+    if (crosshair) {
+      crosshair.setAttribute("x1", x);
+      crosshair.setAttribute("x2", x);
+      crosshair.removeAttribute("hidden");
+    }
+    const active = svg.querySelector("[data-ui-chart-active]");
+    if (active) {
+      active.setAttribute("cx", x);
+      active.setAttribute("cy", y);
+      active.removeAttribute("hidden");
+    }
+    const readout = svg.closest("[data-ui-chart-root]")?.querySelector("[data-ui-chart-readout]");
+    if (readout) {
+      const strong = document.createElement("strong");
+      strong.textContent = value;
+      const date = new Date(time);
+      const when = Number.isNaN(date.getTime()) ? "" : ` · ${fmt.event(date)}`;
+      readout.replaceChildren(strong, document.createTextNode(when));
+    }
+  });
+
+  document.addEventListener("pointerout", (event) => {
+    const svg = event.target.closest?.("svg[data-ui-chart]");
+    if (svg && !svg.contains(event.relatedTarget)) {
+      chartHide(svg);
     }
   });
 

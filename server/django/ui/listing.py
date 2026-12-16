@@ -27,7 +27,13 @@ from core.timezones import get_zone, profile_time_zone
 from sensordata.errors import InvalidRequest
 from sensordata.pagination import Listing
 
-PERIODS = {"24h": timedelta(hours=24), "7d": timedelta(days=7), "30d": timedelta(days=30)}
+PERIODS = {
+    "1h": timedelta(hours=1),
+    "4h": timedelta(hours=4),
+    "24h": timedelta(hours=24),
+    "7d": timedelta(days=7),
+    "30d": timedelta(days=30),
+}
 CUSTOM_PERIOD = "custom"
 LIMITS = (25, 50, 100)
 DEFAULT_LIMIT = 25

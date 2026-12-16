@@ -14,6 +14,7 @@
   {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
 </form>
 {% if history %}
+{% if chart %}{% include "fleet/partials/history_chart.html" %}{% endif %}
 <div class="table-responsive">
   <table class="table table-vcenter card-table fnx-table fnx-raw-table">
     <colgroup><col class="fnx-raw-c-path"><col class="fnx-raw-c-name"><col><col class="fnx-raw-c-at"></colgroup>

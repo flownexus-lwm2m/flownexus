@@ -224,6 +224,100 @@ class TestLwM2MHistory:
         assert response.status_code == 200
         assert "Enter an LwM2M path" in html(response)
         assert response.context["history"] == []
+        assert response.context["chart"] is None
+
+
+class TestHistoryChart:
+    def get(self, client, **params):
+        return client.get(detail("ep", "lwm2m"), {"view": "history", **params})
+
+    def test_numeric_resource_renders_line_chart(self, client, endpoint, operator):
+        now = timezone.now()
+        for minutes, level in ((30, 80), (20, 55), (10, 61)):
+            value(
+                endpoint, 3, 9, int_value=level, timestamp_created=now - timedelta(minutes=minutes)
+            )
+        response = self.get(client, path="/3/0/9")
+        chart = response.context["chart"]
+        assert (chart.minimum, chart.maximum, chart.latest, chart.count) == ("55", "80", "61", 3)
+        assert not chart.step and not chart.downsampled
+        assert chart.points.split()[0] == "0.0,4.0"
+        assert chart.points.split()[-1].startswith("600.0,")
+        page = html(response)
+        assert 'class="fnx-history-line"' in page and "<polyline" in page
+        assert page.count('class="fnx-history-grid"') == 3
+        assert page.count('class="fnx-history-point"') == 3
+        assert 'data-value="61"' in page and "data-ui-chart-readout" in page
+        assert 'class="fnx-history-dot"' in page and "fnx-history-area" not in page
+        assert chart.changes is None
+
+    def test_boolean_resource_renders_step_chart(self, client, endpoint, operator):
+        switch = ResourceTypeFactory(object_id=3342, resource_id=5500, data_type="BOOLEAN")
+        now = timezone.now()
+        for minutes, state in ((20, 0), (10, 1)):
+            ResourceFactory(
+                endpoint=endpoint,
+                resource_type=switch,
+                int_value=state,
+                timestamp_created=now - timedelta(minutes=minutes),
+            )
+        chart = self.get(client, path="/3342/0/5500").context["chart"]
+        assert chart.step
+        assert (chart.minimum, chart.maximum, chart.latest) == ("false", "true", "true")
+        assert chart.points == "0.0,116.0 600.0,116.0 600.0,4.0"
+        assert chart.area == "0.0,116.0 600.0,116.0 600.0,4.0 600.0,116.0 0.0,116.0"
+        assert chart.changes == 1
+        assert chart.dot == (600.0, 4.0)
+        page = html(self.get(client, path="/3342/0/5500"))
+        assert 'class="fnx-history-area"' in page and "<dt>Changes</dt>" in page
+
+    def test_single_value_draws_flat_line(self, client, endpoint, operator):
+        value(endpoint, 3, 9, int_value=42)
+        chart = self.get(client, path="/3/0/9").context["chart"]
+        assert chart.points == "0.0,60.0 600.0,60.0"
+        assert chart.minimum == chart.maximum == chart.latest == "42"
+
+    @pytest.mark.parametrize("path", ["", "/3", "/3/0", "/3/0/1"])
+    def test_no_chart_for_strings_or_several_resources(self, client, endpoint, operator, path):
+        value(endpoint, 3, 1, str_value="M1")
+        value(endpoint, 3, 9, int_value=50)
+        response = self.get(client, path=path)
+        assert response.context["history"]
+        assert response.context["chart"] is None
+        assert "fnx-history-chart" not in html(response)
+
+    def test_short_period_presets(self, client, endpoint, operator):
+        now = timezone.now()
+        for minutes in (30, 120, 300):
+            value(
+                endpoint,
+                3,
+                9,
+                int_value=minutes,
+                timestamp_created=now - timedelta(minutes=minutes),
+            )
+        assert len(self.get(client, path="/3/0/9", period="1h").context["history"]) == 1
+        response = self.get(client, path="/3/0/9", period="4h")
+        assert len(response.context["history"]) == 2
+        assert response.context["chart"].count == 2
+        assert '<option value="4h" selected>' in html(response)
+
+    def test_no_chart_without_values_in_period(self, client, endpoint, operator):
+        value(endpoint, 3, 9, int_value=5, timestamp_created=timezone.now() - timedelta(days=10))
+        response = self.get(client, path="/3/0/9", period="24h")
+        assert response.context["chart"] is None
+
+    def test_long_series_is_downsampled(self, client, endpoint, operator):
+        now = timezone.now()
+        for i in range(450):
+            value(endpoint, 3, 9, int_value=i % 100, timestamp_created=now - timedelta(minutes=i))
+        chart = self.get(client, path="/3/0/9").context["chart"]
+        assert chart.count == 450
+        assert 100 < chart.shown <= 200
+        assert len(chart.points.split()) == chart.shown
+        assert all(0 <= float(point.split(",")[0]) <= 600 for point in chart.points.split())
+        assert (chart.minimum, chart.maximum) == ("0", "99")
+        assert "points shown" in html(self.get(client, path="/3/0/9"))
 
 
 class TestWriteExecute:

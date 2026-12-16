@@ -37,7 +37,7 @@ from ..access import capabilities, fleet_access_required, fleet_role_required, s
 from ..endpoints import endpoint_url, fota_badge
 from ..firmware import RESULT_LABELS, STATE_LABELS, start_dialog, steps, update_rows
 from ..live import site_live_url
-from ..lwm2m import FIRMWARE_ERROR, current_values, is_firmware_path, write_form
+from ..lwm2m import FIRMWARE_ERROR, current_values, history_chart, is_firmware_path, write_form
 from ..operations import operation_list
 from ..values import Value, display_value
 
@@ -354,9 +354,8 @@ def _lwm2m(request, endpoint, detail) -> dict:
     except services.InvalidRequest:
         path_error = _("Enter an LwM2M path such as /3, /3/0, or /3/0/1.")
         rows = Resource.objects.none()
-    page = cursor_list(
-        request, Listing(period.filter(rows, "timestamp_created"), services.HISTORY_ORDER)
-    )
+    rows = period.filter(rows, "timestamp_created")
+    page = cursor_list(request, Listing(rows, services.HISTORY_ORDER))
     history = [
         {
             "path": services.resource_path(row),
@@ -381,6 +380,7 @@ def _lwm2m(request, endpoint, detail) -> dict:
         "period": period,
         "page": page,
         "history": history,
+        "chart": history_chart(rows, path) if history and not path_error else None,
         "filtered": bool(path or period.key),
         "reset_url": f"{url}?view=history",
     }

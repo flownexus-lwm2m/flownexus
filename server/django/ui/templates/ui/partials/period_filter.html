@@ -1,6 +1,8 @@
 {% load i18n %}{# Period select of a filter form; expects period (ui.listing.Period). ui.js shows the custom range in the display time zone and sends local times with tz. #}
 <select class="form-select" name="period" aria-label="{% translate 'Period' %}" data-ui-period>
   <option value="">{% translate "Any time" %}</option>
+  <option value="1h"{% if period.key == "1h" %} selected{% endif %}>{% translate "Last hour" %}</option>
+  <option value="4h"{% if period.key == "4h" %} selected{% endif %}>{% translate "Last 4 hours" %}</option>
   <option value="24h"{% if period.key == "24h" %} selected{% endif %}>{% translate "Last 24 hours" %}</option>
   <option value="7d"{% if period.key == "7d" %} selected{% endif %}>{% translate "Last 7 days" %}</option>
   <option value="30d"{% if period.key == "30d" %} selected{% endif %}>{% translate "Last 30 days" %}</option>

@@ -505,3 +505,29 @@ def test_fleet_operations_tiles_and_filters_under_strict_csp(
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text("bravo")
     assert console_errors == []
+
+
+def test_history_chart_hover_follows_the_drawn_points(
+    page, console_errors, live_server, operator_fleet
+):
+    alpha = Endpoint.objects.get(endpoint="alpha")
+    battery = ResourceType.objects.get(object_id=3, resource_id=9)
+    now = timezone.now()
+    for minutes, level in ((20, 11), (10, 55), (0, 99)):
+        ResourceFactory(
+            endpoint=alpha,
+            resource_type=battery,
+            int_value=level,
+            timestamp_created=now - timedelta(minutes=minutes),
+        )
+    tab = reverse("fleet:endpoint-tab", args=["alpha", "lwm2m"])
+    page.set_viewport_size({"width": 1800, "height": 900})
+    page.route(f"{live_server.url}/fleet/endpoints/alpha/**", _with_strict_csp)
+
+    page.goto(f"{live_server.url}{tab}?view=history&path=/3/0/9")
+    readout = page.locator("[data-ui-chart-readout]")
+    for point in page.locator(".fnx-history-point").all():
+        box = point.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        expect(readout.locator("strong")).to_have_text(point.get_attribute("data-value"))
+    assert console_errors == []

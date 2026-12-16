@@ -156,7 +156,7 @@ body { font-feature-settings: "cv11", "ss03"; -webkit-font-smoothing: antialiase
 .fnx-stack { display: flex; gap: 2px; height: .75rem; border-radius: var(--fnx-radius-sm); overflow: hidden; }
 .fnx-stack > span { min-width: 3px; }
 /* Hairline ring so the lightest sequential step stays visible on the light card. */
-.fnx-stack > span:not(.fnx-hatch), .fnx-fw-row .legend:not(.fnx-legend-hatch) { box-shadow: inset 0 0 0 1px var(--fnx-hairline); }
+.fnx-stack > span:not(.fnx-hatch), .fnx-fw-row .fnx-swatch:not(.fnx-legend-hatch) { box-shadow: inset 0 0 0 1px var(--fnx-hairline); }
 .fnx-hatch, .fnx-legend-hatch { box-shadow: inset 0 0 0 1px var(--fnx-chart-unknown); }
 
 /* Firmware list under the stacked bar: dot, version, mini bar, count, percent; each row links to ?fw=. */
@@ -166,7 +166,9 @@ body { font-feature-settings: "cv11", "ss03"; -webkit-font-smoothing: antialiase
 a.fnx-fw-row:hover { background: var(--fnx-surface-muted); color: inherit; text-decoration: none; }
 a.fnx-fw-row:hover .fnx-fw-name { text-decoration: underline; }
 .fnx-fw-list li + li .fnx-fw-row { border-top: 1px solid var(--fnx-border); border-radius: 0; }
-.fnx-fw-row .legend { flex: none; }
+.fnx-fw-row .fnx-swatch { flex: none; }
+/* Chart legend swatch; Tabler's .legend is a pill component, not a colour dot. */
+.fnx-swatch { display: inline-block; flex: none; width: .625rem; height: .625rem; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--fnx-hairline); }
 .fnx-fw-label { display: flex; align-items: baseline; gap: .5rem; min-width: 0; white-space: nowrap; }
 .fnx-fw-name { overflow: hidden; text-overflow: ellipsis; }
 .fnx-fw-newest { --tblr-badge-padding-y: .15em; font-size: .6875rem; font-weight: 500; text-transform: none; background: var(--fnx-surface-muted); color: var(--tblr-secondary-color); border: 1px solid var(--fnx-border); }
@@ -542,12 +544,41 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 /* Today is still running: lighter, so the drop does not read as an outage. */
 .fnx-bars-partial { opacity: .45; }
 .fnx-bars-label { font-size: .75rem; color: var(--tblr-secondary-color); white-space: nowrap; }
-/* Firmware "Over time" concept: one stacked column per week, sequential palette, newest version at the bottom. */
-.fnx-trend-box { padding: .75rem; border-radius: var(--fnx-radius); }
-.fnx-trend { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; height: 12rem; }
-.fnx-trend-col { display: flex; flex-direction: column; gap: 2px; border-radius: var(--fnx-radius-sm); overflow: hidden; }
-.fnx-trend-col > span { box-shadow: inset 0 0 0 1px var(--fnx-hairline); }
-.fnx-trend-axis { display: flex; justify-content: space-between; margin-top: .35rem; font-size: .75rem; }
+/* Online rate: online (bottom) and sleeping per day on a 100 % track. */
+.fnx-rate-ok { background: var(--fnx-status-ok-ui); }
+.fnx-rate-sleeping { background: var(--fnx-status-sleeping-ui); }
+/* Firmware "Over time": one stacked column per day, share per version, newest version at the bottom. */
+.fnx-trend-legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .8125rem; }
+.fnx-trend-legend li { display: inline-flex; align-items: center; gap: .4rem; }
+
+/* Fleet metrics widget: one block per metric with values in the scope. */
+.fnx-metric-list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.fnx-metric-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .875rem; }
+.fnx-metric-top { display: grid; gap: .15rem; margin: .4rem 0 0; padding: 0; list-style: none; font-size: .8125rem; }
+.fnx-metric-top li { display: flex; justify-content: space-between; gap: .5rem; }
+
+/* LwM2M History: chart of one numeric or boolean resource above the table. */
+.fnx-history-chart { padding: .75rem 1rem; border-bottom: 1px solid var(--tblr-border-color); }
+.fnx-history-chart > summary { font-size: .8125rem; font-weight: 600; cursor: pointer; }
+.fnx-history-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; margin: .5rem 0; }
+.fnx-history-stats { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin: 0; font-size: .8125rem; }
+.fnx-history-hover { font-size: .8125rem; font-variant-numeric: tabular-nums; color: var(--tblr-secondary-color); }
+.fnx-history-hover strong { color: var(--tblr-body-color); font-weight: 600; }
+.fnx-history-stats div { display: flex; gap: .4rem; }
+.fnx-history-stats dt { font-weight: 400; color: var(--tblr-secondary-color); }
+.fnx-history-stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fnx-history-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem; }
+.fnx-history-yaxis { display: flex; flex-direction: column; justify-content: space-between; font-size: .75rem; text-align: end; font-variant-numeric: tabular-nums; }
+.fnx-history-svg { display: block; width: 100%; height: auto; max-height: 12rem; overflow: visible; cursor: crosshair; }
+.fnx-history-grid { stroke: var(--fnx-hairline); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.fnx-history-line { fill: none; stroke: var(--fnx-chart-seq-1); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fnx-history-area { fill: var(--fnx-chart-seq-1); fill-opacity: .15; stroke: none; }
+.fnx-history-point { fill: var(--fnx-chart-seq-1); stroke: var(--tblr-bg-surface); stroke-width: 1; }
+.fnx-history-dot { fill: var(--fnx-chart-seq-1); stroke: var(--tblr-bg-surface); stroke-width: 1.5; pointer-events: none; }
+.fnx-history-crosshair { stroke: var(--fnx-border); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.fnx-history-active { fill: var(--fnx-chart-seq-1); stroke: var(--tblr-bg-surface); stroke-width: 2; pointer-events: none; }
+.fnx-history-step { stroke-linejoin: miter; }
+.fnx-history-xaxis { display: flex; justify-content: space-between; margin-top: .25rem; font-size: .75rem; }
 
 /* ---------- Operations ---------- */
 /* Pending and "Failed, last 7 days": the filter tiles of the summary, two in a row. */
