@@ -9,6 +9,8 @@
 - [Quickstart](https://docs.flownexus.org/getting_started/quickstart.md): run the mock stack or container stack locally.
 - [LwM2M device guide](https://docs.flownexus.org/devices/lwm2m_guide.md): supported operations and limits.
 - [Public device API](https://docs.flownexus.org/reference/public_api.md): REST API for customer integrations.
+- [Public device API reference](https://docs.flownexus.org/reference/public_api_redoc.html): interactive OpenAPI reference for the public device API.
+- [Public device API schema](https://dashboard.flownexus.org/api/v1/schema/): OpenAPI schema served without authentication.
 - [Production deployment](https://docs.flownexus.org/admin/deployment.md): Ansible deployment on a single host.
 
 ## Repository

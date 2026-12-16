@@ -16,3 +16,5 @@ Public Device API OpenAPI
 
 The interactive ReDoc documentation for the public device API schema is
 available at https://docs.flownexus.org/reference/public_api_redoc.html.
+The OpenAPI schema is served without authentication at
+https://dashboard.flownexus.org/api/v1/schema/.
