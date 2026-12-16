@@ -23,6 +23,16 @@
       </div>
     </div>
   </div>
+  {% if ui_is_demo_user %}
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header"><h2 class="card-title">{% translate "Visitor access" %}</h2></div>
+      <div class="card-body">
+        <div class="fnx-callout fnx-tone-unknown">{% icon "info-circle" %}<div class="fnx-callout-body">{% translate "This shared visitor account is read-only. Its password, language, and time zone cannot be changed." %}</div></div>
+      </div>
+    </div>
+  </div>
+  {% else %}
   <div class="col-lg-6">
     <form class="card h-100" method="post" action="{% url 'fleet:profile' %}" novalidate>
       {% csrf_token %}
@@ -83,6 +93,7 @@
       </div>
     </form>
   </div>
+  {% endif %}
   <div class="col-12">
     <div class="card">
       <div class="card-header"><h2 class="card-title">{% translate "Sites and roles" %}</h2></div>

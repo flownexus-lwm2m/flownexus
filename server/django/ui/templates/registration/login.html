@@ -27,6 +27,15 @@
         <button type="submit" class="btn btn-primary w-100">{% translate "Log in" %}</button>
       </div>
     </form>
+    {% if demo_login_enabled %}
+    <div class="hr-text">{% translate "or" %}</div>
+    <form action="{% url 'demo-login' %}" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit" class="btn w-100">{% translate "Continue as visitor" %}</button>
+      <p class="fnx-muted small text-center mt-2 mb-0">{% translate "Read-only access to the demo site." %}</p>
+    </form>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

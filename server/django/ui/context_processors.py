@@ -7,6 +7,7 @@
 from django.urls import NoReverseMatch, reverse
 from django.utils.translation import gettext as _
 
+from core.demo import is_demo_user
 from core.timezones import profile_time_zone
 from sensordata.models import SiteMembership
 
@@ -76,7 +77,7 @@ def _profile_url(request) -> str:
 
 
 def _preferences_url(request) -> str:
-    if not has_fleet_access(request):
+    if not has_fleet_access(request) or is_demo_user(request.user):
         return ""
     try:
         return reverse("fleet:profile") + "#preferences"
@@ -118,6 +119,7 @@ def ui(request):
             "ui_all_sites": current_key == ALL_SITES_KEY,
             "ui_profile_url": _profile_url(request),
             "ui_preferences_url": _preferences_url(request),
+            "ui_is_demo_user": is_demo_user(user),
             "ui_site_choices": choices if len(choices) > 1 else [],
             "ui_current_site_key": current_key,
             "ui_current_site_label": current_label,

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 22:31+0000\n"
+"POT-Creation-Date: 2026-12-16 09:02+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -1483,6 +1483,14 @@ msgstr "来自你的浏览器。所有时间均使用它；提示中显示 UTC �
 msgid "A superuser changes the username and email address."
 msgstr "Superuser 可修改用户名和邮箱地址。"
 
+msgid "Visitor access"
+msgstr "访客访问"
+
+msgid ""
+"This shared visitor account is read-only. Its password, language, and time "
+"zone cannot be changed."
+msgstr "此共享访客账号为只读。无法修改其密码、语言和时区。"
+
 msgid "Change password"
 msgstr "修改密码"
 
@@ -2710,6 +2718,15 @@ msgstr "登录你的账户"
 
 msgid "Your username and password didn't match. Please try again."
 msgstr "用户名和密码不匹配。请重试。"
+
+msgid "or"
+msgstr "或"
+
+msgid "Continue as visitor"
+msgstr "以访客身份继续"
+
+msgid "Read-only access to the demo site."
+msgstr "只读访问演示站点。"
 
 msgid "Password changed"
 msgstr "密码已修改"

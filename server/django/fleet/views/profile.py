@@ -7,10 +7,12 @@
 
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
 from django.utils import translation
 from django.utils.translation import gettext as _
 
+from core.demo import is_demo_user
 from core.logging import log_audit
 from sensordata.models import UserProfile
 
@@ -31,6 +33,8 @@ def _save_preferences(request, form):
 @fleet_access_required
 def profile(request):
     user = request.user
+    if request.method == "POST" and is_demo_user(user):
+        raise PermissionDenied
     status = 200
     stored = getattr(request, "user_profile", None) or UserProfile(user=user)
     password_form = ProfilePasswordForm(user=user)

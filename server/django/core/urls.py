@@ -17,6 +17,7 @@ from django.views.static import serve
 from core.logging import get_request_id
 from core.sse import event_stream
 from ui import customer_apps
+from ui import views as ui_views
 
 
 @login_not_required
@@ -61,6 +62,9 @@ urlpatterns = [
     *customer_apps.urlpatterns(),
     path("", include("api.urls")),
     path("", include("ui.urls")),
+    path("accounts/login/", ui_views.LoginView.as_view(), name="login"),
+    path("accounts/demo-login/", ui_views.demo_login, name="demo-login"),
+    path("accounts/password_change/", ui_views.password_change, name="password_change"),
     path("accounts/", include("django.contrib.auth.urls")),
 ]
 

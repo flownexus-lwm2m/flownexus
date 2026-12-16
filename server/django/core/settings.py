@@ -382,3 +382,7 @@ WHITENOISE_USE_FINDERS = DEBUG
 
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/accounts/login/"
+
+# Read-only visitor login; empty disables it (see core/demo.py).
+DEMO_USER = os.getenv("FLOWNEXUS_DEMO_USER", "").strip()
+DEMO_SESSION_AGE = _env_int("FLOWNEXUS_DEMO_SESSION_AGE", 3600, minimum=60)
