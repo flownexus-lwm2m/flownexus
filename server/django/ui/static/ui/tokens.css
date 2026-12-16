@@ -122,13 +122,6 @@
   --fnx-chart-seq-3: light-dark(oklch(70% 0.028 200), oklch(57% 0.028 200));
   --fnx-chart-seq-4: light-dark(oklch(79% 0.014 200), oklch(48% 0.014 200));
   --fnx-chart-seq-5: light-dark(oklch(87% 0.006 200), oklch(40% 0.006 200));
-  /* Categorical (e.g. HW variants): assign by stable key, never by rank. */
-  --fnx-chart-cat-1: light-dark(oklch(52% 0.09 185), oklch(72% 0.1 185));
-  --fnx-chart-cat-2: light-dark(oklch(58% 0.17 355), oklch(72% 0.14 355));
-  --fnx-chart-cat-3: light-dark(oklch(46% 0.14 280), oklch(68% 0.12 280));
-  --fnx-chart-cat-4: light-dark(oklch(50% 0.075 50), oklch(68% 0.07 50));
-  --fnx-chart-cat-5: light-dark(oklch(62% 0.08 215), oklch(80% 0.08 215));
-  --fnx-chart-cat-6: light-dark(oklch(58% 0.1 120), oklch(76% 0.11 120));
   /* Unknown, not reported, other: grey, always last; hatched where it is a "no data" bucket. */
   --fnx-chart-unknown: light-dark(oklch(66% 0 0), oklch(58% 0 0));
   --fnx-chart-hatch: repeating-linear-gradient(135deg, var(--fnx-chart-unknown) 0 2px, transparent 2px 5px);

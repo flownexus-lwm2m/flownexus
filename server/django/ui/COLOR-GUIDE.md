@@ -32,7 +32,7 @@ do, it never decorates. Tokens live in `static/ui/tokens.css`.
 |---|---|---|---|
 | Accent | `--fnx-accent`, `-fg`, `-hover`, `-text`, `-soft` | primary action, active nav, selection, focus ring, sort icon, checked control, link hover | status, chart data, warnings, decoration, resting links |
 | Status | `--fnx-status-*` | endpoint state, operation and update state, live updates reconnecting (grey) or stopped (warning) | buttons other than danger, decoration |
-| Chart | `--fnx-chart-seq-*`, `--fnx-chart-cat-*`, `--fnx-chart-unknown` | data series | UI controls, status |
+| Chart | `--fnx-chart-seq-*`, `--fnx-chart-unknown` | data series | UI controls, status |
 | Neutral | `--fnx-surface-*`, `--fnx-border`, `--fnx-text*`, `--fnx-notice-*`, `--fnx-link-underline` | surfaces, text, borders, active backgrounds, link underline, the "All sites" scope banner | meaning on their own |
 
 Accent `#f59d18` reaches only 2.16:1 on white. Light mode still shows the
@@ -264,13 +264,14 @@ order online, sleeping, offline, never registered.
 - "Not reported" uses `--fnx-chart-hatch` (grey hatch on
   `--fnx-chart-unknown`) and is always last.
 
-**Categorical data** (HW variants, sites) uses `--fnx-chart-cat-1` to
-`-cat-6`: teal, rose, indigo, brown, cyan, olive. The palette excludes the
-accent hue and the status hues, alternates lightness for color-blind users,
-and passes 3:1 on the card in both themes.
+**Categorical data** (HW variants, sites) has no palette yet; the first
+categorical chart adds `--fnx-chart-cat-*` tokens, tuned on real data. The
+palette must exclude the accent hue and the status hues, stay low in chroma
+next to the warm neutrals, alternate lightness for color-blind users, and
+pass 3:1 on the card in both themes.
 
 - Assign colors by a stable key (for example a hash of the HW variant name
-  modulo 6, or a stored index), never by rank, so a category keeps its color
+  modulo the palette size, or a stored index), never by rank, so a category keeps its color
   across views and sites.
 - Unknown and "Other" use `--fnx-chart-unknown` and are always last. Group
   into "Other" only if at least 2 categories are left over.
