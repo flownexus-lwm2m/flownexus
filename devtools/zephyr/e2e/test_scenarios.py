@@ -32,6 +32,7 @@ from .harness import (
     ZephyrDevice,
     matching_resource,
     poll_until,
+    resource_at,
     start_zephyr,
     write_run_metadata,
 )
@@ -235,11 +236,11 @@ def test_exact_telemetry_and_event_delivery(e2e_context: E2EContext) -> None:
 
     resources = poll_until(
         lambda: e2e_context.api.resources("/3303/0/5700"),
-        lambda rows: matching_resource(rows, "temperature", value),
+        lambda rows: matching_resource(rows, "/3303/0/5700", value),
         timeout=e2e_context.config.timeout,
         description="exact temperature telemetry",
     )
-    assert matching_resource(resources, "temperature", value)
+    assert matching_resource(resources, "/3303/0/5700", value)
     events = poll_until(
         e2e_context.api.events,
         lambda rows: len(rows) > len(initial_events),
@@ -247,6 +248,28 @@ def test_exact_telemetry_and_event_delivery(e2e_context: E2EContext) -> None:
         description="telemetry event",
     )
     assert any(event["type"] in {"3303", "3304"} for event in events[len(initial_events) :])
+
+
+def test_object_model_multi_instance_and_signal_resources(e2e_context: E2EContext) -> None:
+    """Objects 3 and 4 as typed by the OMA models: multi-instance resources and /4/0/2."""
+    api = e2e_context.api
+    e2e_context.device.shell.command(ShellContract.write_int("/4/0/2", -75, bits=16))
+    e2e_context.device.shell.command(ShellContract.send("/4/0/2"))
+
+    signal = poll_until(
+        lambda: api.resources("/4/0/2"),
+        lambda rows: matching_resource(rows, "/4/0/2", -75),
+        timeout=e2e_context.config.timeout,
+        description="radio signal strength",
+    )
+    assert resource_at(signal, "/4/0/2")["name"] == "Radio Signal Strength"
+    voltages = poll_until(
+        lambda: api.resources("/3/0/7"),
+        lambda rows: any(row["path"] == "/3/0/7/0" for row in rows),
+        timeout=e2e_context.config.timeout,
+        description="power source voltage instances from the registration read",
+    )
+    assert resource_at(voltages, "/3/0/7/0")["name"] == "Power Source Voltage"
 
 
 def test_server_operation_is_received_by_device_and_confirmed(e2e_context: E2EContext) -> None:
@@ -409,9 +432,9 @@ def test_deregistration_marks_endpoint_unregistered(e2e_context: E2EContext) -> 
 
 
 def test_write_rejected_by_device_fails_operation(e2e_context: E2EContext) -> None:
-    """Write the read-only Device/Manufacturer; the device answers 4.05."""
+    """Write Application Type of a Temperature instance the device does not have."""
 
-    operation = e2e_context.send_operation("/3/0/0", "Rejected")
+    operation = e2e_context.send_operation("/3303/9/5750", "Rejected")
     finished = e2e_context.wait_operation(
         operation["id"], {"confirmed", "failed"}, f"operation {operation['id']} finished"
     )

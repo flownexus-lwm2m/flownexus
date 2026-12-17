@@ -426,6 +426,10 @@ class ShellContract:
         return f"lwm2m write {path} -f {value}"
 
     @staticmethod
+    def write_int(path: str, value: int, bits: int = 32) -> str:
+        return f"lwm2m write {path} -s{bits} {value}"
+
+    @staticmethod
     def send(*paths: str) -> str:
         return f"lwm2m send {' '.join(paths)}"
 
@@ -572,18 +576,17 @@ def resource_value(resource: dict) -> object:
     return resource.get("value")
 
 
-def named_resource(resources: Iterable[dict], resource_name: str) -> dict | None:
-    return next((row for row in resources if row.get("name") == resource_name), None)
+def resource_at(resources: Iterable[dict], path: str) -> dict | None:
+    return next((row for row in resources if row.get("path") == path), None)
 
 
 def named_operation(operations: Iterable[dict], operation_id: int) -> dict | None:
     return next((row for row in operations if row.get("id") == operation_id), None)
 
 
-def matching_resource(resources: Iterable[dict], resource_name: str, value: object) -> bool:
+def matching_resource(resources: Iterable[dict], path: str, value: object) -> bool:
     return any(
-        resource.get("name") == resource_name and resource_value(resource) == value
-        for resource in resources
+        resource.get("path") == path and resource_value(resource) == value for resource in resources
     )
 
 

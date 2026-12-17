@@ -24,20 +24,20 @@ from .harness import (
     attach_device,
     matching_resource,
     named_operation,
-    named_resource,
     poll_until,
+    resource_at,
     write_run_metadata,
 )
 
 
 def test_matching_resource_requires_exact_value() -> None:
-    rows = [{"path": "/3303/0/5700", "name": "temperature", "value": 21.5}]
+    rows = [{"path": "/3303/0/5700", "name": "Sensor Value", "value": 21.5}]
 
-    assert matching_resource(rows, "temperature", 21.5)
-    assert not matching_resource(rows, "temperature", 21.4)
-    assert not matching_resource(rows, "humidity", 21.5)
-    assert named_resource(rows, "temperature") == rows[0]
-    assert named_resource(rows, "humidity") is None
+    assert matching_resource(rows, "/3303/0/5700", 21.5)
+    assert not matching_resource(rows, "/3303/0/5700", 21.4)
+    assert not matching_resource(rows, "/3304/0/5700", 21.5)
+    assert resource_at(rows, "/3303/0/5700") == rows[0]
+    assert resource_at(rows, "/3304/0/5700") is None
     assert named_operation([{"id": 7, "status": "QUEUED"}], 7)["status"] == "QUEUED"
     assert named_operation([{"id": 7, "status": "QUEUED"}], 8) is None
 
