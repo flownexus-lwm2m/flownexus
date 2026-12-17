@@ -67,6 +67,10 @@ flownexus_log_level: "INFO"
 flownexus_firmware_relative_uri: false
 # Read-only visitor login as this user; empty disables it
 flownexus_demo_user: ""
+# Host directory of custom OMA XML object models, mounted read-only into Leshan
+# and Django at flownexus_lwm2m_models_dir; empty uses the built-in models only
+flownexus_lwm2m_models_host_path: ""
+flownexus_lwm2m_models_dir: /etc/flownexus/lwm2m-models
 
 # Container resource limits (tuned for 1 CPU / 2 GB RAM host; override for larger fleets)
 flownexus_leshan_java_opts: "-Xms64m -Xmx192m"

@@ -102,6 +102,29 @@ for unit in django celery celery-beat; do
 done
 assert_absent "$rendered/flownexus-celery-beat.container" "/var/www/flownexus/binaries"
 
+if ! grep -qx "FLOWNEXUS_LWM2M_MODELS_DIR=" "$rendered/django.env"; then
+    printf 'FAIL %s: FLOWNEXUS_LWM2M_MODELS_DIR is not empty by default\n' "$rendered/django.env" >&2
+    exit 1
+fi
+for unit in leshan django celery celery-beat; do
+    assert_absent "$rendered/flownexus-${unit}.container" "lwm2m-models"
+done
+
+printf '%s\n' "== render stack templates with custom LwM2M models"
+models="$work/rendered-models"
+mkdir -p "$models"
+(cd "$here/.." && uv run --only-group deploy ansible-playbook -i localhost, \
+    -e "output_dir=$models" \
+    -e "flownexus_lwm2m_models_host_path=/srv/flownexus/models" \
+    tests/render-stack.yml > "$work/render-models.log") \
+    || { cat "$work/render-models.log" >&2; exit 1; }
+models_volume="Volume=/srv/flownexus/models:/etc/flownexus/lwm2m-models:ro,z"
+assert_contains "$models/django.env" "FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models"
+assert_contains "$models/flownexus-leshan.container" "Environment=FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models"
+for unit in leshan django celery celery-beat; do
+    assert_contains "$models/flownexus-${unit}.container" "$models_volume"
+done
+
 assert_contains "$rendered/flownexus-db-backup.service" "Requires=flownexus-timescaledb.service"
 assert_contains "$rendered/flownexus-db-backup.service" "ExecStart=/home/flownexus/.local/bin/flownexus-db-backup daily"
 assert_contains "$rendered/flownexus-db-backup.timer" "OnCalendar=*-*-* 03:00:00"

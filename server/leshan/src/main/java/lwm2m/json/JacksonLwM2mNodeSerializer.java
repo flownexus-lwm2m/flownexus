@@ -36,6 +36,7 @@ import org.eclipse.leshan.core.node.LwM2mObjectInstance;
 import org.eclipse.leshan.core.node.LwM2mResource;
 import org.eclipse.leshan.core.node.LwM2mResourceInstance;
 import org.eclipse.leshan.core.node.LwM2mRoot;
+import org.eclipse.leshan.core.node.ObjectLink;
 import org.eclipse.leshan.core.util.Hex;
 
 import com.fasterxml.jackson.core.JsonGenerator;
@@ -121,6 +122,10 @@ public class JacksonLwM2mNodeSerializer extends StdSerializer<LwM2mNode> {
             return value.toString();
         case CORELINK:
             return linkSerializer.serializeCoreLinkFormat((Link[]) value);
+        case OBJLNK:
+            // Django's ingest accepts only strings, so send "objectId:instanceId"
+            ObjectLink link = (ObjectLink) value;
+            return link.getObjectId() + ":" + link.getObjectInstanceId();
         default:
             return value;
         }

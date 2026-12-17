@@ -12,6 +12,10 @@
 # - Uses 'podman-' prefix for networks
 # - SELinux context (:Z for private, :z for shared)
 # - Binds to localhost only for security
+#
+# Custom LwM2M object models: mount a directory of OMA XML files into the
+# leshan and Django containers (e.g. via a compose override) and set
+# FLOWNEXUS_LWM2M_MODELS_DIR to its container path; empty means built-ins only.
 
 version: "3.8"
 
@@ -109,6 +113,7 @@ services:
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     healthcheck:
       test: ["CMD", "/django/django_start.sh", "healthcheck"]
@@ -151,6 +156,7 @@ services:
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:
@@ -186,6 +192,7 @@ services:
       - DJANGO_DB_POOL_MAX_SIZE=${DJANGO_DB_POOL_MAX_SIZE:-6}
       - DJANGO_DB_POOL_TIMEOUT=${DJANGO_DB_POOL_TIMEOUT:-30}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     depends_on:
@@ -220,8 +227,8 @@ services:
     image: localhost/flownexus-leshan:latest
     stop_grace_period: 5s
     build:
-      context: ./leshan
-      dockerfile: Containerfile
+      context: ..
+      dockerfile: server/leshan/Containerfile
       args:
         REVISION: ${APP_VERSION:-dev}
     # CRITICAL: UDP port bound directly to host (0.0.0.0) - bypasses nginx
@@ -234,6 +241,7 @@ services:
     environment:
       - DATA_SENDER_URI=http://django:8000
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:

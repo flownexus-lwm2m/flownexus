@@ -2,6 +2,21 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+- name: Check the custom LwM2M models directory
+  ansible.builtin.stat:
+    path: "{{ flownexus_lwm2m_models_host_path }}"
+  register: stack_lwm2m_models
+  when: flownexus_lwm2m_models_host_path | length > 0
+
+- name: Require a readable custom LwM2M models directory
+  ansible.builtin.assert:
+    that:
+      - stack_lwm2m_models.stat.isdir | default(false)
+      - stack_lwm2m_models.stat.readable | default(false)
+    fail_msg: flownexus_lwm2m_models_host_path {{ flownexus_lwm2m_models_host_path }} is not a readable directory
+    quiet: true
+  when: flownexus_lwm2m_models_host_path | length > 0
+
 - name: Create configuration directories
   ansible.builtin.file:
     path: "{{ item }}"

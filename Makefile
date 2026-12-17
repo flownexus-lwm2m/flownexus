@@ -117,6 +117,7 @@ MAVEN_IMAGE := $(shell sed -n 's/^FROM \(.*maven[^ ]*\) AS build$$/\1/p' server/
 test-leshan:
 	$(CONTAINER_RUNTIME) run --rm \
 		-v $(CURDIR)/server/leshan:/src:ro,Z \
+		-v $(CURDIR)/contract/lwm2m-models:/contract/lwm2m-models:ro,Z \
 		-v $(MAVEN_CACHE):/root/.m2 \
 		$(MAVEN_IMAGE) sh -c 'cp -r /src /tmp/leshan && cd /tmp/leshan && mvn -B test'
 
@@ -193,7 +194,7 @@ run-native_sim:
 leshan-image:
 	$(CONTAINER_RUNTIME) build --build-arg REVISION=$$(git rev-parse HEAD) \
 		-t localhost/flownexus-leshan:latest \
-		-f server/leshan/Containerfile server/leshan
+		-f server/leshan/Containerfile .
 
 # Build the Django image (application and Celery worker)
 django-image:

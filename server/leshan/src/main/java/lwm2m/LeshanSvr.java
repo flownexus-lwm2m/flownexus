@@ -9,14 +9,17 @@
 package lwm2m;
 
 import java.net.InetSocketAddress;
+import java.util.List;
 
 import org.eclipse.californium.core.config.CoapConfig;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee10.servlet.ServletHolder;
 import org.eclipse.jetty.server.Server;
+import org.eclipse.leshan.core.model.ObjectModel;
 import org.eclipse.leshan.core.node.LwM2mNode;
 import org.eclipse.leshan.server.LeshanServer;
 import org.eclipse.leshan.server.LeshanServerBuilder;
+import org.eclipse.leshan.server.model.StaticModelProvider;
 import org.eclipse.leshan.transport.californium.server.endpoint.CaliforniumServerEndpointsProvider;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,9 +53,10 @@ public class LeshanSvr {
                     .log("FLOWNEXUS_LESHAN_TOKEN must be set and non-empty");
             System.exit(1);
         }
+        List<ObjectModel> models = loadModels();
         ObjectMapper mapper = createMapper();
         IngestClient ingest = new IngestClient(ingestUri, mapper, leshanToken);
-        LeshanServer lwm2m = createLeshanServer(new IngestForwarder(ingest, mapper));
+        LeshanServer lwm2m = createLeshanServer(new IngestForwarder(ingest, mapper), models);
         Server web = createWebServer(lwm2m, mapper);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -82,18 +86,40 @@ public class LeshanSvr {
         }
     }
 
+    private static List<ObjectModel> loadModels() {
+        ModelLoader.Dirs dirs = ModelLoader.dirsFromEnv(System.getenv());
+        try {
+            List<ObjectModel> models = ModelLoader.load(dirs);
+            log.atInfo()
+                    .addKeyValue("event", "leshan.models_loaded")
+                    .addKeyValue("object_count", models.size())
+                    .addKeyValue("builtin_dir", String.valueOf(dirs.builtinDir()))
+                    .addKeyValue("custom_dir", dirs.customDir() == null ? "" : dirs.customDir().toString())
+                    .log("Loaded {} LwM2M object models", models.size());
+            return models;
+        } catch (ModelLoader.ModelLoadException e) {
+            log.atError()
+                    .addKeyValue("event", "leshan.start_failed")
+                    .setCause(e)
+                    .log("Unable to load LwM2M object models: {}", e.getMessage());
+            System.exit(1);
+            return List.of();
+        }
+    }
+
     static ObjectMapper createMapper() {
         SimpleModule module = new SimpleModule();
         module.addSerializer(LwM2mNode.class, new JacksonLwM2mNodeSerializer());
         return new ObjectMapper().registerModule(module);
     }
 
-    private static LeshanServer createLeshanServer(IngestForwarder forwarder) {
+    private static LeshanServer createLeshanServer(IngestForwarder forwarder, List<ObjectModel> models) {
         CaliforniumServerEndpointsProvider endpoints = new CaliforniumServerEndpointsProvider.Builder()
                 .setConfiguration(cfg -> cfg.set(CoapConfig.MAX_RESOURCE_BODY_SIZE, MAX_RESOURCE_BODY_SIZE))
                 .build();
         LeshanServerBuilder builder = new LeshanServerBuilder();
         builder.setEndpointsProviders(endpoints);
+        builder.setObjectModelProvider(new StaticModelProvider(models));
         LeshanServer server = builder.build();
         server.getRegistrationService().addListener(forwarder);
         server.getSendService().addListener(forwarder);

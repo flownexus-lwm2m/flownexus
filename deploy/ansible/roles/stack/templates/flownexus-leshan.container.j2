@@ -18,6 +18,10 @@ Environment=DATA_SENDER_URI=http://flownexus-django:8000
 Environment=LOG_LEVEL={{ flownexus_log_level }}
 Environment="JAVA_TOOL_OPTIONS={{ flownexus_leshan_java_opts }}"
 EnvironmentFile={{ flownexus_config_dir }}/leshan.env
+{% if flownexus_lwm2m_models_host_path %}
+Volume={{ flownexus_lwm2m_models_host_path }}:{{ flownexus_lwm2m_models_dir }}:ro,z
+Environment=FLOWNEXUS_LWM2M_MODELS_DIR={{ flownexus_lwm2m_models_dir }}
+{% endif %}
 HealthCmd=curl -fsS http://127.0.0.1:8080/health
 HealthInterval=30s
 HealthTimeout=10s

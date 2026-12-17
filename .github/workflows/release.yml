@@ -76,7 +76,7 @@ jobs:
         id: leshan
         uses: docker/build-push-action@v7
         with:
-          context: server/leshan
+          context: .
           file: server/leshan/Containerfile
           build-args: REVISION=${{ github.sha }}
           tags: |

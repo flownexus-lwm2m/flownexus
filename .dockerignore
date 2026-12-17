@@ -16,6 +16,19 @@ server/data
 devtools/zephyr/client/build*
 devtools/zephyr/twister-out*
 
+# The Leshan and Django images build from the repository root and copy only
+# pyproject.toml, uv.lock, server/django, server/leshan and contract
+.git
+.agents
+.ansible
+deploy
+devtools
+doc
+flownexus_meta
+utils
+**/node_modules/
+server/leshan/target
+
 # Build artifacts
 **/*.so
 **/*.egg
