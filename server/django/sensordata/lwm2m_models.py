@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from xml.parsers import expat
 
@@ -114,6 +115,13 @@ def _int(element: ET.Element, tag: str, source: Path, maximum: int) -> int:
 
 def parse_file(source: Path) -> ObjectModel:
     """Parse one OMA object model XML file (LWM2M.xsd) holding exactly one object."""
+    stat = source.stat()
+    return _parse_file(source, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=512)
+def _parse_file(source: Path, _ino: int, _mtime_ns: int, _size: int) -> ObjectModel:
+    """Cached by file identity, so unchanged files are parsed once per process."""
     data = source.read_bytes()
     guard = expat.ParserCreate()
     guard.StartDoctypeDeclHandler = _forbid_dtd

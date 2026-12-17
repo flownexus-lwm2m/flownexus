@@ -122,6 +122,13 @@ class TestParse:
         with pytest.raises(ModelError, match="DTD"):
             parse_file(path)
 
+    def test_parse_is_cached_until_the_file_changes(self, tmp_path):
+        path = model(tmp_path)
+        first = parse_file(path)
+        assert parse_file(path) is first
+        model(tmp_path, name="Valve with a longer name")
+        assert parse_file(path).name == "Valve with a longer name"
+
     def test_duplicate_object_id(self, tmp_path):
         model(tmp_path, filename="a.xml")
         model(tmp_path, filename="b.xml")
