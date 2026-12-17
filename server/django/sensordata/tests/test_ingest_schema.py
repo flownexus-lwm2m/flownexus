@@ -482,10 +482,8 @@ class TestRegistrationDeduplicationAndStaleCheck:
         ts = "2026-01-01T00:00:00Z"
         payload = {"ep": "urn:imei:reg-dedup", "event": "registered", "time": ts}
 
-        read_target = "sensordata.serializers.registration_serializer.read_device_object.delay"
-        proc_target = (
-            "sensordata.serializers.registration_serializer.process_pending_operations.delay"
-        )
+        read_target = "sensordata.ingest.read_device_object.delay"
+        proc_target = "sensordata.ingest.process_pending_operations.delay"
         with (
             patch(read_target) as read,
             patch(proc_target) as proc,
@@ -518,10 +516,8 @@ class TestRegistrationDeduplicationAndStaleCheck:
             "time": "2026-01-01T09:59:59Z",
         }
 
-        read_target = "sensordata.serializers.registration_serializer.read_device_object.delay"
-        proc_target = (
-            "sensordata.serializers.registration_serializer.process_pending_operations.delay"
-        )
+        read_target = "sensordata.ingest.read_device_object.delay"
+        proc_target = "sensordata.ingest.process_pending_operations.delay"
         with (
             patch(read_target) as read,
             patch(proc_target) as proc,
@@ -548,9 +544,7 @@ class TestRegistrationDeduplicationAndStaleCheck:
         ep = Endpoint.objects.create(site=Site.default(), endpoint="urn:imei:reg-pending")
         rt = ResourceType.objects.get(object_id=3, resource_id=4)
         url = reverse("post-registration-event")
-        proc_target = (
-            "sensordata.serializers.registration_serializer.process_pending_operations.delay"
-        )
+        proc_target = "sensordata.ingest.process_pending_operations.delay"
 
         # Terminal operation only -> should NOT wake Celery
         EndpointOperation.objects.create(

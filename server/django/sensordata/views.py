@@ -18,17 +18,26 @@ from core.permissions import HasLeshanToken
 
 from .actors import Actor
 from .fota import start_firmware_update
+from .ingest import (
+    IngestError,
+    ingest_composite,
+    ingest_single,
+    ingest_timestamped,
+    record_registration_event,
+)
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
-from .serializers.composite_resource_serializer import CompositeResourceSerializer
 from .serializers.generic_serializer import (
     EndpointOperationSerializer,
     EndpointSerializer,
     FirmwareSerializer,
     FirmwareUpdateSerializer,
 )
-from .serializers.registration_serializer import RegistrationEventSerializer
-from .serializers.single_resource_serializer import SingleResourceSerializer
-from .serializers.timestamped_resource_serializer import TimestampedResourceSerializer
+from .serializers.ingest import (
+    CompositeResourceSerializer,
+    RegistrationEventSerializer,
+    SingleResourceSerializer,
+    TimestampedResourceSerializer,
+)
 
 log = get_logger(__name__)
 
@@ -73,21 +82,25 @@ class IngestView(APIView):
     endpoint_view: str
     log_message: str
 
+    def ingest(self, data: dict) -> None:
+        raise NotImplementedError
+
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
         try:
             serializer.is_valid(raise_exception=True)
             with transaction.atomic():
-                serializer.save()
-        except ValidationError as exc:
+                self.ingest(serializer.validated_data)
+        except (ValidationError, IngestError) as exc:
+            detail = exc.detail if isinstance(exc, ValidationError) else [str(exc)]
             log.warning(
                 "ingest.validation_failed",
                 self.log_message,
                 device_id=_extract_device_id(request.data),
                 endpoint_view=self.endpoint_view,
-                errors=exc.detail,
+                errors=detail,
             )
-            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
         return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
 
 
@@ -98,6 +111,15 @@ class PostRegistrationEventView(IngestView):
     endpoint_view = "registration"
     log_message = "Invalid registration event payload"
 
+    def ingest(self, data):
+        record_registration_event(
+            data["ep"],
+            data["event"],
+            data["time"],
+            lifetime=data.get("lifetime"),
+            binding_mode=data.get("binding_mode"),
+        )
+
 
 class PostSingleResourceView(IngestView):
     """API View for posting a single resource."""
@@ -105,6 +127,9 @@ class PostSingleResourceView(IngestView):
     serializer_class = SingleResourceSerializer
     endpoint_view = "single_resource"
     log_message = "Invalid single resource payload"
+
+    def ingest(self, data):
+        ingest_single(data["ep"], data["obj_id"], data["val"], instance_id=data["instance_id"])
 
 
 class PostCompositeResourceView(IngestView):
@@ -114,11 +139,17 @@ class PostCompositeResourceView(IngestView):
     endpoint_view = "composite_resource"
     log_message = "Invalid composite resource payload"
 
+    def ingest(self, data):
+        ingest_composite(data["ep"], data["val"])
+
 
 class PostTimestampedResourceView(IngestView):
     serializer_class = TimestampedResourceSerializer
     endpoint_view = "timestamped_resource"
     log_message = "Invalid timestamped resource payload"
+
+    def ingest(self, data):
+        ingest_timestamped(data["ep"], data["val"])
 
 
 class EndpointListView(APIView):

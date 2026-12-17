@@ -258,7 +258,7 @@ class TestHttpMiddlewareAndHealthz:
             "obj_id": 3303,
             "val": {"kind": "singleResource", "id": 5700, "type": "FLOAT", "value": "23.4567"},
         }
-        with caplog.at_level(logging.DEBUG, logger="sensordata.serializers.base"):
+        with caplog.at_level(logging.DEBUG, logger="sensordata.ingest"):
             resp = leshan_client.post(
                 "/flownexus/ingest/resource/single",
                 data=json.dumps(payload),

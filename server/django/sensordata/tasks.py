@@ -329,7 +329,8 @@ def snapshot_fleet_state() -> int:
 def read_device_object(endpoint_id: str) -> None:
     """Read the Device object (3) after a registration and store it."""
 
-    from .serializers.composite_resource_serializer import CompositeResourceSerializer
+    from .ingest import IngestError, Source, ingest_composite
+    from .serializers.ingest import CompositeResourceSerializer
 
     with log_context(device_id=endpoint_id):
         release_db_connections()
@@ -351,8 +352,7 @@ def read_device_object(endpoint_id: str) -> None:
             return
 
         serializer = CompositeResourceSerializer(
-            data={"ep": endpoint_id, "val": {"/3": response.json()["content"]}},
-            context={"from_registration_read": True},
+            data={"ep": endpoint_id, "val": {"/3": response.json()["content"]}}
         )
         if not serializer.is_valid():
             log.error(
@@ -361,15 +361,25 @@ def read_device_object(endpoint_id: str) -> None:
                 errors=serializer.errors,
             )
             return
-        with transaction.atomic():
-            serializer.save()
+        try:
+            with transaction.atomic():
+                ingest_composite(
+                    endpoint_id, serializer.validated_data["val"], source=Source.REGISTRATION_READ
+                )
+        except IngestError as exc:
+            log.error(
+                "device.read_object3_invalid",
+                f"Invalid /3 content from {endpoint_id}",
+                errors=str(exc),
+            )
 
 
 @shared_task
 def read_firmware_object(endpoint_id: str) -> None:
     """Read the Firmware Update object (5) to reconcile ambiguous FOTA state."""
 
-    from .serializers.composite_resource_serializer import CompositeResourceSerializer
+    from .ingest import IngestError, Source, ingest_composite
+    from .serializers.ingest import CompositeResourceSerializer
 
     with log_context(device_id=endpoint_id):
         release_db_connections()
@@ -399,10 +409,7 @@ def read_firmware_object(endpoint_id: str) -> None:
             )
             return
 
-        serializer = CompositeResourceSerializer(
-            data={"ep": endpoint_id, "val": {"/5": content}},
-            context={"skip_fota": True},
-        )
+        serializer = CompositeResourceSerializer(data={"ep": endpoint_id, "val": {"/5": content}})
         if not serializer.is_valid():
             log.error(
                 "device.read_object5_invalid",
@@ -418,9 +425,18 @@ def read_firmware_object(endpoint_id: str) -> None:
                     if res.get("kind") == "singleResource" and "id" in res and "value" in res:
                         resources_by_id[res["id"]] = res["value"]
 
-        with transaction.atomic():
-            endpoint = serializer.save()
-            reconcile_object5_from_read(endpoint, resources_by_id)
+        try:
+            with transaction.atomic():
+                endpoint = ingest_composite(
+                    endpoint_id, serializer.validated_data["val"], source=Source.FIRMWARE_READ
+                )
+                reconcile_object5_from_read(endpoint, resources_by_id)
+        except IngestError as exc:
+            log.error(
+                "device.read_object5_invalid",
+                f"Invalid /5 content from {endpoint_id}",
+                errors=str(exc),
+            )
 
 
 def _recover_stale_sending_operations(endpoint: Endpoint) -> None:

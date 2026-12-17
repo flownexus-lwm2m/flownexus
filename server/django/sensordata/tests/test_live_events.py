@@ -362,10 +362,8 @@ class TestPublishHooks:
         endpoint = EndpointFactory(endpoint="urn:imei:live-reg", registered=False, site=site)
         payload = {"ep": endpoint.endpoint, "event": "registered", "time": "2026-01-01T00:00:00Z"}
         with (
-            patch("sensordata.serializers.registration_serializer.read_device_object.delay"),
-            patch(
-                "sensordata.serializers.registration_serializer.process_pending_operations.delay"
-            ),
+            patch("sensordata.ingest.read_device_object.delay"),
+            patch("sensordata.ingest.process_pending_operations.delay"),
             django_capture_on_commit_callbacks(execute=True),
         ):
             resp = leshan_client.post(
