@@ -7,189 +7,163 @@ LwM2M Objects
 =============
 
 .. meta::
-   :description: Built-in LwM2M resource types seeded into flownexus: Object 3
-      Device, Object 5 Firmware Update, IPSO sensor objects, and internal
-      Object 10240.
+   :description: Built-in OMA LwM2M object models of flownexus, the
+      ResourceType fields synced from them, Object 5 codes, and custom objects.
 
 flownexus stores device telemetry and metadata in a generic schema keyed by
-:term:`ResourceType` rows. ``django_start.sh migrate`` loads the built-in types
-from ``server/django/db_initial_resource_types.json`` via
-``manage.py load_initial_resource_types``.
+:term:`ResourceType` rows. OMA LwM2M object model XML files are the single
+source of these rows and of the object models that Leshan uses to decode
+device payloads. ``django_start.sh migrate`` runs ``manage.py
+sync_lwm2m_models``, which syncs the rows from the XML files.
 
 .. _ref-lwm2m-types:
 
-Built-In Resource Types
------------------------
+Built-In Object Models
+----------------------
 
-The tables below list every built-in Lightweight M2M (LwM2M) resource type
-seeded into Django. ``ResourceType`` keys on ``(object_id, resource_id)``
-regardless of object instance ID: single-instance Objects ``3`` and ``5`` use
-instance ``0``, Internet Protocol for Smart Objects (IPSO) sensor objects
-accept any instance ID, and internal Object ``10240`` exists only in Django.
+``contract/lwm2m-models/`` holds the official Open Mobile Alliance (OMA) XML
+files of the built-in objects. Both the Django and Leshan images contain the
+directory. ``contract/lwm2m-models/README.rst`` lists the source and the
+license. The directory holds each object that the Zephyr LwM2M client
+implements, in the newest version that Zephyr implements, so a client that
+runs an older version reports a subset of the resources. Object 7 has no
+Zephyr implementation but is included as a core OMA object.
 
-Object 3 (Device)
-.................
+.. hint::
 
-Django reads ``/3`` automatically after every device registration (see
-:ref:`ref-ingest-api`).
+   flownexus includes the object model of each object that the Zephyr LwM2M
+   client implements, so a Zephyr device that enables such an object needs no
+   custom XML file. Add a custom object model only for an object that Zephyr
+   does not implement (see :ref:`dev-custom-lwm2m-objects`).
 
-.. list-table:: Object 3 Built-In Resource Types
+.. list-table:: Built-In Objects
    :header-rows: 1
-   :widths: 15 35 20 30
+   :widths: 14 46 14 26
 
-   * - Path
+   * - Object
      - Name
-     - Data Type
-     - Notes
-   * - ``3/0/0``
-     - ``manufacturer``
-     - ``STRING``
-     - Read-only device attribute
-   * - ``3/0/1``
-     - ``model_number``
-     - ``STRING``
-     - Read-only device attribute
-   * - ``3/0/2``
-     - ``serial_number``
-     - ``STRING``
-     - Read-only device attribute
-   * - ``3/0/3``
-     - ``firmware_version``
-     - ``STRING``
-     - Checked after Firmware Over-the-Air (FOTA) reboot (see :ref:`lwm2m-fota`)
-   * - ``3/0/4``
-     - ``reboot``
-     - ``NONE``
-     - Execute resource
-   * - ``3/0/5``
-     - ``factory_reset``
-     - ``NONE``
-     - Execute resource
-   * - ``3/0/6``
-     - ``power_source``
-     - ``INTEGER``
-     - Power source code
-   * - ``3/0/7``
-     - ``power_source_v``
-     - ``INTEGER``
-     - Power source voltage
-   * - ``3/0/8``
-     - ``power_source_i``
-     - ``INTEGER``
-     - Power source current
-   * - ``3/0/9``
-     - ``battery_level``
-     - ``INTEGER``
-     - Battery level percentage
-   * - ``3/0/10``
-     - ``memory_free``
-     - ``INTEGER``
-     - Free memory
-   * - ``3/0/11``
-     - ``error_code``
-     - ``INTEGER``
-     - Device error code
-   * - ``3/0/12``
-     - ``reset_error_code``
-     - ``NONE``
-     - Execute resource
-   * - ``3/0/13``
-     - ``current_time``
-     - ``TIME``
-     - Device time
-   * - ``3/0/14``
-     - ``utc_offset``
-     - ``STRING``
-     - Writable UTC offset
-   * - ``3/0/15``
-     - ``timezone``
-     - ``STRING``
-     - Writable timezone
-   * - ``3/0/16``
-     - ``binding_mode``
-     - ``STRING``
-     - Supported binding modes
-   * - ``3/0/17``
-     - ``device_type``
-     - ``STRING``
-     - Device type
-   * - ``3/0/18``
-     - ``hardware_version``
-     - ``STRING``
-     - Hardware version
-   * - ``3/0/19``
-     - ``software_version``
-     - ``STRING``
-     - Software version
-   * - ``3/0/20``
-     - ``battery_status``
-     - ``INTEGER``
-     - Battery status code
-   * - ``3/0/21``
-     - ``memory_total``
-     - ``INTEGER``
-     - Total memory
-   * - ``3/0/22``
-     - ``ext_dev_info``
-     - ``objlnk``
-     - External device object link
+     - Version
+     - Zephyr implementation
+   * - ``0``
+     - LWM2M Security
+     - 1.1
+     - ``lwm2m_obj_security.c``
+   * - ``1``
+     - LwM2M Server
+     - 1.1
+     - ``lwm2m_obj_server.c``
+   * - ``2``
+     - LwM2M Access Control
+     - 1.0
+     - ``lwm2m_obj_access_control.c``
+   * - ``3``
+     - Device
+     - 1.0
+     - ``lwm2m_obj_device.c``
+   * - ``4``
+     - Connectivity Monitoring
+     - 1.3
+     - ``lwm2m_obj_connmon.c``
+   * - ``5``
+     - Firmware Update
+     - 1.0
+     - ``lwm2m_obj_firmware.c``
+   * - ``6``
+     - Location
+     - 1.0
+     - ``lwm2m_obj_location.c``
+   * - ``7``
+     - Connectivity Statistics
+     - 1.0
+     - None
+   * - ``9``
+     - LWM2M Software Management
+     - 1.0
+     - ``lwm2m_obj_swmgmt.c``
+   * - ``16``
+     - Portfolio
+     - 1.0
+     - ``lwm2m_obj_portfolio.c``
+   * - ``19``
+     - BinaryAppDataContainer
+     - 1.0
+     - ``lwm2m_obj_binaryappdata.c``
+   * - ``20``
+     - Event Log
+     - 1.0
+     - ``lwm2m_obj_event_log.c``
+   * - ``25``
+     - LwM2M Gateway
+     - 2.0
+     - ``lwm2m_obj_gateway.c``
+   * - ``3300``, ``3303``, ``3304``, ``3313``, ``3316``, ``3317``,
+       ``3323``, ``3338``, ``3342``, ``3347``
+     - IPSO objects (Generic Sensor, Temperature, Humidity, Accelerometer,
+       Voltage, Current, Pressure, Buzzer, On/Off switch, Push button)
+     - 1.1
+     - ``ipso_*.c``
+   * - ``3311``, ``3314``, ``3333``, ``3340``, ``3435``
+     - IPSO objects (Light Control, Magnetometer, Time, Timer, Filling level)
+     - 1.0
+     - ``ipso_*.c``
+   * - ``3411``, ``3412``
+     - uCIFI objects (Battery, LPWAN Communication)
+     - 1.0
+     - ``ucifi_battery.c``, ``ucifi_lpwan.c``
+   * - ``10523``, ``10524``
+     - Send Scheduler Control, Send Scheduler Sampling Rules
+     - 1.0
+     - ``send_scheduler/lwm2m_obj_send_scheduler.c``
 
-Object 5 (Firmware Update)
-..........................
+``sync_lwm2m_models`` copies these fields of each XML resource into
+``ResourceType``:
 
-.. list-table:: Object 5 Built-In Resource Types
-   :header-rows: 1
-   :widths: 15 35 20 30
+- ``<Name>`` of the resource into ``name``, verbatim (for example
+  ``Sensor Value``).
+- ``<Name>`` of the object into ``object_name`` (for example
+  ``Temperature``).
+- ``<Type>`` into ``data_type``: ``STRING``, ``INTEGER``,
+  ``UNSIGNED_INTEGER``, ``FLOAT``, ``BOOLEAN``, ``OPAQUE``, ``TIME``,
+  ``OBJLNK``, ``CORELINK``, or ``NONE`` (empty type of an Execute resource).
+- ``<Operations>`` into ``operations`` (``R``, ``W``, ``RW``, ``E``, or
+  empty).
+- ``<Units>`` into ``units``.
 
-   * - Path
-     - Name
-     - Data Type
-     - Notes
-   * - ``5/0/0``
-     - ``package``
-     - ``OPAQUE``
-     - Unused; Pull mode only
-   * - ``5/0/1``
-     - ``package_uri``
-     - ``STRING``
-     - Written by Django (max 255 chars)
-   * - ``5/0/2``
-     - ``update``
-     - ``NONE``
-     - Executed by Django on ``DOWNLOADED``
-   * - ``5/0/3``
-     - ``state``
-     - ``INTEGER``
-     - Reported by device (values ``0–3``)
-   * - ``5/0/5``
-     - ``update_result``
-     - ``INTEGER``
-     - Reported by device (values ``0–9``)
-   * - ``5/0/6``
-     - ``package_name``
-     - ``STRING``
-     - Optional package name
-   * - ``5/0/7``
-     - ``package_version``
-     - ``STRING``
-     - Optional package version
-   * - ``5/0/8``
-     - ``protocol_support``
-     - ``INTEGER``
-     - Supported download protocols
-   * - ``5/0/9``
-     - ``delivery_method``
-     - ``INTEGER``
-     - Supported delivery method
+The Fleet UI shows ``object_name`` as the group heading and appends
+``units`` to values. Write is available only for resources with ``W`` in
+``operations`` and Execute only for resources with ``E``. The operations
+API applies the same rule. A Write to a resource instance or to an ``OBJLNK``
+or ``CORELINK`` resource is not possible.
 
-IPSO Sensors and Internal Registration Object
-.............................................
+``ResourceType`` keys on ``(object_id, resource_id)`` regardless of object
+instance ID. Each instance of a multi-instance resource (for example
+``/3/0/7/0``) is a separate ``Resource`` row with its
+``resource_instance_id``.
 
-The table below lists the built-in IPSO sensor types and internal Django
-registration types (see :ref:`dev-database` for why registration lifecycle
-events use internal Object ``10240`` in ``Resource``).
+Resources That flownexus Uses
+.............................
 
-.. list-table:: IPSO Sensor and Internal Resource Types
+- ``/3``: Django reads the object after every device registration (see
+  :ref:`ref-ingest-api`).
+- ``/3/0/3`` (Firmware Version): checked after a Firmware Over-the-Air
+  (FOTA) reboot (see :ref:`lwm2m-fota`).
+- ``/3/0/4`` (Reboot): executed by the reboot action of the Fleet UI.
+- ``/4/0/2`` (Radio Signal Strength): source of the built-in signal strength
+  fleet metric.
+- ``/5/0/1`` (Package URI): written by Django (max 255 characters).
+- ``/5/0/2`` (Update): executed by Django on ``DOWNLOADED``.
+- ``/5/0/3`` (State) and ``/5/0/5`` (Update Result): reported by the device
+  (see :ref:`ref-lwm2m-obj5`).
+
+Internal Registration Object
+............................
+
+Registration lifecycle events use the internal Object ``10240`` in
+``Resource`` (see :ref:`dev-database`). The object exists only in Django:
+``sync_lwm2m_models`` seeds it in code, and no XML file defines it. An XML
+file with Object ID ``10240`` stops the sync.
+
+.. list-table:: Internal Resource Types
    :header-rows: 1
    :widths: 18 34 18 30
 
@@ -197,26 +171,18 @@ events use internal Object ``10240`` in ``Resource``).
      - Name
      - Data Type
      - Notes
-   * - ``3303/5700``
-     - ``temperature``
-     - ``FLOAT``
-     - IPSO Temperature sensor value
-   * - ``3304/5700``
-     - ``humidity``
-     - ``FLOAT``
-     - IPSO Humidity sensor value
    * - ``10240/0``
      - ``ep_registered``
      - ``INTEGER``
-     - Internal Django-only registration event (epoch ms)
+     - Registration event (epoch ms)
    * - ``10240/1``
      - ``ep_unregistered``
      - ``INTEGER``
-     - Internal Django-only deregistration event (epoch ms)
+     - Deregistration event (epoch ms)
    * - ``10240/2``
      - ``ep_registration_update``
      - ``INTEGER``
-     - Internal Django-only registration update (epoch ms)
+     - Registration update (epoch ms)
 
 .. _ref-lwm2m-obj5:
 
@@ -275,16 +241,24 @@ Custom Objects and Resources
 ----------------------------
 
 flownexus stores incoming LwM2M values only when a matching :term:`ResourceType`
-row exists for ``(object_id, resource_id)``. Unknown resources in a Send payload
-are skipped without rejecting the request.
+row exists for ``(object_id, resource_id)``. Django skips unknown resources
+in a Send payload and logs ``ingest.unknown_resource_type``, but accepts the
+request.
 
-To support a new LwM2M object or resource without changing the database schema:
+To add a standard or private object, put its OMA XML file in the directory
+that ``FLOWNEXUS_LWM2M_MODELS_DIR`` names. Django and Leshan load the file at
+startup. See :ref:`dev-custom-lwm2m-objects` for the workflow and for the
+Zephyr firmware side.
 
-1. Create a ``ResourceType`` entry in Django admin (``/admin/``) or add it to
-   ``server/django/db_initial_resource_types.json`` and run
-   ``manage.py load_initial_resource_types``.
-2. Choose one of the supported ``data_type`` values: ``FLOAT``, ``INTEGER``,
-   ``STRING``, ``BOOLEAN``, ``TIME``, ``OPAQUE``, or ``NONE`` (for execute-only
-   resources).
-3. Ensure Leshan recognizes the object model if the device reports a
-   non-standard custom object ID.
+``sync_lwm2m_models`` stops with an error and changes no row in these cases:
+
+- Two XML files define the same Object ID, also a custom file and a built-in
+  file.
+- An XML file changes the ``data_type`` of an existing ``ResourceType``.
+- ``FLOWNEXUS_LWM2M_MODELS_DIR`` names a path that is not a readable
+  directory.
+- An XML file is not valid, holds more than one object, or contains a DTD.
+
+A change of ``name``, ``object_name``, ``operations``, or ``units`` is
+applied at the next sync. The sync does not delete rows of resources that the
+XML files no longer define, because stored values refer to them.

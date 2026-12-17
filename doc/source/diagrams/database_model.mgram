@@ -5,7 +5,10 @@ class res_type col=0 row=2 : ResourceType
   | object_id: int
   | resource_id: int
   | name: str
+  | object_name: str
   | data_type: str
+  | operations: str
+  | units: str
 
 class latest col=2 row=1 : LatestResource
   | instance_id: int (PK)

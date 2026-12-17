@@ -107,6 +107,18 @@ time of reception. Each node uses the Leshan JSON form of an LwM2M node
 (``kind``, ``id``, ``type``, ``value``, ``values``, ``instances``,
 ``resources``).
 
+Django stores the resource node kinds as follows:
+
+- ``singleResource``: one value with resource instance ID ``-1``.
+- ``multiResource``: one value per key of ``values``, with the key as
+  resource instance ID (``0``–``65534``). The report is complete, so
+  Django removes the current values of instances that it does not list,
+  unless a newer value is stored.
+- ``resourceInstance``: one value. The path must have four segments
+  (``/object/instance/resource/instance``).
+
+Leshan sends ``OBJLNK`` values as ``"<object id>:<instance id>"`` strings.
+
 .. list-table:: Ingest Golden Files
    :header-rows: 1
    :widths: 45 55

@@ -150,6 +150,12 @@ Django and Celery
      - ``INFO``
      - Log level for flownexus loggers (``core``, ``sensordata``, ``api``,
        ``ui``, ``lwm2m``). Set ``DEBUG`` briefly for troubleshooting.
+   * - ``FLOWNEXUS_LWM2M_MODELS_DIR``
+     - Empty
+     - Directory of custom OMA object model XML files that
+       ``sync_lwm2m_models`` loads in addition to the built-in files (see
+       :ref:`dev-custom-lwm2m-objects`). Empty means no custom directory. A
+       path that is not a readable directory stops the sync.
 
 Leshan and Development Tooling
 ..............................
@@ -170,6 +176,16 @@ Leshan and Development Tooling
    * - ``LOG_LEVEL``
      - ``INFO``
      - Log level for the ``lwm2m`` logger in Leshan.
+   * - ``FLOWNEXUS_LWM2M_MODELS_DIR``
+     - Empty
+     - Directory of custom OMA object model XML files that Leshan loads in
+       addition to the built-in files. Leshan exits at startup if the path is
+       not a readable directory, if two files define the same Object ID, or if a
+       file defines the reserved Object ``10240``.
+   * - ``FLOWNEXUS_LWM2M_BUILTIN_MODELS_DIR``
+     - ``/app/lwm2m-models``
+     - Directory of the built-in object model XML files in the Leshan image.
+       Override it only to run Leshan outside the image.
    * - ``CONTAINER_RUNTIME``
      - ``podman``
      - Container runtime used by ``Makefile`` targets (for example ``docker``).
@@ -364,6 +380,13 @@ overrides for manual inventories.
    * - ``flownexus_log_level``
      - ``INFO``
      - ``LOG_LEVEL`` written to ``django.env`` and Leshan.
+   * - ``flownexus_lwm2m_models_host_path``
+     - Empty
+     - Host directory of custom OMA object model XML files. When set, the
+       Django, Celery, and Leshan containers mount it read-only at
+       ``flownexus_lwm2m_models_dir`` (``/etc/flownexus/lwm2m-models``) and get
+       ``FLOWNEXUS_LWM2M_MODELS_DIR``. The deployment stops if the directory is
+       not readable.
    * - ``flownexus_fw_ssl_certificate`` / ``_key``
      - Shared Let's Encrypt files
      - Override to serve the firmware host with a private CA certificate.

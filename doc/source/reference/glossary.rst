@@ -69,8 +69,9 @@ terms referenced across the documentation with the ``:term:`` role.
      :term:`Event`.
 
    ResourceType
-     Catalog entry mapping an ``(object_id, resource_id)`` pair to a
-     human-readable ``name`` and expected ``data_type``.
+     Catalog entry mapping an ``(object_id, resource_id)`` pair to the
+     resource ``name``, ``object_name``, ``data_type``, ``operations``, and
+     ``units`` of the OMA object model XML file.
 
    Site
      Internal organizational unit for grouping :term:`Endpoint` records within

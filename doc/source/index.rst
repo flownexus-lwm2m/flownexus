@@ -72,6 +72,7 @@ Choose the section that matches your role:
    developer/setup_and_testing
    developer/architecture
    developer/customer_apps
+   developer/custom_lwm2m_objects
    developer/logging
    developer/translations
 
