@@ -42,7 +42,7 @@ OVERVIEW = reverse("fleet:index")
 
 @pytest.fixture
 def overview_data(client):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     site = SiteFactory(name="Depot")
     membership = SiteMembershipFactory(
         role=SiteMembership.Role.VIEWER, site=site, fleet_access=True
@@ -404,7 +404,7 @@ def test_overview_escapes_hostile_firmware_and_operation_values(client, overview
 
 
 def test_operations_health_deduplicates_latest_bad_op_per_endpoint_in_db():
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     site = SiteFactory()
     user = SiteMembershipFactory(role=SiteMembership.Role.VIEWER, site=site, fleet_access=True).user
     battery = ResourceType.objects.get(object_id=3, resource_id=9)

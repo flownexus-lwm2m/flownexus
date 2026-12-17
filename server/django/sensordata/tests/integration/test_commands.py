@@ -31,11 +31,11 @@ User = get_user_model()
 
 @pytest.mark.django_db
 class TestMockSetupCommands:
-    def test_load_initial_resource_types_is_idempotent(self):
-        call_command("load_initial_resource_types")
+    def test_sync_lwm2m_models_is_idempotent(self):
+        call_command("sync_lwm2m_models")
         first_count = ResourceType.objects.count()
 
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
         assert ResourceType.objects.count() == first_count
         assert ResourceType.objects.get(object_id=10240, resource_id=0).name == "ep_registered"
@@ -71,7 +71,7 @@ class TestMockSetupCommands:
 class TestReviewScenario:
     def test_review_scenario_is_complete_and_idempotent(self, settings, tmp_path):
         settings.MEDIA_ROOT = tmp_path
-        call_command("load_initial_resource_types", stdout=io.StringIO())
+        call_command("sync_lwm2m_models", stdout=io.StringIO())
         call_command("load_scenario", config="review", stdout=io.StringIO())
 
         admin = User.objects.get(username="admin")
@@ -138,7 +138,7 @@ class TestMockRegistrationHandling:
     def test_registration_event_marks_endpoint_as_registered(self, leshan_client, settings):
         settings.CELERY_TASK_ALWAYS_EAGER = True
         settings.CELERY_TASK_EAGER_PROPAGATES = True
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
         payload = {"ep": "urn:imei:123", "event": "registered", "time": "2026-01-01T00:00:00Z"}
 

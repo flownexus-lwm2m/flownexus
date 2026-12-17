@@ -19,7 +19,7 @@
     <tbody class="fnx-raw-obj" data-ui-collapsible>
       <tr class="fnx-raw-objrow"><th colspan="6">
         <button type="button" class="fnx-raw-toggle" aria-expanded="true" data-ui-collapse>
-          {% icon "chevron-right" "fnx-raw-caret" %}<span class="fnx-raw-id">{{ group.path }}</span><span class="fnx-raw-name">{% blocktranslate with id=group.object_id %}Object {{ id }}{% endblocktranslate %}</span>
+          {% icon "chevron-right" "fnx-raw-caret" %}<span class="fnx-raw-id">{{ group.path }}</span><span class="fnx-raw-name">{% if group.name %}{{ group.name }}{% else %}{% blocktranslate with id=group.object_id %}Object {{ id }}{% endblocktranslate %}{% endif %}</span>
           <span class="fnx-raw-meta">{% blocktranslate count count=group.instances|length %}{{ count }} instance{% plural %}{{ count }} instances{% endblocktranslate %} · {% blocktranslate count count=group.resource_count %}{{ count }} resource{% plural %}{{ count }} resources{% endblocktranslate %}</span>
         </button>
       </th></tr>

@@ -106,7 +106,7 @@ def values(object_id, resource_id):
 
 @pytest.fixture(autouse=True)
 def resource_types(db):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
 
 
 @pytest.fixture(autouse=True)
@@ -146,6 +146,14 @@ class TestRegistrationLifecycle:
         assert values(3, 0) == ["Zephyr"]
         assert values(3, 3) == ["v1.0.0"]
         assert Event.objects.filter(endpoint__endpoint=ENDPOINT, event_type="3").count() == 1
+        multi = Resource.objects.filter(
+            endpoint__endpoint=ENDPOINT,
+            resource_type__object_id=3,
+            resource_type__resource_id__in=(6, 7, 8, 11),
+        )
+        assert sorted(
+            multi.values_list("resource_type__resource_id", "resource_instance_id", "int_value")
+        ) == [(6, 0, 5), (7, 0, 5000), (8, 0, 900), (11, 0, 0)]
 
     def test_update_and_deregistration(
         self, leshan_client, leshan_read, django_capture_on_commit_callbacks

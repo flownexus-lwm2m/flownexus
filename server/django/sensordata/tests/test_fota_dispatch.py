@@ -91,7 +91,7 @@ def _login_site_admin(client, site, username: str):
 class TestFotaDispatchAndReliability:
     @pytest.fixture(autouse=True)
     def load_resource_types(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
     def test_api_firmware_creation_schedules_process_pending_operations_on_commit(
         self, client, admin_user, django_capture_on_commit_callbacks

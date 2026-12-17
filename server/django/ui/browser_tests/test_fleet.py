@@ -110,7 +110,7 @@ def test_theme_toggle_persists_and_url_theme_params_are_ignored(
 
 @pytest.fixture
 def operator_fleet(transactional_db, login):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     membership = SiteMembershipFactory(role=SiteMembership.Role.OPERATOR, fleet_access=True)
     now = timezone.now()
     for name in ("alpha", "bravo", "charlie"):
@@ -346,7 +346,7 @@ def test_custom_period_apply_under_strict_csp(page, console_errors, live_server,
 
 @pytest.fixture
 def firmware_admin(transactional_db, login):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     membership = SiteMembershipFactory(
         user=UserFactory(is_superuser=True, is_staff=True), fleet_access=True
     )

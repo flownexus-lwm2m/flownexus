@@ -292,7 +292,7 @@ class LocalStack:
 
         self._run_management("migrate", "--noinput")
         self._run_management("loaddata", "db_initial_data.json")
-        self._run_management("load_initial_resource_types")
+        self._run_management("sync_lwm2m_models")
 
         django = self.supervisor.start(
             "django",

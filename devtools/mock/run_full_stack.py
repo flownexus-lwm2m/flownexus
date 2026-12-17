@@ -298,7 +298,7 @@ def setup_database(env, scenario_name, quiet):
             "--no-dev",
             "python",
             "server/django/manage.py",
-            "load_initial_resource_types",
+            "sync_lwm2m_models",
         ],
         env,
         "Resource type load",

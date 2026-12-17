@@ -353,7 +353,7 @@ class TestValkeyListener:
 class TestPublishHooks:
     @pytest.fixture(autouse=True)
     def resource_types(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
     def test_registration_publishes_endpoint_change(
         self, leshan_client, sent, django_capture_on_commit_callbacks

@@ -171,6 +171,7 @@ class ValueGroup:
     path: str
     object_id: int
     rows: list[LatestRow]
+    name: str = ""
 
 
 def _latest_values(principal, endpoint) -> tuple[list[dict], list[ValueGroup]]:
@@ -188,7 +189,9 @@ def _latest_values(principal, endpoint) -> tuple[list[dict], list[ValueGroup]]:
         instance = row.resource_instance_id if row.resource_instance_id >= 0 else None
         path = str(LwM2MPath(rt.object_id, row.instance_id, rt.resource_id, instance))
         key = (rt.object_id, row.instance_id)
-        group = groups.setdefault(key, ValueGroup(f"/{key[0]}/{key[1]}", rt.object_id, []))
+        group = groups.setdefault(
+            key, ValueGroup(f"/{key[0]}/{key[1]}", rt.object_id, [], rt.object_name)
+        )
         group.rows.append(
             LatestRow(
                 name=rt.name if instance is None else f"{rt.name} [{instance}]",

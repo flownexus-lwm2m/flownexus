@@ -60,7 +60,7 @@ def _mock_ok_requests(mock_requests, device_version: str) -> None:
 class TestFirmwareUpdateFlow:
     @pytest.fixture(autouse=True)
     def setup_env(self, settings):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
         settings.CELERY_TASK_ALWAYS_EAGER = True
 
     def _make_admin_endpoint(self, client, ep_name: str):

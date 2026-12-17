@@ -53,7 +53,7 @@ run() {
                 echo "Empty database, loading initial data..."
                 python manage.py loaddata db_initial_data.json
             fi
-            python manage.py load_initial_resource_types
+            python manage.py sync_lwm2m_models
             ;;
         web)
             wait_for_db

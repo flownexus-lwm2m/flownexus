@@ -38,7 +38,6 @@ from .values import Value, display_value, input_value
 
 # A q that looks like an LwM2M path filters by path prefix, anything else by resource name.
 PATH_QUERY = re.compile(r"^/?\d+(/\d+){0,3}/?$")
-EXECUTE_TYPE = "NONE"
 # Object 5 is driven by the firmware update state machine; the tab offers no Write/Execute there.
 FIRMWARE_OBJECT = 5
 PENDING_STATUSES = (EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING)
@@ -82,6 +81,7 @@ class WriteForm:
 
 VALUE_ERRORS = {
     ResourceType.INTEGER: _("Enter a whole number."),
+    ResourceType.UNSIGNED_INTEGER: _("Enter a whole number."),
     ResourceType.TIME: _("Enter a whole number (Unix time in seconds)."),
     ResourceType.FLOAT: _("Enter a number."),
     ResourceType.BOOLEAN: _("Choose true or false."),
@@ -153,6 +153,7 @@ class InstanceGroup:
 @dataclass
 class ObjectGroup:
     object_id: int
+    name: str = ""
     instances: list[InstanceGroup] = field(default_factory=list)
 
     @property
@@ -199,7 +200,7 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
         pending[services.operation_path(operation)] = operation
     instances = sorted({(row.resource_type.object_id, row.instance_id) for row in latest})
     executable = ResourceType.objects.filter(
-        object_id__in={object_id for object_id, _ in instances}, data_type=EXECUTE_TYPE
+        object_id__in={object_id for object_id, _ in instances}, operations="E"
     ).order_by("object_id", "resource_id")
     entries = [
         (row.resource_type, row.instance_id, row.resource_instance_id, row) for row in latest
@@ -226,8 +227,8 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
             value=display_value(row) if row else Value(),
             updated=row.timestamp_created if row else None,
             history_url=f"{history_url}?{urlencode({'view': 'history', 'path': path})}",
-            writable=rt.get_value_field() is not None and not multi,
-            executable=rt.data_type == EXECUTE_TYPE,
+            writable=rt.writable and not multi,
+            executable=rt.executable and not multi,
             actions=rt.object_id != FIRMWARE_OBJECT,
             current=input_value(row) if row else "",
             pending=None if multi else pending.get(str(resource)),
@@ -236,7 +237,7 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
         if not _matches(item, q):
             continue
         shown += 1
-        group = groups.setdefault(rt.object_id, ObjectGroup(rt.object_id))
+        group = groups.setdefault(rt.object_id, ObjectGroup(rt.object_id, rt.object_name))
         if not group.instances or group.instances[-1].instance_id != instance_id:
             group.instances.append(InstanceGroup(f"/{rt.object_id}/{instance_id}", instance_id))
         group.instances[-1].rows.append(item)
@@ -245,6 +246,7 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
 
 CHART_FIELDS = {
     ResourceType.INTEGER: "int_value",
+    ResourceType.UNSIGNED_INTEGER: "int_value",
     ResourceType.FLOAT: "float_value",
     ResourceType.BOOLEAN: "int_value",
 }

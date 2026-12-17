@@ -229,22 +229,35 @@ class ResourceType(models.Model):
     STRING = "STRING"
     OPAQUE = "OPAQUE"
     INTEGER = "INTEGER"
+    UNSIGNED_INTEGER = "UNSIGNED_INTEGER"
     FLOAT = "FLOAT"
     BOOLEAN = "BOOLEAN"
+    OBJLNK = "OBJLNK"
+    CORELINK = "CORELINK"
+    NONE = "NONE"
 
-    TYPE_CHOICES = [
-        (TIME, "int_value"),
-        (STRING, "str_value"),
-        (INTEGER, "int_value"),
-        (FLOAT, "float_value"),
-        (BOOLEAN, "int_value"),
-        (OPAQUE, "binary_value"),
-    ]
+    # Value column per data type; NONE (executable resources) stores no value.
+    VALUE_FIELDS = {
+        TIME: "int_value",
+        STRING: "str_value",
+        INTEGER: "int_value",
+        UNSIGNED_INTEGER: "int_value",
+        FLOAT: "float_value",
+        BOOLEAN: "int_value",
+        OPAQUE: "binary_value",
+        OBJLNK: "str_value",
+        CORELINK: "str_value",
+        NONE: None,
+    }
+    TYPE_CHOICES = [(data_type, data_type) for data_type in VALUE_FIELDS]
 
     object_id = models.IntegerField()
     resource_id = models.IntegerField()
     name = models.CharField(max_length=255)
+    object_name = models.CharField(max_length=255, blank=True, default="", db_default="")
     data_type = models.CharField(max_length=50, choices=TYPE_CHOICES)
+    operations = models.CharField(max_length=3, blank=True, default="", db_default="")
+    units = models.CharField(max_length=50, blank=True, default="", db_default="")
 
     class Meta:
         constraints = [
@@ -257,7 +270,19 @@ class ResourceType(models.Model):
         return f"{self.object_id}/{self.resource_id} - {self.name}"
 
     def get_value_field(self):
-        return dict(ResourceType.TYPE_CHOICES).get(self.data_type)
+        return ResourceType.VALUE_FIELDS.get(self.data_type)
+
+    @property
+    def writable(self) -> bool:
+        return (
+            "W" in self.operations
+            and self.get_value_field() is not None
+            and self.data_type not in (self.OBJLNK, self.CORELINK)
+        )
+
+    @property
+    def executable(self) -> bool:
+        return "E" in self.operations
 
 
 class Event(models.Model):

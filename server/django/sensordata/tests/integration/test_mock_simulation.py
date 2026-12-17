@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
+import io
 import os
 import sys
 
@@ -11,6 +12,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.
 
 
 from django.conf import settings
+from django.core.management import call_command
 from django.test import LiveServerTestCase, override_settings
 
 from devtools.mock.device_simulator import MockBackend
@@ -19,7 +21,8 @@ from sensordata.models import Endpoint, Resource
 
 @override_settings(CELERY_TASK_ALWAYS_EAGER=True, CELERY_TASK_EAGER_PROPAGATES=True)
 class MockSimulationIntegrationTest(LiveServerTestCase):
-    fixtures = ["db_initial_resource_types.json"]
+    def setUp(self):
+        call_command("sync_lwm2m_models", stdout=io.StringIO())
 
     def test_mock_simulation_ingestion(self):
         """

@@ -70,7 +70,7 @@ PAGES = [
 
 @pytest.fixture
 def fleet_pages(transactional_db, login, client):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     now = timezone.now()
     depot = SiteFactory(
         name="Depot",

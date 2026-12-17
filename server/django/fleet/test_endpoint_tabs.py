@@ -105,12 +105,29 @@ class TestAccess:
 
     def test_operator_sees_actions(self, client, endpoint, operator):
         value(endpoint, 3, 9, int_value=50)
+        value(endpoint, 1, 1, int_value=300)
         FirmwareFactory(version="v2.0.0")
         overview = html(client.get(detail("ep")))
         assert 'data-bs-target="#fleet-start-dialog"' in overview
         lwm2m = html(client.get(detail("ep", "lwm2m")))
-        assert 'data-bs-target="#fleet-write-dialog" data-path="/3/0/9"' in lwm2m
+        assert 'data-bs-target="#fleet-write-dialog" data-path="/1/0/1"' in lwm2m
+        assert 'data-bs-target="#fleet-write-dialog" data-path="/3/0/9"' not in lwm2m
         assert 'data-bs-target="#fleet-exec-dialog" data-path="/3/0/4"' in lwm2m
+        assert 'data-bs-target="#fleet-exec-dialog" data-path="/1/0/4"' in lwm2m
+
+    def test_lwm2m_tab_shows_model_metadata(self, client, endpoint, operator):
+        value(endpoint, 3, 9, int_value=95)
+        value(endpoint, 3, 7, int_value=3800, resource_instance_id=0)
+        value(endpoint, 3303, 5700, float_value=21.5)
+        page = html(client.get(detail("ep", "lwm2m")))
+        assert '<span class="fnx-raw-name">Device</span>' in page
+        assert '<span class="fnx-raw-name">Temperature</span>' in page
+        assert ">Battery Level<" in page and "95 %" in page
+        assert "Power Source Voltage [0]" in page and "3800 mV" in page
+        assert '<span class="fnx-code">/3/0/7/0</span>' in page
+        assert 'data-bs-target="#fleet-write-dialog" data-path="/3/0/7/0"' not in page
+        overview = html(client.get(detail("ep")))
+        assert "Temperature <span" in overview and ">Sensor Value<" in overview
 
     def test_superuser_and_all_sites(self, client, endpoint):
         all_sites(client, endpoint, superuser=True)
@@ -322,27 +339,28 @@ class TestHistoryChart:
 
 class TestWriteExecute:
     def test_valid_write(self, client, endpoint, operator, no_dispatch):
-        response = client.post(WRITE, {"path": "/3/0/9", "value": "42", "q": "batt"})
+        response = client.post(WRITE, {"path": "/1/0/1", "value": "42", "q": "life"})
         assert response.status_code == 302
-        assert response.url == detail("ep", "lwm2m") + "?q=batt"
+        assert response.url == detail("ep", "lwm2m") + "?q=life"
         op = EndpointOperation.objects.get()
         assert (op.operation_type, op.int_value, op.created_by) == ("write", 42, operator)
-        assert "Write of /3/0/9 queued" in html(client.get(response.url))
+        assert "Write of /1/0/1 queued" in html(client.get(response.url))
 
     def test_invalid_value_keeps_input(self, client, endpoint, operator):
-        value(endpoint, 3, 9, int_value=50)
+        value(endpoint, 1, 1, int_value=300)
         value(endpoint, 3, 0, str_value="ACME")
-        response = client.post(WRITE, {"path": "/3/0/9", "value": "abc<", "q": "battery"})
+        response = client.post(WRITE, {"path": "/1/0/1", "value": "abc<", "q": "lifetime"})
         page = html(response)
         assert response.status_code == 400
         assert response.context["values"].shown == 1
-        assert 'name="q" value="battery"' in page
+        assert 'name="q" value="lifetime"' in page
         assert "data-ui-open" in page and 'value="abc&lt;"' in page
         assert "Enter a whole number." in page
         assert not EndpointOperation.objects.exists()
 
-    def test_not_writable(self, client, endpoint, operator):
-        response = client.post(WRITE, {"path": "/3/0/4", "value": "1"})
+    @pytest.mark.parametrize("path", ["/3/0/4", "/3/0/9"])
+    def test_not_writable(self, client, endpoint, operator, path):
+        response = client.post(WRITE, {"path": path, "value": "1"})
         assert response.status_code == 400
         assert "This resource cannot be written." in html(response)
         assert not EndpointOperation.objects.exists()
@@ -638,7 +656,7 @@ class TestReviewFixes:
         assert not EndpointOperation.objects.exists()
 
     def test_out_of_range_integer_is_a_validation_error(self, client, endpoint, operator):
-        response = client.post(WRITE, {"path": "/3/0/9", "value": str(2**63)})
+        response = client.post(WRITE, {"path": "/1/0/1", "value": str(2**63)})
         assert response.status_code == 400
         assert "Enter a whole number." in html(response)
         assert not EndpointOperation.objects.exists()
@@ -698,7 +716,7 @@ class TestReviewFixes:
         assert 'id="hooked"' not in html(response)
 
     def test_failed_write_refresh_url_targets_get_tab(self, client, endpoint, operator):
-        response = client.post(WRITE, {"path": "/3/0/9", "value": "bad", "q": "bat"})
+        response = client.post(WRITE, {"path": "/1/0/1", "value": "bad", "q": "bat"})
         page = html(response)
         assert response.status_code == 400
         assert f'hx-get="{detail("ep", "lwm2m")}?q=bat"' in page

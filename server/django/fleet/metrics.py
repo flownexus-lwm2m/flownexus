@@ -36,7 +36,7 @@ PERCENTILES = "percentiles"
 LATEST_STATS = "latest_stats"
 TOP_N = "top_n"
 AGGREGATIONS = (DISTRIBUTION, PERCENTILES, LATEST_STATS, TOP_N)
-NUMERIC_TYPES = ("INTEGER", "FLOAT")
+NUMERIC_TYPES = ("INTEGER", "UNSIGNED_INTEGER", "FLOAT")
 # Capabilities of sensordata.services; plain strings so customer apps.py can import this module.
 READ, OPERATE, ADMIN = "read", "operate", "admin"
 

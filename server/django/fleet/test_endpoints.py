@@ -77,7 +77,7 @@ def no_dispatch():
 
 @pytest.fixture
 def resource_types():
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
 
 
 def _fleet(now):

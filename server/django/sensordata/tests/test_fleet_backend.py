@@ -126,7 +126,7 @@ def _timestamped(leshan_client, endpoint: str, ts: str, path: str, data_type: st
 class TestLatestResource:
     @pytest.fixture(autouse=True)
     def resource_types(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
     def test_older_send_does_not_replace_newer_value(self, leshan_client):
         _timestamped(leshan_client, "ep-1", "2026-01-01T12:00:00Z", "/3303/0/5700", "FLOAT", "2")
@@ -186,7 +186,7 @@ class TestTimestampConfirmed:
 class TestActors:
     @pytest.fixture(autouse=True)
     def resource_types(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
     def test_user_operation_records_user_and_role(self, no_dispatch):
         site = SiteFactory()

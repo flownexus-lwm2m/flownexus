@@ -34,7 +34,7 @@ URL_PAYLOAD = '<img src=x onerror="window.__xss=1">bold'
 
 @pytest.fixture
 def payload_data(transactional_db, login):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     site = SiteFactory(name=f"Site {PAYLOAD}", description=f"Description {PAYLOAD}")
     user = UserFactory(username="payload-admin", is_superuser=True, is_staff=True)
     SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.ADMIN, fleet_access=True)

@@ -56,7 +56,7 @@
           <thead><tr><th>{% translate "Resource" %}</th><th>{% translate "Value" %}</th><th class="fnx-col-sm">{% translate "Path" %}</th><th>{% translate "Updated" %}</th></tr></thead>
           <tbody>
             {% for group in value_groups %}
-            <tr class="fnx-group-row"><th colspan="4">{% blocktranslate with id=group.object_id %}Object {{ id }}{% endblocktranslate %} <span class="fnx-path">{{ group.path }}</span></th></tr>
+            <tr class="fnx-group-row"><th colspan="4">{% if group.name %}{{ group.name }}{% else %}{% blocktranslate with id=group.object_id %}Object {{ id }}{% endblocktranslate %}{% endif %} <span class="fnx-path">{{ group.path }}</span></th></tr>
             {% for row in group.rows %}
             <tr>
               <td><a href="{{ row.history_url }}" title="{% translate 'History' %}">{{ row.name }}</a></td>

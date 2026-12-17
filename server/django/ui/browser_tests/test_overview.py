@@ -49,7 +49,7 @@ STRICT_CSP = "; ".join(
 
 @pytest.fixture
 def overview_site(transactional_db, login):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     site = SiteFactory(name="Depot")
     membership = SiteMembershipFactory(
         role=SiteMembership.Role.OPERATOR, site=site, fleet_access=True

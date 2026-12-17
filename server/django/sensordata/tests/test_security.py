@@ -62,7 +62,7 @@ class TestIngestTokenAuth:
         assert resp.status_code == 400
 
     def test_valid_token_creates_registration(self, leshan_client):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
         payload = {"ep": "urn:imei:sec-reg", "event": "registered", "time": "2026-01-01T00:00:00Z"}
         with patch("sensordata.tasks.read_device_object.delay"):
             resp = leshan_client.post(
@@ -75,7 +75,7 @@ class TestIngestTokenAuth:
 class TestLegacyEndpointsApiAuth:
     @pytest.fixture
     def api_fixture(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
         endpoint = EndpointFactory(endpoint="urn:imei:legacy-sec")
         rt = ResourceType.objects.get(object_id=3, resource_id=14)
         ResourceFactory(endpoint=endpoint, resource_type=rt, str_value="+01:00")

@@ -35,7 +35,7 @@ def latest(endpoint, object_id, resource_id, **value):
 
 @pytest.fixture
 def fleet(client):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     site = SiteFactory(name="Depot")
     membership = SiteMembershipFactory(
         role=SiteMembership.Role.VIEWER, site=site, fleet_access=True

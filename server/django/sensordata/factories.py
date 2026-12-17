@@ -57,8 +57,10 @@ class ResourceTypeFactory(DjangoModelFactory):
 
     object_id = 3303
     resource_id = 5700
-    name = "Temperature"
+    name = "Sensor Value"
+    object_name = "Temperature"
     data_type = ResourceType.FLOAT
+    operations = factory.LazyAttribute(lambda o: "E" if o.data_type == ResourceType.NONE else "RW")
 
 
 class ResourceFactory(DjangoModelFactory):

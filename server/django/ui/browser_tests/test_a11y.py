@@ -30,7 +30,7 @@ pytestmark = pytest.mark.browser
 
 @pytest.fixture
 def keyboard_fleet(transactional_db, login):
-    call_command("load_initial_resource_types")
+    call_command("sync_lwm2m_models")
     site = SiteFactory(name="Depot")
     membership = SiteMembershipFactory(site=site, role=SiteMembership.Role.ADMIN, fleet_access=True)
     now = timezone.now()
@@ -46,6 +46,8 @@ def keyboard_fleet(transactional_db, login):
     alpha = Endpoint.objects.get(endpoint="alpha")
     battery = ResourceType.objects.get(object_id=3, resource_id=9)
     ResourceFactory(endpoint=alpha, resource_type=battery, int_value=80)
+    lifetime = ResourceType.objects.get(object_id=1, resource_id=1)
+    ResourceFactory(endpoint=alpha, resource_type=lifetime, int_value=300)
     EndpointOperationFactory(
         endpoint=alpha,
         resource_type=battery,

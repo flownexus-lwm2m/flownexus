@@ -601,7 +601,8 @@ def parse_operation_value(resource_type: ResourceType, raw_value: Any) -> dict[s
             raise InvalidRequest(
                 {"value": f"Invalid integer value for {resource_type.data_type}."}
             ) from exc
-        if not INT64_MIN <= value <= INT64_MAX:
+        minimum = 0 if resource_type.data_type == ResourceType.UNSIGNED_INTEGER else INT64_MIN
+        if not minimum <= value <= INT64_MAX:
             raise InvalidRequest(
                 {"value": f"Integer value out of range for {resource_type.data_type}."}
             )
@@ -629,10 +630,11 @@ def _queue_operation(
     ).first()
     if resource_type is None:
         raise InvalidRequest({"path": f"Unknown resource {target}."})
-    executable = resource_type.get_value_field() is None
-    if operation_type == "write" and executable:
-        raise InvalidRequest({"path": f"Resource {target} is executable, not writable."})
-    if operation_type == "execute" and not executable:
+    if operation_type == "write" and not resource_type.writable:
+        if resource_type.executable:
+            raise InvalidRequest({"path": f"Resource {target} is executable, not writable."})
+        raise InvalidRequest({"path": f"Resource {target} is not writable."})
+    if operation_type == "execute" and not resource_type.executable:
         raise InvalidRequest({"path": f"Resource {target} is not executable."})
     value_kwargs = parse_operation_value(resource_type, value)
 

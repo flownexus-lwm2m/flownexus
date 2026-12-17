@@ -22,8 +22,11 @@ class Value:
     code: bool = False
 
 
-def display_value(row, unit: str = "") -> Value:
+def display_value(row, unit: str | None = None) -> Value:
+    """unit defaults to the units of the resource type (from the OMA object model)."""
     value = row.get_value()
+    if unit is None:
+        unit = row.resource_type.units
     data_type = row.resource_type.data_type
     if value is None:
         return Value()

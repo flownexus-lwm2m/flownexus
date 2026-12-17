@@ -23,7 +23,7 @@ from sensordata.models import Endpoint, EndpointOperation, Event, Resource, Reso
 class TestIngestScenarios:
     @pytest.fixture(autouse=True)
     def load_resource_types(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
     def _post_timestamped(self, leshan_client, payload: dict):
         return leshan_client.post(
@@ -473,7 +473,7 @@ class TestIngestScenarios:
 class TestRegistrationDeduplicationAndStaleCheck:
     @pytest.fixture(autouse=True)
     def load_resource_types(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
     def test_retry_deduplicates_and_does_not_retrigger_side_effects(
         self, leshan_client, django_capture_on_commit_callbacks

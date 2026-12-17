@@ -402,6 +402,30 @@ class TestOperations:
         if status == 400:
             assert "value" in response.json()
 
+    def test_write_respects_model_operations(self, api, endpoint, types, no_dispatch):
+        ResourceTypeFactory(
+            object_id=3, resource_id=9, data_type=ResourceType.INTEGER, operations="R"
+        )
+        response = self.post(api, endpoint, "write", {"path": "/3/0/9", "value": 1})
+        assert response.status_code == 400
+        assert "not writable" in response.json()["path"]
+        response = self.post(api, endpoint, "execute", {"path": "/3/0/9"})
+        assert response.status_code == 400
+        assert not EndpointOperation.objects.exists()
+
+    @pytest.mark.parametrize("data_type", [ResourceType.OBJLNK, ResourceType.CORELINK])
+    def test_write_rejects_link_types(self, api, endpoint, types, no_dispatch, data_type):
+        ResourceTypeFactory(object_id=32769, resource_id=0, data_type=data_type, operations="RW")
+        response = self.post(api, endpoint, "write", {"path": "/32769/0/0", "value": "3:0"})
+        assert response.status_code == 400
+        assert not EndpointOperation.objects.exists()
+
+    @pytest.mark.parametrize(("value", "status"), [(-1, 400), (0, 202)])
+    def test_write_unsigned_integer_range(self, api, endpoint, types, no_dispatch, value, status):
+        ResourceTypeFactory(object_id=1, resource_id=17, data_type=ResourceType.UNSIGNED_INTEGER)
+        response = self.post(api, endpoint, "write", {"path": "/1/0/17", "value": value})
+        assert response.status_code == status
+
     @pytest.mark.parametrize("value", ["nan", "inf", "-Infinity"])
     def test_write_rejects_non_finite_float(self, api, endpoint, types, no_dispatch, value):
         response = self.post(api, endpoint, "write", {"path": "/3303/0/5700", "value": value})

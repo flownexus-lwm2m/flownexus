@@ -101,7 +101,7 @@ class Command(BaseCommand):
 
     def _ensure_resource_types(self):
         if not ResourceType._default_manager.exists():
-            call_command("load_initial_resource_types", stdout=io.StringIO())
+            call_command("sync_lwm2m_models", stdout=io.StringIO())
 
     def _load_sites(self, sites_config):
         sites_map = {}
@@ -271,7 +271,7 @@ class Command(BaseCommand):
             if resource_type is None:
                 raise CommandError(
                     f"Unknown resource type {object_id}/{resource_id} for endpoint "
-                    f"'{endpoint.endpoint}'; run load_initial_resource_types first"
+                    f"'{endpoint.endpoint}'; run sync_lwm2m_models first"
                 )
             value_field = resource_type.get_value_field()
             if value_field is None:
@@ -318,7 +318,7 @@ class Command(BaseCommand):
             if resource_type is None:
                 raise CommandError(
                     f"Unknown resource type {object_id}/{resource_id} for endpoint "
-                    f"'{endpoint.endpoint}'; run load_initial_resource_types first"
+                    f"'{endpoint.endpoint}'; run sync_lwm2m_models first"
                 )
 
             op_type = operation_data.get("type", operation_data.get("operation_type"))

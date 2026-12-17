@@ -60,7 +60,7 @@ def _advance_update(
 class TestFotaStateMachine:
     @pytest.fixture(autouse=True)
     def load_resource_types(self):
-        call_command("load_initial_resource_types")
+        call_command("sync_lwm2m_models")
 
     def _post_timestamped(self, leshan_client, ep: str, nodes: dict):
         return leshan_client.post(
