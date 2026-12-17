@@ -23,20 +23,21 @@ class NodeSerializer(serializers.Serializer):
     )
 
 
-def _parse_lwm2m_path(path: str) -> tuple[int, int]:
+def _parse_lwm2m_path(path: str) -> tuple[int, int, int, int | None]:
+    """Return object, instance, resource and resource instance (None) of a node path."""
     parts = path.strip("/").split("/")
-    if len(parts) < 3:
+    if len(parts) not in (3, 4):
         raise serializers.ValidationError(f"Invalid LwM2M resource path '{path}'.")
     try:
-        obj_id = int(parts[0])
-        instance_id = int(parts[1])
+        ids = [int(part) for part in parts]
     except ValueError as exc:
         raise serializers.ValidationError(f"Invalid LwM2M resource path '{path}'.") from exc
+    obj_id, instance_id, resource_id = ids[:3]
     if not 0 <= instance_id <= 65534:
         raise serializers.ValidationError(
             f"Object instance_id {instance_id} in path '{path}' out of range [0, 65534]."
         )
-    return obj_id, instance_id
+    return obj_id, instance_id, resource_id, ids[3] if len(ids) == 4 else None
 
 
 class TimestampedResourceSerializer(HandleResourceMixin, serializers.Serializer):
@@ -59,7 +60,15 @@ class TimestampedResourceSerializer(HandleResourceMixin, serializers.Serializer)
                 nodes = data.get("nodes", {})
 
                 for path, resource in nodes.items():
-                    obj_id, instance_id = _parse_lwm2m_path(path)
+                    obj_id, instance_id, resource_id, resource_instance_id = _parse_lwm2m_path(path)
+                    if (resource_instance_id is None) != (resource["kind"] != "resourceInstance"):
+                        raise serializers.ValidationError(
+                            f"Path '{path}' does not match node kind '{resource['kind']}'."
+                        )
+                    if resource_instance_id is not None and resource["id"] != resource_instance_id:
+                        raise serializers.ValidationError(
+                            f"Path '{path}' does not match node id {resource['id']}."
+                        )
                     if len(nodes) > 1 or len(val) > 1:
                         if not event_created:
                             self.create_event(endpoint, obj_id)
@@ -78,7 +87,13 @@ class TimestampedResourceSerializer(HandleResourceMixin, serializers.Serializer)
                             timestamp = timestamp.replace(tzinfo=UTC)
 
                     self.handle_resource(
-                        endpoint, obj_id, resource, ts=timestamp, instance_id=instance_id
+                        endpoint,
+                        obj_id,
+                        resource,
+                        ts=timestamp,
+                        instance_id=instance_id,
+                        resource_id=resource_id,
+                        resource_instance_id=resource_instance_id,
                     )
 
         self.flush_resources()

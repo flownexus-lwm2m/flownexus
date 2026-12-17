@@ -10,7 +10,7 @@ from collections.abc import Iterable
 
 from django.db import connection, transaction
 
-from .models import Endpoint, Resource
+from .models import Endpoint, LatestResource, Resource
 from .versions import version_key
 
 _COLUMNS = (
@@ -40,6 +40,21 @@ _UPSERT = """
     WHERE rt.object_id = 3 AND rt.resource_id = 3
         AND changed.instance_id = 0 AND changed.resource_instance_id = -1
 """
+
+
+def prune_instances(endpoint, resource_type, instance_id: int, present: set[int], ts) -> None:
+    """Drop resource instances a full multiResource report no longer lists.
+
+    Only rows older than the report go, so a late cached report cannot remove newer
+    instances. Resource keeps the history.
+    """
+    LatestResource.objects.filter(
+        endpoint=endpoint,
+        resource_type=resource_type,
+        instance_id=instance_id,
+        resource_instance_id__gte=0,
+        timestamp_created__lt=ts,
+    ).exclude(resource_instance_id__in=present).delete()
 
 
 def record(resources: Iterable[Resource]) -> None:
