@@ -27,4 +27,5 @@ for src in "$@"; do
     done
 done
 mkdir -p "$dest"
+chmod 755 "$dest"
 rsync -rc --delete --itemize-changes --chmod=D755,F644 "$tmp/" "$dest/"

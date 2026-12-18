@@ -163,6 +163,8 @@ assert_contains "$work/state/apps/build/Containerfile" "/opt/flownexus-apps/*/"
     || { printf 'FAIL customer app checkouts are missing\n' >&2; exit 1; }
 [ -f "$work/state/apps/lwm2m-models/42769-1_0.xml" ] && [ -f "$work/state/apps/lwm2m-models/42770-1_0.xml" ] \
     || { printf 'FAIL merged LwM2M models are missing\n' >&2; exit 1; }
+[ "$(stat -c '%a' "$work/state/apps/lwm2m-models")" = "755" ] \
+    || { printf 'FAIL merged LwM2M models dir is not world-readable (0755) for non-root containers\n' >&2; exit 1; }
 if run_apps "{\"flownexus_customer_apps\": [{\"repo\": \"$work/repos/app-a\", \"ref\": \"HEAD\"},
     {\"repo\": \"$work/repos/app-c\", \"ref\": \"HEAD\"}]}"; then
     printf 'FAIL duplicate LwM2M model file names were accepted\n' >&2

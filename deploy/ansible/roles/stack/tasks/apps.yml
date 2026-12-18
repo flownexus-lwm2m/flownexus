@@ -29,10 +29,15 @@
 
 - name: Create the customer app directories
   ansible.builtin.file:
-    path: "{{ flownexus_customer_apps_dir }}/{{ item }}"
+    path: "{{ flownexus_customer_apps_dir }}/{{ item.name }}"
     state: directory
-    mode: "0700"
-  loop: [src, build, lwm2m-models]
+    mode: "{{ item.mode }}"
+  loop:
+    - {name: src, mode: "0700"}
+    - {name: build, mode: "0700"}
+    - {name: lwm2m-models, mode: "0755"}
+  loop_control:
+    label: "{{ item.name }}"
 
 - name: Check out the customer apps
   ansible.builtin.git:
