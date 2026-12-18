@@ -135,30 +135,100 @@ class TestAuthentication:
     def test_schema_is_public_and_lists_only_v1(self):
         response = Client().get(f"{BASE}/schema/", HTTP_ACCEPT="application/json")
         assert response.status_code == 200
-        paths = response.json()["paths"]
+        schema = response.json()
+        assert schema["security"] == [{"apiToken": []}]
+        paths = schema["paths"]
+        assert "/api/v1/me/" in paths
         assert "/api/v1/endpoints/{name}/write/" in paths
-        assert not any(p.startswith("/flownexus/") or p.endswith("/schema/") for p in paths)
+        assert not any(
+            p.startswith("/flownexus/") or p.endswith("/schema/") or p in ("/api/", "/api/v1/")
+            for p in paths
+        )
         values = paths["/api/v1/endpoints/{name}/values/"]["get"]
-        assert "cursor" not in {p["name"] for p in values.get("parameters", [])}
+        param_names = {p["name"] for p in values.get("parameters", [])}
+        assert "cursor" not in param_names
+        assert "path" in param_names
+
+    def test_me_returns_token_metadata(self, site):
+        assert Client().get(f"{BASE}/me/").status_code == 401
+        expires = timezone.now().replace(microsecond=0) + timedelta(days=7)
+        raw = issue(site, scope=ApiToken.Scope.READ, expires_at=expires)
+        token = ApiToken.objects.get()
+        for path in (f"{BASE}/me", f"{BASE}/me/"):
+            response = client_for(raw).get(path)
+            assert response.status_code == 200
+            assert response.json() == {
+                "site": site.name,
+                "scope": "read",
+                "name": "test",
+                "prefix": token.prefix,
+                "expires_at": expires.isoformat().replace("+00:00", "Z"),
+            }
+
+    def test_index_and_unknown_api_paths_return_json(self):
+        client = Client()
+        for path in ("/api", "/api/"):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert response.json()["v1"].endswith("/api/v1/")
+            assert response.json()["schema"].endswith("/api/v1/schema/")
+
+        for path in ("/api/v1", "/api/v1/"):
+            response = client.get(path)
+            assert response.status_code == 200
+            body = response.json()
+            assert body["version"] == "1"
+            assert body["schema"].endswith("/api/v1/schema/")
+            assert body["me"].endswith("/api/v1/me/")
+            assert body["endpoints"].endswith("/api/v1/endpoints/")
+
+        for method, path in (
+            ("get", "/api/v1/does-not-exist"),
+            ("post", "/api/v1/does-not-exist"),
+            ("get", "/api/v2/endpoints/"),
+        ):
+            response = getattr(client, method)(path)
+            assert response.status_code == 404
+            assert response["Content-Type"].startswith("application/json")
+            assert response.json() == {"detail": "Not found."}
 
 
 # --- Site boundary and scopes ---
 
 
 class TestPermissions:
-    def test_token_sees_only_its_site(self, api, endpoint):
+    def test_token_sees_only_its_site(self, api, site, endpoint):
         other = EndpointFactory(site=SiteFactory())
         in_default_site = EndpointFactory()
         names = [row["name"] for row in api.get(f"{BASE}/endpoints/").json()["results"]]
         assert names == [endpoint.endpoint]
-        for hidden in (other, in_default_site):
-            assert api.get(f"{BASE}/endpoints/{hidden.endpoint}/").status_code == 404
+        for hidden_name in (other.endpoint, in_default_site.endpoint, "never-existed"):
+            response = api.get(f"{BASE}/endpoints/{hidden_name}/")
+            assert response.status_code == 404
+            assert response.json() == {
+                "detail": f"Endpoint {hidden_name} not found in site {site.name!r}."
+            }
             response = api.post(
-                f"{BASE}/endpoints/{hidden.endpoint}/write",
+                f"{BASE}/endpoints/{hidden_name}/write",
                 {"path": "/3/0/14", "value": "x"},
                 content_type="application/json",
             )
             assert response.status_code == 404
+
+    def test_unknown_query_params_return_400(self, api, endpoint):
+        assert Client().get(f"{BASE}/endpoints/", {"search": "x"}).status_code == 401
+        for path, params, bad in (
+            (f"{BASE}/me/", {"site": "x"}, "site"),
+            (f"{BASE}/endpoints/", {"search": "x"}, "search"),
+            (f"{BASE}/endpoints/{endpoint.endpoint}/", {"limit": "1"}, "limit"),
+            (f"{BASE}/endpoints/{endpoint.endpoint}/values/", {"limit": "1"}, "limit"),
+            (f"{BASE}/endpoints/{endpoint.endpoint}/history/", {"start": "2026-01-01"}, "start"),
+            (f"{BASE}/endpoints/{endpoint.endpoint}/events/", {"path": "/3"}, "path"),
+            (f"{BASE}/endpoints/{endpoint.endpoint}/operations/", {"state": "queued"}, "state"),
+        ):
+            response = api.get(path, params)
+            assert response.status_code == 400, path
+            assert response.json() == {bad: ["Unknown query parameter."]}
 
     def test_read_scope_cannot_write(self, site, endpoint, types, no_dispatch):
         client = client_for(issue(site, scope=ApiToken.Scope.READ))
@@ -302,6 +372,27 @@ class TestData:
         assert rows[2]["type"] == "float"
         assert rows[2]["name"] == "temperature"
 
+    def test_values_filters_single_and_multiple_paths(self, api, endpoint, types):
+        ResourceFactory(endpoint=endpoint, resource_type=types["temperature"], float_value=2.0)
+        ResourceFactory(
+            endpoint=endpoint, resource_type=types["temperature"], instance_id=1, float_value=3.0
+        )
+        ResourceFactory(endpoint=endpoint, resource_type=types["opaque"], binary_value=b"\x01")
+        ResourceFactory(endpoint=endpoint, resource_type=types["flag"], int_value=1)
+        url = f"{BASE}/endpoints/{endpoint.endpoint}/values/"
+
+        assert [r["path"] for r in api.get(url, {"path": "/3303"}).json()] == [
+            "/3303/0/5700",
+            "/3303/1/5700",
+        ]
+        assert [r["path"] for r in api.get(url, {"path": "/3303/0/5700,/1/0/6"}).json()] == [
+            "/1/0/6",
+            "/3303/0/5700",
+        ]
+        repeated = api.get(f"{url}?path=/3303/1/5700&path=/3/0/99").json()
+        assert [r["path"] for r in repeated] == ["/3/0/99", "/3303/1/5700"]
+        assert api.get(url, {"path": "/3303/0/5700,invalid"}).status_code == 400
+
     def test_history_filters_path_and_window(self, api, endpoint, types):
         now = timezone.now().replace(microsecond=0)
         for minutes, value in ((30, 1.0), (20, 2.0), (10, 3.0)):
@@ -320,6 +411,18 @@ class TestData:
         everything = api.get(url).json()["results"]
         assert len(everything) == 4
         assert everything[0]["path"] == "/3/0/14"
+
+    def test_history_filters_multiple_paths(self, api, endpoint, types):
+        ResourceFactory(endpoint=endpoint, resource_type=types["temperature"], float_value=1.0)
+        ResourceFactory(endpoint=endpoint, resource_type=types["utc_offset"], str_value="+01:00")
+        ResourceFactory(endpoint=endpoint, resource_type=types["flag"], int_value=1)
+        url = f"{BASE}/endpoints/{endpoint.endpoint}/history/"
+
+        comma = api.get(url, {"path": "/3303/0/5700,/1/0/6"}).json()["results"]
+        assert {r["path"] for r in comma} == {"/3303/0/5700", "/1/0/6"}
+        repeated = api.get(f"{url}?path=/3303&path=/3/0/14").json()["results"]
+        assert {r["path"] for r in repeated} == {"/3303/0/5700", "/3/0/14"}
+        assert api.get(url, {"path": "/3303,not-a-path"}).status_code == 400
 
     @pytest.mark.parametrize(
         "params",

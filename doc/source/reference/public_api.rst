@@ -8,26 +8,38 @@ Public Device API
 
 .. meta::
    :description: Use the flownexus public device API at /api/v1/ to read
-      endpoint data, history, and values, and to send LwM2M read, write, and
-      execute operations.
+      endpoint data, history, and values, and to send LwM2M write and execute
+      operations.
 
 The public device API at ``/api/v1/`` lets customer integrations, scripts,
-and AI agents read endpoint data and send LwM2M operations. The interactive
-reference is :doc:`public_api_redoc`; Django serves the same OpenAPI schema at
-``/api/v1/schema/`` without authentication.
+and AI agents read endpoint data and send Lightweight M2M (LwM2M) operations.
+The interactive reference is :doc:`public_api_redoc`. ``GET /api/``,
+``GET /api/v1/``, and ``GET /api/v1/schema/`` work without authentication:
+``/api/`` and ``/api/v1/`` return JSON entry-point links, and
+``/api/v1/schema/`` serves the OpenAPI schema. Unmatched paths under ``/api/``
+return JSON ``404``.
 
 Authentication
 --------------
 
-Each request needs a site API token in the ``Authorization`` header:
+Each request needs a site API token in the ``Authorization`` header. Scripts
+and agents conventionally read the token from ``FLOWNEXUS_API_TOKEN``:
 
 .. code-block:: console
 
-   $ curl -H "Authorization: Bearer fnx_..." \
+   $ curl -H "Authorization: Bearer ${FLOWNEXUS_API_TOKEN}" \
+       https://dashboard.example.com/api/v1/me/
+   $ curl -H "Authorization: Bearer ${FLOWNEXUS_API_TOKEN}" \
        https://dashboard.example.com/api/v1/endpoints/
 
 - A token belongs to one site. It sees only the endpoints of that site, and
-  the API answers ``404`` for all other endpoints.
+  the API answers ``404`` naming the token's site (for example
+  ``Endpoint ... not found in site 'Private'.``) whether an endpoint does not
+  exist or belongs to another site. Call ``GET /api/v1/me/`` to inspect a
+  token's site, scope, prefix, and expiry.
+- Newly registered devices join the ``Default`` site (see
+  :ref:`access-control`). To inspect a new device via the API, use a token for
+  ``Default`` or transfer the device to the token's site first.
 - The scope ``read`` allows all ``GET`` routes. The scope ``read+write``
   also allows ``write`` and ``execute``; with ``read`` they return ``403``.
 - Django stores only the SHA-256 hash and the first 12 characters (prefix) of a
@@ -39,8 +51,11 @@ Each request needs a site API token in the ``Authorization`` header:
   (``auth.api_token_rejected``), and each queued operation with the actor
   ``token:<prefix>``.
 
-Create a token in the Django admin (**API tokens**, the token shows once after
-saving) or with the CLI, which prints only the token:
+Site Admins and Global Admins create and revoke tokens in the fleet UI under
+**Settings → API tokens** (``/fleet/settings/tokens/``) after selecting a
+site. Global Admins can also create tokens in Django admin (**API tokens**,
+the token shows once after saving) or with the CLI, which prints only the
+token:
 
 .. code-block:: console
 
@@ -64,26 +79,34 @@ optional.
 
    * - Route
      - Result
+   * - ``GET /api/v1/``
+     - API version and links to ``schema``, ``me``, and ``endpoints`` (no
+       authentication).
+   * - ``GET /api/v1/me/``
+     - Site, scope, name, prefix, and expiry of the authenticated token.
    * - ``GET /api/v1/endpoints/``
      - Endpoints of the site, ordered by name. Optional ``q``, ``state``,
        ``fw``, ``sort`` (see :ref:`ref-public-api-endpoint-list`).
    * - ``GET /api/v1/endpoints/{name}/``
      - One endpoint, with ``reachability``.
    * - ``GET /api/v1/endpoints/{name}/values/``
-     - Newest value of each resource (instance).
+     - Newest value of each resource (instance). Optional ``path`` (repeatable
+       or comma-separated path prefixes).
    * - ``GET /api/v1/endpoints/{name}/history/``
-     - Stored values, newest first. Optional ``path`` (any path prefix,
-       for example ``/3303`` or ``/3303/0/5700``), ``from``, ``to``.
+     - Stored values, newest first. Optional ``path`` (repeatable or
+       comma-separated path prefixes, for example ``/3303`` or
+       ``/3303/0/5700,/3323/0/5700``), ``from``, ``to``.
    * - ``GET /api/v1/endpoints/{name}/events/``
-     - Events (one LwM2M Send or read each) with their values, newest first.
-       Optional ``from``, ``to``.
-   * - ``POST /api/v1/endpoints/{name}/write``
+     - Events (one LwM2M Send or read each), newest first, with ``id``,
+       ``type``, ``time``, and ``resources``. ``type`` is the object ID (the
+       first object ID for a multi-object Send). Optional ``from``, ``to``.
+   * - ``POST /api/v1/endpoints/{name}/write/``
      - Queue a write: ``{"path": "/3/0/14", "value": "+02:00"}``.
-   * - ``POST /api/v1/endpoints/{name}/execute``
+   * - ``POST /api/v1/endpoints/{name}/execute/``
      - Queue an execute: ``{"path": "/3/0/4"}``.
    * - ``GET /api/v1/endpoints/{name}/operations/``
-     - Operations, newest first, including FOTA operations. Optional
-       ``status``.
+     - Operations, newest first, including Firmware Over-the-Air (FOTA)
+       operations. Optional ``status``.
    * - ``GET /api/v1/endpoints/{name}/operations/{id}/``
      - One operation.
 
@@ -97,13 +120,22 @@ Values
 Each value has ``path``, ``name``, ``type``, ``value``, and
 ``timestamp``. The JSON type of ``value`` follows ``type``:
 
-- ``float``, ``integer``, ``time``: number. ``time`` is the stored integer.
+- ``float``, ``integer``, ``unsigned_integer``, ``time``: number. ``time`` is
+  an integer in epoch milliseconds (converted from LwM2M seconds by Leshan).
 - ``boolean``: ``true`` or ``false``.
-- ``string``: string.
+- ``string``, ``objlnk``, ``corelink``: string (``objlnk`` uses
+  ``"<object id>:<instance id>"``).
 - ``opaque``: hex string.
 
 A write takes the same JSON types. A boolean also accepts ``0``, ``1``,
-``"true"``, and ``"false"``.
+``"true"``, and ``"false"``. Writes to ``objlnk`` and ``corelink`` resources
+are rejected with ``400``.
+
+``values/`` and ``history/`` also include internal registration lifecycle
+records under object ``10240`` (``/10240/0/0`` ``ep_registered``,
+``/10240/0/1`` ``ep_unregistered``, and ``/10240/0/2``
+``ep_registration_update``) as epoch-millisecond integers (see
+:ref:`ref-lwm2m-types`).
 
 Pagination
 ----------
@@ -154,9 +186,10 @@ derives it from the registration data that Leshan forwards (see
 - ``online``: all other registered endpoints.
 
 Without lifetime and binding mode (registrations from an older Leshan) the
-state is only ``online`` or ``offline``. ``last_seen_at`` is the last
-registration, update, or data from the endpoint; Django updates it at most
-every 5 s.
+state is only ``online`` or ``offline``. ``last_registration_at`` records the
+time of the newest registration, registration update, or deregistration event.
+``last_seen_at`` is the last registration, update, or data from the endpoint;
+Django updates it at most every 5 s.
 
 Operations
 ----------
@@ -184,4 +217,5 @@ Errors
 
 Errors use the Django REST Framework format: ``{"detail": "..."}``, or for
 ``400`` an object with one list of messages per field, for example
-``{"path": ["Unknown resource /3/0/99."]}``.
+``{"path": ["Unknown resource /3/0/99."]}``. Unknown query parameters return
+``400`` (for example ``{"search": ["Unknown query parameter."]}``).

@@ -10,6 +10,13 @@ from drf_spectacular.settings import patched_settings
 from drf_spectacular.utils import extend_schema
 from drf_spectacular.views import SpectacularAPIView
 
+
+def add_top_level_security(result, generator, request, public):
+    """Declare apiToken at the document root as well as per operation."""
+    result["security"] = [{"apiToken": []}]
+    return result
+
+
 PUBLIC_SCHEMA_SETTINGS = {
     "TITLE": "flownexus Device API",
     "DESCRIPTION": (
@@ -19,6 +26,10 @@ PUBLIC_SCHEMA_SETTINGS = {
     ),
     "VERSION": "1",
     "PREPROCESSING_HOOKS": [],
+    "POSTPROCESSING_HOOKS": [
+        "drf_spectacular.hooks.postprocess_schema_enums",
+        "api.schema.add_top_level_security",
+    ],
 }
 
 

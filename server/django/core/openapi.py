@@ -6,5 +6,9 @@
 
 
 def exclude_public_api(endpoints):
-    """Keep /api/v1/ out of the internal schema; api.schema builds its own."""
-    return [endpoint for endpoint in endpoints if not endpoint[0].startswith("/api/")]
+    """Keep /api/ out of the internal schema; api.schema builds its own."""
+    return [
+        endpoint
+        for endpoint in endpoints
+        if endpoint[0] != "/api" and not endpoint[0].startswith("/api/")
+    ]

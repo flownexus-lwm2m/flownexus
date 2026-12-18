@@ -21,6 +21,7 @@ def route(pattern: str, view, name: str):
 
 
 v1 = [
+    route("me", views.MeView, "me"),
     route("endpoints", views.EndpointListView, "endpoint-list"),
     route(f"endpoints/{NAME}", views.EndpointDetailView, "endpoint-detail"),
     route(f"endpoints/{NAME}/values", views.LatestValuesView, "endpoint-values"),
@@ -38,4 +39,9 @@ v1 = [
 ]
 
 app_name = "api"
-urlpatterns = [re_path(r"^api/v1/", include(v1))]
+urlpatterns = [
+    re_path(r"^api/?$", login_not_required(views.ApiRootView.as_view()), name="api-root"),
+    re_path(r"^api/v1/?$", login_not_required(views.V1IndexView.as_view()), name="v1-index"),
+    re_path(r"^api/v1/", include(v1)),
+    re_path(r"^api/", login_not_required(views.NotFoundView.as_view()), name="api-not-found"),
+]

@@ -11,9 +11,20 @@ from rest_framework import serializers
 from sensordata import services
 
 VALUE_HELP = (
-    "Value by resource type: number (integer, float, time), boolean, string, "
+    "Value by resource type: number (integer, unsigned_integer, float, "
+    "or time as epoch milliseconds), boolean, string (string, objlnk, corelink), "
     "or hex string (opaque); null for executable resources."
 )
+
+
+class TokenInfoSerializer(serializers.Serializer):
+    site = serializers.CharField(source="site.name", help_text="Site the token is scoped to")
+    scope = serializers.CharField(help_text="read or read+write")
+    name = serializers.CharField(help_text="Human-readable label of the token")
+    prefix = serializers.CharField(help_text="Public token prefix used in lists and audit logs")
+    expires_at = serializers.DateTimeField(
+        allow_null=True, help_text="Expiry time in UTC, or null if non-expiring"
+    )
 
 
 class EndpointSerializer(serializers.Serializer):
@@ -26,7 +37,9 @@ class EndpointSerializer(serializers.Serializer):
     lifetime = serializers.IntegerField(allow_null=True, help_text="Registration lifetime (s)")
     binding_mode = serializers.CharField(help_text="LwM2M binding letters; Q = queue mode")
     last_registration_at = serializers.DateTimeField(
-        source="last_registration_event_at", allow_null=True
+        source="last_registration_event_at",
+        allow_null=True,
+        help_text="Time of the last registration, registration update, or deregistration event",
     )
     last_seen_at = serializers.DateTimeField(allow_null=True)
     firmware_version = serializers.CharField(
@@ -41,7 +54,9 @@ class ResourceValueSerializer(serializers.Serializer):
     path = serializers.SerializerMethodField(help_text="LwM2M path, e.g. /3303/0/5700")
     name = serializers.CharField(source="resource_type.name")
     type = serializers.SerializerMethodField(
-        help_text="float, integer, time, boolean, string, or opaque"
+        help_text=(
+            "float, integer, unsigned_integer, time, boolean, string, opaque, objlnk, or corelink"
+        )
     )
     value = serializers.SerializerMethodField(help_text=VALUE_HELP)
     timestamp = serializers.DateTimeField(source="timestamp_created")
@@ -58,7 +73,10 @@ class ResourceValueSerializer(serializers.Serializer):
 
 class EventSerializer(serializers.Serializer):
     id = serializers.IntegerField()
-    type = serializers.CharField(source="event_type")
+    type = serializers.CharField(
+        source="event_type",
+        help_text="Object ID of the event (first object ID for multi-object Sends)",
+    )
     time = serializers.DateTimeField()
     resources = ResourceValueSerializer(many=True)
 

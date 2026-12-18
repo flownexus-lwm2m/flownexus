@@ -6,18 +6,21 @@
 
 from datetime import UTC
 
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import exceptions, status
 from rest_framework.response import Response
+from rest_framework.settings import api_settings
 from rest_framework.views import APIView
 
 from sensordata import services
 from sensordata.pagination import Listing
 
 from .authentication import ApiTokenAuthentication, HasApiToken
+from .models import ApiToken
 from .pagination import CursorPagination
 from .serializers import (
     EndpointSerializer,
@@ -25,7 +28,17 @@ from .serializers import (
     ExecuteRequestSerializer,
     OperationSerializer,
     ResourceValueSerializer,
+    TokenInfoSerializer,
     WriteRequestSerializer,
+)
+
+PATH_FILTER = OpenApiParameter(
+    "path",
+    str,
+    description=(
+        "LwM2M path prefix filter, e.g. /3303 or /3303/0/5700. "
+        "Repeat or comma-separate for multiple paths."
+    ),
 )
 
 TIME_WINDOW = [
@@ -48,18 +61,82 @@ def _parse_time(request, name: str):
     return value
 
 
+def _parse_paths(request) -> list[str]:
+    raw_values = request.query_params.getlist("path")
+    return [part.strip() for raw in raw_values for part in raw.split(",") if part.strip()]
+
+
+def _link(request, name: str) -> str:
+    return f"{request.build_absolute_uri(reverse(name)).rstrip('/')}/"
+
+
+@extend_schema(exclude=True)
+class ApiRootView(APIView):
+    authentication_classes = []
+    permission_classes = []
+
+    def get(self, request):
+        return Response(
+            {"v1": _link(request, "api:v1-index"), "schema": _link(request, "api:schema")}
+        )
+
+
+@extend_schema(exclude=True)
+class V1IndexView(APIView):
+    authentication_classes = []
+    permission_classes = []
+
+    def get(self, request):
+        return Response(
+            {
+                "version": "1",
+                "schema": _link(request, "api:schema"),
+                "me": _link(request, "api:me"),
+                "endpoints": _link(request, "api:endpoint-list"),
+            }
+        )
+
+
+@extend_schema(exclude=True)
+class NotFoundView(APIView):
+    authentication_classes = []
+    permission_classes = []
+
+    def _not_found(self, request, *args, **kwargs):
+        raise exceptions.NotFound()
+
+    get = post = put = patch = delete = head = options = _not_found
+
+
 class ApiView(APIView):
     authentication_classes = [ApiTokenAuthentication]
     permission_classes = [HasApiToken]
-    pagination_class = CursorPagination
+    pagination_class = None
+    allowed_query_params: frozenset[str] = frozenset()
 
     @property
     def principal(self) -> services.Principal:
         return self.request.auth.principal()
 
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        allowed = set(self.allowed_query_params)
+        if self.pagination_class is not None:
+            allowed.update(("limit", "cursor"))
+        if api_settings.URL_FORMAT_OVERRIDE:
+            allowed.add(api_settings.URL_FORMAT_OVERRIDE)
+        unknown = sorted(set(request.query_params) - allowed)
+        if unknown:
+            raise exceptions.ValidationError(
+                {name: ["Unknown query parameter."] for name in unknown}
+            )
+
     def handle_exception(self, exc):
         if isinstance(exc, services.NotFound):
-            exc = exceptions.NotFound(str(exc))
+            detail = str(exc)
+            if isinstance(self.request.auth, ApiToken) and detail.startswith("Endpoint "):
+                detail = f"{detail.rstrip('.')} in site {self.request.auth.site.name!r}."
+            exc = exceptions.NotFound(detail)
         elif isinstance(exc, services.PermissionDenied):
             exc = exceptions.PermissionDenied(str(exc))
         elif isinstance(exc, services.InvalidRequest):
@@ -73,7 +150,20 @@ class ApiView(APIView):
         return paginator.get_paginated_response(data)
 
 
+class MeView(ApiView):
+    @extend_schema(
+        operation_id="me",
+        description="Site, scope, and metadata of the authenticated API token.",
+        responses=TokenInfoSerializer,
+    )
+    def get(self, request):
+        return Response(TokenInfoSerializer(request.auth).data)
+
+
 class EndpointListView(ApiView):
+    pagination_class = CursorPagination
+    allowed_query_params = frozenset({"q", "state", "fw", "sort"})
+
     @extend_schema(
         operation_id="endpoints_list",
         description="Endpoints of the token's site. A cursor is valid only for its sort.",
@@ -97,40 +187,45 @@ class EndpointListView(ApiView):
 
 
 class EndpointDetailView(ApiView):
-    @extend_schema(operation_id="endpoints_retrieve", responses=EndpointSerializer)
+    @extend_schema(
+        operation_id="endpoints_retrieve",
+        description="Endpoint in the token's site; returns 404 if absent or in another site.",
+        responses=EndpointSerializer,
+    )
     def get(self, request, name):
         endpoint = services.get_endpoint(self.principal, name)
         return Response(EndpointSerializer(endpoint).data)
 
 
 class LatestValuesView(ApiView):
-    pagination_class = None
+    allowed_query_params = frozenset({"path"})
 
     @extend_schema(
         operation_id="endpoints_values_latest",
         description="Newest value of each resource the endpoint has reported.",
+        parameters=[PATH_FILTER],
         responses=ResourceValueSerializer(many=True),
     )
     def get(self, request, name):
-        values = services.latest_values(self.principal, name)
+        values = services.latest_values(self.principal, name, path=_parse_paths(request))
         return Response(ResourceValueSerializer(values, many=True).data)
 
 
 class HistoryView(ApiView):
+    pagination_class = CursorPagination
+    allowed_query_params = frozenset({"path", "from", "to"})
+
     @extend_schema(
         operation_id="endpoints_history",
-        description="Stored values, newest first, optionally below an LwM2M path.",
-        parameters=[
-            OpenApiParameter("path", str, description="LwM2M path filter, e.g. /3303/0/5700"),
-            *TIME_WINDOW,
-        ],
+        description="Stored values, newest first, optionally below LwM2M paths.",
+        parameters=[PATH_FILTER, *TIME_WINDOW],
         responses=ResourceValueSerializer(many=True),
     )
     def get(self, request, name):
         values = services.resource_history(
             self.principal,
             name,
-            path=request.query_params.get("path"),
+            path=_parse_paths(request),
             start=_parse_time(request, "from"),
             end=_parse_time(request, "to"),
         )
@@ -138,6 +233,9 @@ class HistoryView(ApiView):
 
 
 class EventListView(ApiView):
+    pagination_class = CursorPagination
+    allowed_query_params = frozenset({"from", "to"})
+
     @extend_schema(
         operation_id="endpoints_events",
         description="Events (one LwM2M Send or read) with their values, newest first.",
@@ -186,6 +284,9 @@ class ExecuteView(ApiView):
 
 
 class OperationListView(ApiView):
+    pagination_class = CursorPagination
+    allowed_query_params = frozenset({"status"})
+
     @extend_schema(
         operation_id="endpoints_operations_list",
         description="Operations of the endpoint, newest first, including FOTA operations.",

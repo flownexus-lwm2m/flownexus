@@ -14,7 +14,7 @@ path, never by row ID.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -494,18 +494,32 @@ def _time_window(queryset: QuerySet, field: str, start: datetime | None, end: da
     return queryset
 
 
-def latest_values(principal: Principal, name: str) -> QuerySet[LatestResource]:
+def _path_filter(path: str | Iterable[str] | None) -> Q | None:
+    if not path:
+        return None
+    items = [path] if isinstance(path, str) else list(path)
+    if not items:
+        return None
+    query = Q()
+    for raw in items:
+        query |= LwM2MPath.parse(raw).resource_filter()
+    return query
+
+
+def latest_values(
+    principal: Principal, name: str, *, path: str | Iterable[str] | None = None
+) -> QuerySet[LatestResource]:
     """Return the newest value of each resource (instance) of an endpoint, by path."""
     endpoint = get_endpoint(principal, name)
-    return (
-        LatestResource.objects.filter(endpoint=endpoint)
-        .select_related("resource_type")
-        .order_by(
-            "resource_type__object_id",
-            "instance_id",
-            "resource_type__resource_id",
-            "resource_instance_id",
-        )
+    rows = LatestResource.objects.filter(endpoint=endpoint)
+    path_query = _path_filter(path)
+    if path_query is not None:
+        rows = rows.filter(path_query)
+    return rows.select_related("resource_type").order_by(
+        "resource_type__object_id",
+        "instance_id",
+        "resource_type__resource_id",
+        "resource_instance_id",
     )
 
 
@@ -528,15 +542,16 @@ def resource_history(
     principal: Principal,
     name: str,
     *,
-    path: str | None = None,
+    path: str | Iterable[str] | None = None,
     start: datetime | None = None,
     end: datetime | None = None,
 ) -> QuerySet[Resource]:
-    """Return stored values of an endpoint, optionally below an LwM2M path, newest first."""
+    """Return stored values of an endpoint, optionally below LwM2M paths, newest first."""
     endpoint = get_endpoint(principal, name)
     rows = Resource.objects.filter(endpoint=endpoint)
-    if path:
-        rows = rows.filter(LwM2MPath.parse(path).resource_filter())
+    path_query = _path_filter(path)
+    if path_query is not None:
+        rows = rows.filter(path_query)
     rows = _time_window(rows, "timestamp_created", start, end)
     return rows.select_related("resource_type").order_by("-timestamp_created")
 
