@@ -1,0 +1,14 @@
+component horizontal
+size medium
+
+block repo col=0 row=0 : Your App Repo | Django app | optional XML models
+
+node server col=1 : flownexus {
+  component app col=0 row=0 : Customer App | /apps/<slug>/
+  component fleet col=0 row=1 : Fleet UI | /fleet/
+  component core col=1 row=0 : Core Platform | auth, sites, DB, Leshan
+}
+
+uses repo -> app : flownexus.apps
+uses app -> core : ORM & services
+uses fleet -> core
