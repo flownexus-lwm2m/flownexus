@@ -115,7 +115,7 @@ always stream their output.
      - Scope
    * - ``make checks``
      - Mirrors the CI ``checks`` job: ``test-unit``, ``test-browser``,
-       ``compliance``, ``docs-html``, and ``deploy-test``.
+       ``compliance``, ``check-deploy``, ``docs-html``, and ``deploy-test``.
    * - ``make system-test``
      - Mirrors CI ``zephyr-build`` and ``system-test``: ``checkpatch``,
        ``test-sim`` (twister builds all native_sim scenarios), container image
@@ -125,6 +125,10 @@ always stream their output.
    * - ``make compliance``
      - Runs ``ruff check``, ``ruff format --check``, and ``gitlint`` on local
        commits.
+   * - ``make check-deploy``
+     - Runs ``manage.py check --deploy --fail-level WARNING`` with
+       ``DJANGO_DEBUG=False`` and dummy secrets. The HSTS and HTTPS
+       redirect checks are silenced because nginx handles both.
    * - ``make checkpatch``
      - Runs Zephyr ``checkpatch.pl`` on ``devtools/zephyr/client/src/*``
        (requires ``../zephyr``).

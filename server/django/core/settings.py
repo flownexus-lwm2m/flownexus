@@ -81,6 +81,9 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
 
+# nginx sends HSTS and redirects HTTP to HTTPS
+SILENCED_SYSTEM_CHECKS = ["security.W004", "security.W008"]
+
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(

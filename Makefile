@@ -59,7 +59,7 @@ LESHAN_IMAGE := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image)
 IMAGES := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image django-image valkey-image)
 
 .PHONY: test-all checks system-test \
-	test-django test-browser translations check-translations test-db-up test-db-down test-leshan test-unit compliance docs docs-html docs-generate deploy-test \
+	test-django test-browser translations check-translations test-db-up test-db-down test-leshan test-unit compliance check-deploy docs docs-html docs-generate deploy-test \
 	checkpatch build-native_sim test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
 	doc run-mock run-mock-multi-site run-fleet-sim run-native_sim vendor-frontend server-build server-run \
@@ -71,7 +71,7 @@ IMAGES := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image django-image valkey-im
 test-all: checks system-test
 
 # ci.yml (checks job): everything that needs only the source checkout
-checks: check-translations test-unit test-browser compliance docs-html deploy-test
+checks: check-translations test-unit test-browser compliance check-deploy docs-html deploy-test
 
 # ci.yml (zephyr-build + system-test jobs): client checks, images, contract and E2E
 system-test: checkpatch test-sim test-contract image-smoke-test test-e2e
@@ -142,6 +142,13 @@ compliance:
 	uv run --group dev ruff check . && \
 	uv run --group dev ruff format --check . \
 	$(if $(GITLINT_RANGE),&& uv run --group dev gitlint --commits "$(GITLINT_RANGE)")
+
+# Run Django's deployment checks against production settings with dummy secrets
+check-deploy:
+	cd server/django && DJANGO_DEBUG=False DJANGO_ALLOWED_HOSTS=dashboard.example.org \
+		DJANGO_SECRET_KEY=check-deploy-dummy-secret-key-0123456789abcdefghijklmnop \
+		FLOWNEXUS_LESHAN_TOKEN=check-deploy POSTGRES_PASSWORD=check-deploy \
+		uv run python manage.py check --deploy --fail-level WARNING
 
 # Build the documentation as HTML
 docs-html: docs-generate

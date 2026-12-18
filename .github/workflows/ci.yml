@@ -113,6 +113,9 @@ jobs:
           fi
           make compliance GITLINT_RANGE="$range"
 
+      - name: Run Django deployment checks
+        run: make check-deploy
+
       - name: Build documentation
         run: make docs-html
 
