@@ -42,7 +42,8 @@
           <a href="https://docs.flownexus.org/">Docs</a>
           <a href="https://docs.flownexus.org/reference/public_api_redoc.html">API</a>
           <a href="https://github.com/flownexus-lwm2m/flownexus">GitHub</a>
-          <a class="btn" href="https://dashboard.flownexus.org">Demo</a>
+          <a class="btn btn-ghost" href="https://dashboard.flownexus.org/apps/waterlevel/">App demo</a>
+          <a class="btn" href="https://dashboard.flownexus.org/fleet/">Fleet demo</a>
         </nav>
       </div>
     </header>
@@ -63,11 +64,28 @@
             <a class="btn btn-lg" href="#quickstart">Run it locally</a>
             <a class="btn btn-lg btn-ghost" href="https://docs.flownexus.org/">Documentation</a>
           </div>
-          <figure class="shot">
-            <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:8000/fleet/endpoints/urn:imei:14/</span></div>
-            <img src="assets/endpoint_detail.webp" width="1440" height="900"
-                 alt="Endpoint detail page of the fleet UI: registration, device information, and latest sensor values with their LwM2M paths"/>
-          </figure>
+          <div class="shot-block">
+            <div class="shot-head">
+              <span class="shot-label">Fleet UI</span>
+              <span class="shot-desc">Manage devices, telemetry, operations, and firmware updates</span>
+            </div>
+            <figure class="shot">
+              <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:8000/fleet/endpoints/urn:imei:14/</span></div>
+              <img src="assets/endpoint_detail.webp" width="1440" height="900"
+                   alt="Endpoint detail page of the fleet UI: registration, device information, and latest sensor values with their LwM2M paths"/>
+            </figure>
+          </div>
+          <div class="shot-block shot-block-app">
+            <div class="shot-head">
+              <span class="shot-label">Example customer app · Waterlevel Monitor</span>
+              <span class="shot-desc">Custom domain UI built on flownexus · <a href="https://github.com/flownexus-lwm2m/waterlevel_monitor">Source on GitHub</a></span>
+            </div>
+            <a class="shot shot-link" href="https://dashboard.flownexus.org/apps/waterlevel/" aria-label="Open Waterlevel Monitor example customer app demo">
+              <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:8000/apps/waterlevel/</span></div>
+              <img src="assets/waterlevel_overview.webp" width="1280" height="540"
+                   alt="Waterlevel Monitor example customer app showing two tanks with fill gauges, 24-hour trends, and custom blue theme"/>
+            </a>
+          </div>
         </div>
       </section>
 

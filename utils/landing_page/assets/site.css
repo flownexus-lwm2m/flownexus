@@ -109,13 +109,40 @@ h1 { font-size: clamp(2.1rem, 4.5vw, 3.1rem); line-height: 1.1; letter-spacing: 
 .lead { font-size: 1.125rem; color: var(--text-muted); max-width: 44rem; margin: 0 auto 2rem; }
 .actions { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; }
 
+.shot-block { margin: 3.5rem auto 0; text-align: left; }
+.shot-block-app { max-width: 54rem; margin-top: 2.75rem; }
+.shot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.65rem;
+}
+.shot-label {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.shot-desc { font-size: 0.9rem; color: var(--text-muted); }
 .shot {
-  margin: 3.5rem 0 0;
+  display: block;
+  margin: 0;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 64px -24px oklch(0% 0 0 / 0.25), 0 0 0 6px oklch(100% 0 0 / 0.6);
   overflow: hidden;
+}
+.shot-link {
+  text-decoration: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.shot-link:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 28px 68px -22px oklch(0% 0 0 / 0.3), 0 0 0 6px oklch(100% 0 0 / 0.8);
+  text-decoration: none;
 }
 .shot img { display: block; width: 100%; height: auto; }
 .shot-bar, .term-bar { display: flex; align-items: center; gap: 0.4rem; padding: 0.6rem 0.9rem; }
@@ -257,4 +284,8 @@ h3 { font-size: 1.05rem; margin: 0; }
   .nav nav { gap: 1rem; }
   .hero { padding-top: 2.5rem; }
   .section { padding-top: 4rem; }
+}
+
+@media (max-width: 560px) {
+  .nav nav a[href*="public_api"], .nav nav a[href*="github.com"] { display: none; }
 }
