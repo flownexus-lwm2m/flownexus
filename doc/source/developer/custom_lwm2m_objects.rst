@@ -26,9 +26,16 @@ Add an Object to a Deployment
 
 1. Write the XML file in the format of the OMA LwM2M registry (``LWM2M.xsd``).
    Use one file per object. Take an Object ID from the range that the OMA
-   registry gives for your use, for example the vendor-specific range
-   ``10241``–``32768`` for private objects. Object ID ``10240`` is
-   reserved for flownexus registration events.
+   registry gives for your use (LwM2M Core, table D.2.1-1):
+
+   - ``10241``–``32768``: objects that vendors or individuals register
+     with OMNA.
+   - ``32769``–``42768``: private objects in a block that a company
+     reserves with OMNA. OMNA does not publish these objects.
+   - ``42769``–``42800``: test objects. Do not use them in production,
+     because other objects can use the same IDs.
+
+   Object ID ``10240`` is reserved for flownexus registration events.
 2. Put the file in a directory on the host and make the directory available
    to the Django and Leshan containers, for example with a bind mount or in a
    customer image.
