@@ -9,12 +9,15 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, os.path.abspath("_ext"))
 
 project = "flownexus"
 
@@ -28,6 +31,7 @@ except subprocess.CalledProcessError as e:
 release = version
 
 extensions = [
+    "bento_slides",
     "mgram.sphinx",
     "sphinx_copybutton",
     "sphinx_llm.txt",
