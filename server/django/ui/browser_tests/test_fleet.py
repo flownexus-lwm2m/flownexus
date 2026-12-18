@@ -450,6 +450,7 @@ def test_firmware_updates_start_and_cancel_under_strict_csp(
 
     expect(page).to_have_url(url)
     expect(page.locator("#ui-toasts")).to_contain_text("Update of alpha to v1.2.0 started.")
+    page.wait_for_load_state("load")
     page.get_by_role("button", name="Cancel update of alpha to v1.2.0").click()
     cancel = page.get_by_role("dialog", name="Cancel the update?")
     expect(cancel).to_contain_text("alpha")
