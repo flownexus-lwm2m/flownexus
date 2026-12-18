@@ -277,7 +277,7 @@ pass 3:1 on the card in both themes.
   into "Other" only if at least 2 categories are left over.
 - Always show a legend with labels and counts; color is never the only key.
 
-Chart.js reads the tokens through `getComputedStyle`; hatching needs a
+A canvas chart reads the tokens through `getComputedStyle`; hatching needs a
 canvas pattern built from `--fnx-chart-unknown`.
 
 ## Neutral surfaces

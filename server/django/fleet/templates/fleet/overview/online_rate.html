@@ -3,8 +3,8 @@
 
 {% block widget_body %}
 <div class="fnx-widget-tools">
-  <nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Time range' %}">
-    {% for range in widget.ranges %}<a class="nav-link{% if range.active %} active{% endif %}" href="{{ range.url }}"{% if range.active %} aria-current="page"{% endif %}>{{ range.label }}</a>{% endfor %}
+  <nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Time range' %}" hx-target="#ov-live" hx-select="#ov-live" hx-swap="outerHTML" hx-push-url="true">
+    {% for range in widget.ranges %}<a class="nav-link{% if range.active %} active{% endif %}" href="{{ range.url }}" hx-get="{{ range.url }}"{% if range.active %} aria-current="page"{% endif %}>{{ range.label }}</a>{% endfor %}
   </nav>
 </div>
 {% if widget.chart %}

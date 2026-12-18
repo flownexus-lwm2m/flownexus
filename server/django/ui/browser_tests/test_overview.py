@@ -369,7 +369,23 @@ def test_firmware_trend_shows_area_chart_under_strict_csp(
 
     page.goto(url)
 
-    chart = page.locator('[data-widget="firmware"] .fnx-area-svg')
-    expect(chart).to_be_visible()
-    expect(chart.locator("polygon.fnx-chart-fill-1").first).to_have_css("fill", re.compile("oklch"))
-    assert _without_stream_end(console_errors) == []
+    widget = page.locator('[data-widget="firmware"]')
+    expect(widget.locator(".fnx-chart canvas")).to_be_visible()
+    box = widget.locator(".u-over").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + 20)
+    expect(widget.locator(".fnx-chart-tip")).to_contain_text("v1.2.0")
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + 20)
+    page.mouse.up()
+    widget.get_by_role("button", name="Reset zoom").click()
+    expect(widget.get_by_role("button", name="Reset zoom")).to_be_hidden()
+
+    page.evaluate("window.scrollTo(0, 200); window.notReloaded = true")
+    widget.get_by_role("link", name="24 h").click()
+    expect(page).to_have_url(re.compile("fwrange=24h"))
+    expect(page.locator('[data-widget="firmware"] .fnx-chart canvas')).to_be_visible()
+    assert page.evaluate("window.notReloaded") is True
+    # The range request replaces a still-loading refresh (hx-sync); htmx logs that abort.
+    aborts = ("htmx:afterRequest", "htmx:sendAbort")
+    errors = [e for e in _without_stream_end(console_errors) if not e.startswith(aborts)]
+    assert errors == []

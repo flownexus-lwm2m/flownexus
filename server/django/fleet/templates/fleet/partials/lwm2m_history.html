@@ -1,5 +1,5 @@
 {% load i18n ui %}{# LwM2M History: stored values newest first; expects history, page (ui.listing.CursorList), path, path_error, period. #}
-<form class="fnx-filterbar" method="get" role="search" aria-label="{% translate 'Filter history' %}" data-ui-autosubmit>
+<form class="fnx-filterbar" id="lw-history-filter" method="get" role="search" aria-label="{% translate 'Filter history' %}" data-ui-autosubmit hx-get="{{ request.path }}" hx-target="#ep-tab" hx-select="#ep-tab" hx-swap="outerHTML" hx-push-url="true">
   <input type="hidden" name="view" value="history">
   {% if request.GET.limit %}<input type="hidden" name="limit" value="{{ page.limit }}">{% endif %}
   <div class="fnx-path-filter">

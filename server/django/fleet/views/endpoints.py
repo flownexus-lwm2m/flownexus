@@ -25,7 +25,7 @@ from sensordata.services import Principal
 from ui.listing import cursor_list, query_url
 from ui.views import ALL_SITES_KEY
 
-from .. import administration
+from .. import administration, metrics
 from ..access import capabilities, fleet_access_required, scoped_endpoints
 from ..endpoints import (
     DEFAULT_SORT,
@@ -83,12 +83,28 @@ def _sort_headers(request, sort: str, all_sites: bool) -> list[SortHeader]:
     return headers
 
 
+def _metric_filter(request, principal, scope):
+    """The metric of ?metric= and the scope narrowed to its endpoints that need attention."""
+    metric = metrics.find(request.GET.get("metric") or "")
+    narrowed = metric and metrics.attention_endpoints(metric, principal, scope)
+    return (metric, narrowed) if narrowed is not None else (None, scope)
+
+
+def _metric_filter_label(metric) -> str:
+    direction, limit = metric.threshold
+    values = {"metric": metric.label, "limit": metrics.number_text(limit, metric.unit)}
+    if direction == metrics.BELOW:
+        return _("%(metric)s below %(limit)s") % values
+    return _("%(metric)s above %(limit)s") % values
+
+
 @fleet_access_required
 def endpoints(request):
     now = timezone.now()
     principal = Principal.for_user(request.user)
     scope = scoped_endpoints(request)
     query = endpoint_query(request.GET)
+    metric, listed = _metric_filter(request, principal, scope)
     all_sites = request.current_site_key == ALL_SITES_KEY
     raw = services.count_endpoints(principal, scope=scope, now=now)
     counts = FleetCounts(**raw, failed_updates=raw[services.ANOMALIES])
@@ -103,8 +119,8 @@ def endpoints(request):
         "move_targets": administration.move_targets(request.user, site) if can_move else [],
     }
     if counts.total:
-        listing = services.query_endpoints(principal, query, scope=scope, now=now)
-        filtered = any(getattr(query, key) for key in FILTER_KEYS)
+        listing = services.query_endpoints(principal, query, scope=listed, now=now)
+        filtered = metric is not None or any(getattr(query, key) for key in FILTER_KEYS)
         page = cursor_list(
             request,
             Listing(with_fota(listing.queryset), listing.ordering),
@@ -115,6 +131,8 @@ def endpoints(request):
         export_params = {key: getattr(query, key) for key in FILTER_KEYS if getattr(query, key)}
         if query.sort != DEFAULT_SORT:
             export_params["sort"] = query.sort
+        if metric is not None:
+            export_params["metric"] = metric.key
         context.update(
             page=page,
             filtered=filtered,
@@ -123,7 +141,9 @@ def endpoints(request):
             headers=headers,
             # Sort columns, the row chevron, and the checkbox column of writers.
             colspan=len(headers) + 1 + capabilities(request).can_write,
-            reset_url=query_url(request, q=None, state=None, fw=None),
+            reset_url=query_url(request, q=None, state=None, fw=None, metric=None),
+            metric_filter=metric and _metric_filter_label(metric),
+            metric_reset_url=query_url(request, metric=None),
             export_url=(
                 f"{reverse('fleet:endpoints-export')}?{urlencode(export_params)}"
                 if export_params
@@ -194,6 +214,7 @@ def endpoints_export(request):
         scope = scope.filter(endpoint__in=request.POST.getlist("endpoint"))
     else:
         query = endpoint_query(request.GET)
+        scope = _metric_filter(request, principal, scope)[1]
     listing = services.query_endpoints(principal, query, scope=scope, now=now)
     rows = with_fota(listing.queryset).order_by(*listing.ordering.order_by())
     response = StreamingHttpResponse(_csv_lines(rows), content_type="text/csv; charset=utf-8")

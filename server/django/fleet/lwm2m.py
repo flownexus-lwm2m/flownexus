@@ -33,6 +33,7 @@ from django.utils.translation import gettext_lazy as _
 from sensordata import services
 from sensordata.models import Endpoint, EndpointOperation, LatestResource, ResourceType
 from sensordata.services import LwM2MPath, Principal
+from ui.charts import LINE, STEP, Chart, Series, epoch, with_gaps
 
 from .values import Value, display_value, input_value
 
@@ -250,10 +251,8 @@ CHART_FIELDS = {
     ResourceType.FLOAT: "float_value",
     ResourceType.BOOLEAN: "int_value",
 }
-CHART_POINTS = 200
-CHART_WIDTH = 600
-CHART_HEIGHT = 120
-CHART_PAD = 4
+# About one point per pixel of a wide chart; more values are bucketed with time_bucket.
+CHART_POINTS = 800
 
 
 class Last(Aggregate):
@@ -263,16 +262,8 @@ class Last(Aggregate):
 
 
 @dataclass(frozen=True)
-class ChartSample:
-    x: float
-    y: float
-    value: str
-    time: datetime
-
-
-@dataclass(frozen=True)
 class HistoryChart:
-    points: str
+    chart: Chart
     step: bool
     minimum: str
     maximum: str
@@ -281,19 +272,11 @@ class HistoryChart:
     end: datetime
     count: int
     shown: int
-    dot: tuple[float, float]
-    gridlines: tuple[float, ...]
-    samples: tuple[ChartSample, ...] = ()
-    area: str = ""
     changes: int | None = None
 
     @property
     def downsampled(self) -> bool:
         return self.shown < self.count
-
-    @property
-    def viewbox(self) -> str:
-        return f"0 0 {CHART_WIDTH} {CHART_HEIGHT}"
 
 
 def _chart_label(value, boolean: bool) -> str:
@@ -302,9 +285,8 @@ def _chart_label(value, boolean: bool) -> str:
     return number_format(round(value, 3) if isinstance(value, float) else value)
 
 
-def _samples(rows: QuerySet, field: str, boolean: bool, first: datetime, last: datetime, n: int):
-    if n <= CHART_POINTS:
-        return list(rows.order_by("timestamp_created").values_list("timestamp_created", field))
+def _bucketed(rows: QuerySet, field: str, boolean: bool, first: datetime, last: datetime):
+    """(time, value, low, high) per bucket: mean, min and max for numbers, the last boolean."""
     span = (last - first).total_seconds()
     width = timedelta(seconds=max(1, math.ceil(span / (CHART_POINTS - 2))))
     bucket = Func(
@@ -314,18 +296,16 @@ def _samples(rows: QuerySet, field: str, boolean: bool, first: datetime, last: d
         function="time_bucket",
         output_field=DateTimeField(),
     )
-    value = Last(field, "timestamp_created") if boolean else Avg(field)
-    return list(
-        rows.annotate(bucket=bucket)
-        .values("bucket")
-        .annotate(value=value)
-        .order_by("bucket")
-        .values_list("bucket", "value")
+    if boolean:
+        aggregates = {"value": Last(field, "timestamp_created")}
+    else:
+        aggregates = {"value": Avg(field), "low": Min(field), "high": Max(field)}
+    buckets = (
+        rows.annotate(bucket=bucket).values("bucket").annotate(**aggregates).order_by("bucket")
     )
-
-
-def _points(coords: list[tuple[float, float]]) -> str:
-    return " ".join(f"{x:.1f},{y:.1f}" for x, y in coords)
+    return [
+        (b["bucket"] + width / 2, b["value"], b.get("low"), b.get("high")) for b in buckets
+    ], width
 
 
 def _changes(rows: QuerySet, field: str) -> int:
@@ -338,33 +318,18 @@ def _changes(rows: QuerySet, field: str) -> int:
     )
 
 
-def _coords(samples, first: datetime, span: float, low, high, step: bool):
-    inner = CHART_HEIGHT - 2 * CHART_PAD
-
-    def y(value) -> float:
-        if high == low:
-            return CHART_HEIGHT / 2
-        return CHART_PAD + inner * (1 - (float(value) - low) / (high - low))
-
-    coords: list[tuple[float, float]] = []
-    plotted: list[ChartSample] = []
-    for when, value in samples:
-        x = CHART_WIDTH * (when - first).total_seconds() / span if span else float(CHART_WIDTH)
-        yy = y(value)
-        if step and coords:
-            coords.append((x, coords[-1][1]))
-        coords.append((x, yy))
-        plotted.append(ChartSample(x=x, y=yy, value=_chart_label(value, step), time=when))
-    if len(coords) == 1 or not span:
-        coords = [(0.0, coords[-1][1]), (float(CHART_WIDTH), coords[-1][1])]
-    return coords, tuple(plotted)
-
-
-def history_chart(rows: QuerySet, path: str) -> HistoryChart | None:
+def history_chart(
+    rows: QuerySet,
+    path: str,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    zoom: str = "",
+) -> HistoryChart | None:
     """Line (numbers) or step (booleans) chart of one resource for the history view.
 
-    Only for a path naming one resource or resource instance; more than CHART_POINTS
-    values are bucketed with time_bucket: the mean for numbers, the last value for booleans.
+    Only for a path naming one resource or resource instance. start and end widen the time
+    axis to the selected period; without them it spans the values. Past CHART_POINTS values
+    the line shows the bucket mean and a band its min and max.
     """
     try:
         target = LwM2MPath.parse(path, levels=(3, 4))
@@ -391,15 +356,48 @@ def history_chart(rows: QuerySet, path: str) -> HistoryChart | None:
         return None
     first, last = stats["first"], stats["last"]
     latest = rows.order_by("-timestamp_created").values_list(field, flat=True).first()
-    samples = _samples(rows, field, boolean, first, last, stats["count"])
-    low, high = (0, 1) if boolean else (stats["low"], stats["high"])
-    coords, plotted = _coords(samples, first, (last - first).total_seconds(), low, high, boolean)
-    area = ""
-    if boolean:
-        base = float(CHART_HEIGHT - CHART_PAD)
-        area = _points([*coords, (coords[-1][0], base), (coords[0][0], base)])
+    low = high = None
+    gap = None
+    if stats["count"] <= CHART_POINTS:
+        samples = list(rows.order_by("timestamp_created").values_list("timestamp_created", field))
+        times, values = [epoch(t) for t, _v in samples], [v for _t, v in samples]
+        columns = [values]
+    else:
+        buckets, width = _bucketed(rows, field, boolean, first, last)
+        times = [epoch(b[0]) for b in buckets]
+        columns = [[b[1] for b in buckets]]
+        gap = 3 * width.total_seconds()
+        if not boolean:
+            columns += [[b[2] for b in buckets], [b[3] for b in buckets]]
+    shown = len(times)
+    times, columns = with_gaps(times, columns, gap)
+    if len(columns) == 3:
+        low, high = columns[1], columns[2]
+    start, end = start or first, end or last
+    unit = resource_type.units if not boolean else ""
+    chart = Chart(
+        kind=STEP if boolean else LINE,
+        x=times,
+        series=[Series(str(resource_type.name), columns[0])],
+        label=str(
+            _("%(name)s from %(low)s to %(high)s, latest %(latest)s")
+            % {
+                "name": resource_type.name,
+                "low": _chart_label(stats["low"], boolean),
+                "high": _chart_label(stats["high"], boolean),
+                "latest": _chart_label(latest, boolean),
+            }
+        ),
+        unit=unit,
+        decimals=0 if boolean or (field == "int_value" and low is None) else 3,
+        low=low,
+        high=high,
+        x_range=(epoch(min(start, first)), epoch(max(end, last))),
+        y_labels={0: "false", 1: "true"} if boolean else {},
+        zoom=zoom,
+    )
     return HistoryChart(
-        points=_points(coords),
+        chart=chart,
         step=boolean,
         minimum=_chart_label(stats["low"], boolean),
         maximum=_chart_label(stats["high"], boolean),
@@ -407,10 +405,6 @@ def history_chart(rows: QuerySet, path: str) -> HistoryChart | None:
         start=first,
         end=last,
         count=stats["count"],
-        shown=len(samples),
-        dot=coords[-1],
-        gridlines=(float(CHART_PAD), CHART_HEIGHT / 2, float(CHART_HEIGHT - CHART_PAD)),
-        samples=plotted,
-        area=area,
+        shown=shown,
         changes=_changes(rows, field) if boolean else None,
     )

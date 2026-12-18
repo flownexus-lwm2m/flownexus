@@ -288,9 +288,11 @@
     (event) => {
       const form = event.target;
       const period = form.querySelector?.("select[data-ui-period]");
+      // Without a period select (a zoom form), only empty values are dropped.
       const unused = [...form.querySelectorAll("input[type=hidden][name]")].filter(
         (input) =>
-          ["from", "to", "tz"].includes(input.name) && (!input.value || period?.value !== "custom"),
+          ["from", "to", "tz"].includes(input.name) &&
+          (!input.value || (period && period.value !== "custom")),
       );
       unused.forEach((input) => {
         input.disabled = true;
@@ -498,6 +500,11 @@
             deferredRefresh = true;
             return;
           }
+          // A range or zoom request of a control inside the target is in flight: refresh after it.
+          if (target.querySelector(".htmx-request")) {
+            scheduleLiveRefresh(ids);
+            return;
+          }
           htmx.trigger(target, "ui:refresh");
         }, LIVE_REFRESH_MS),
       );
@@ -613,9 +620,37 @@
   }
 
   document.addEventListener("htmx:beforeRequest", (event) => {
-    const target = event.detail.elt?.closest?.("[data-ui-live-target]") || event.detail.elt;
-    if (target?.matches?.("[data-ui-live-target]") && target.id) {
-      pendingRefreshState.set(target.id, captureLiveState(target));
+    const elt = event.detail.elt;
+    const owner = elt?.parentElement?.closest?.("[data-ui-live-target]");
+    // A control inside a live target wins over a refresh of the target that is still loading.
+    if (owner && owner !== elt && owner.classList.contains("htmx-request")) {
+      owner.dataset.uiSkipSwap = "";
+      if (owner.id) {
+        pendingRefreshState.delete(owner.id);
+      }
+    }
+    // Only a refresh keeps what the user typed; a control's response brings its own values.
+    if (elt?.matches?.("[data-ui-live-target]") && elt.id) {
+      pendingRefreshState.set(elt.id, captureLiveState(elt));
+    }
+  });
+
+  // A refresh that fails or is aborted must not skip the next swap or keep stale state.
+  for (const name of ["htmx:responseError", "htmx:sendError", "htmx:sendAbort", "htmx:timeout"]) {
+    document.addEventListener(name, (event) => {
+      const elt = event.detail.elt;
+      delete elt?.dataset?.uiSkipSwap;
+      if (elt?.matches?.("[data-ui-live-target]") && elt.id) {
+        pendingRefreshState.delete(elt.id);
+      }
+    });
+  }
+
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    const elt = event.detail.elt;
+    if (elt?.dataset && "uiSkipSwap" in elt.dataset) {
+      delete elt.dataset.uiSkipSwap;
+      event.detail.shouldSwap = false;
     }
   });
 
@@ -894,72 +929,6 @@
     }
   });
 
-  // ---------- inline SVG history chart hover ----------
-
-  function chartHide(svg) {
-    const root = svg.closest("[data-ui-chart-root]");
-    svg.querySelector("[data-ui-chart-crosshair]")?.setAttribute("hidden", "");
-    svg.querySelector("[data-ui-chart-active]")?.setAttribute("hidden", "");
-    const readout = root?.querySelector("[data-ui-chart-readout]");
-    if (readout) {
-      readout.replaceChildren();
-    }
-  }
-
-  document.addEventListener("pointermove", (event) => {
-    const svg = event.target.closest?.("svg[data-ui-chart]");
-    if (!svg) {
-      return;
-    }
-    const points = svg.querySelectorAll(".fnx-history-point");
-    if (!points.length) {
-      return;
-    }
-    const matrix = svg.getScreenCTM();
-    if (!matrix) {
-      return;
-    }
-    // The viewBox keeps its aspect ratio, so the drawing can be narrower than the element.
-    const cursorX = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()).x;
-    let nearest = points[0];
-    let best = Math.abs(Number(nearest.dataset.x) - cursorX);
-    for (let i = 1; i < points.length; i += 1) {
-      const dist = Math.abs(Number(points[i].dataset.x) - cursorX);
-      if (dist < best) {
-        best = dist;
-        nearest = points[i];
-      }
-    }
-    const { x, y, value, time } = nearest.dataset;
-    const crosshair = svg.querySelector("[data-ui-chart-crosshair]");
-    if (crosshair) {
-      crosshair.setAttribute("x1", x);
-      crosshair.setAttribute("x2", x);
-      crosshair.removeAttribute("hidden");
-    }
-    const active = svg.querySelector("[data-ui-chart-active]");
-    if (active) {
-      active.setAttribute("cx", x);
-      active.setAttribute("cy", y);
-      active.removeAttribute("hidden");
-    }
-    const readout = svg.closest("[data-ui-chart-root]")?.querySelector("[data-ui-chart-readout]");
-    if (readout) {
-      const strong = document.createElement("strong");
-      strong.textContent = value;
-      const date = new Date(time);
-      const when = Number.isNaN(date.getTime()) ? "" : ` · ${fmt.event(date)}`;
-      readout.replaceChildren(strong, document.createTextNode(when));
-    }
-  });
-
-  document.addEventListener("pointerout", (event) => {
-    const svg = event.target.closest?.("svg[data-ui-chart]");
-    if (svg && !svg.contains(event.relatedTarget)) {
-      chartHide(svg);
-    }
-  });
-
   // ---------- shared clicks ----------
 
   document.addEventListener("click", (event) => {
@@ -971,5 +940,5 @@
     }
   });
 
-  window.ui = { fmt, icon, showToast, strings };
+  window.ui = { fmt, icon, localInput, showToast, strings };
 })();

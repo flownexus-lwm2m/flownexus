@@ -18,7 +18,7 @@ from typing import Any
 
 from django.conf import settings
 from django.urls import reverse
-from django.utils.formats import date_format, number_format
+from django.utils.formats import number_format
 from django.utils.http import urlencode
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, ngettext
@@ -28,6 +28,7 @@ from sensordata.models import FirmwareUpdate
 from sensordata.services import Principal
 from sensordata.versions import version_key
 from ui import states
+from ui.charts import LINE, STACK, ZOOM_LOCAL, Chart, Series, epoch
 from ui.formatting import percent
 from ui.listing import PERIODS
 from ui.views import ALL_SITES_KEY
@@ -40,7 +41,6 @@ SIZES = {
     "M": "g-col-12 g-col-xl-6",
 }
 FIRMWARE_SHOWN = 4
-AREA_WIDTH, AREA_HEIGHT = 600, 160
 # Bucket width and label per range of the area charts; None keeps every snapshot.
 TREND_RANGES = {
     "1h": (None, gettext_lazy("1 h")),
@@ -50,6 +50,14 @@ TREND_RANGES = {
     "30d": (timedelta(hours=4), gettext_lazy("30 d")),
 }
 TREND_RANGE_DEFAULT = "24h"
+# Bucket width of the telemetry rate per range: raw values up to 24 h, the hourly aggregate after.
+TELEMETRY_STEPS = {
+    "1h": timedelta(minutes=1),
+    "4h": timedelta(minutes=1),
+    "24h": timedelta(minutes=5),
+    "7d": timedelta(hours=1),
+    "30d": timedelta(hours=1),
+}
 SUMMARY_TOPIC = "summary"
 
 
@@ -148,74 +156,67 @@ class Layer:
     keys: tuple[str, ...]
     label: Any
     css: str
+    color: str
     hatch: bool = False
 
 
-def _area_chart(layers: list[Layer], samples, start, end, step, aria) -> dict[str, Any] | None:
-    """SVG polygons of stacked areas, first layer at the bottom; None without data.
+def _area_chart(layers: list[Layer], samples, start, end, step, aria, key) -> Chart | None:
+    """Stacked shares in percent, first layer at the bottom; None without data.
 
-    A missing sample (gap > 2 steps or no endpoints) splits the areas into runs. The window
-    ends at the newest sample unless that is stale, so a stopped snapshot task shows as a gap.
+    A missing sample (gap > 2 steps or no endpoints) breaks the areas; a lone sample is
+    widened to one step. The window ends at the newest sample unless that is stale, so a
+    stopped snapshot task shows as a gap.
     """
-    newest = max((sample.at for sample in samples if sample.total), default=None)
-    if newest is not None and end - 2 * step < newest < end:
-        start, end = start - (end - newest), newest
-    span = (end - start).total_seconds()
-
-    def x(when) -> float:
-        return AREA_WIDTH * max(0.0, (when - start).total_seconds()) / span
-
-    runs: list[list] = []
-    previous = None
-    for sample in samples:
-        if not sample.total:
-            previous = None
-            continue
-        if previous is None or sample.at - previous > 2 * step:
-            runs.append([])
-        runs[-1].append(sample)
-        previous = sample.at
-    if not runs:
+    present = [sample for sample in samples if sample.total]
+    if not present:
         return None
-    polygons: list[list[str]] = [[] for _layer in layers]
-    for run in runs:
-        edges = [(x(sample.at), sample) for sample in run]
-        if len(edges) == 1:
-            half = AREA_WIDTH * step.total_seconds() / span / 2
-            at_x, sample = edges[0]
-            edges = [(max(0.0, at_x - half), sample), (min(AREA_WIDTH, at_x + half), sample)]
-        tops: list[list[tuple[float, float]]] = [[] for _layer in layers]
-        bottoms: list[list[tuple[float, float]]] = [[] for _layer in layers]
-        for at_x, sample in edges:
-            share = 0.0
-            for index, layer in enumerate(layers):
-                bottoms[index].append((at_x, AREA_HEIGHT * (1 - share)))
-                share += sum(sample.counts.get(key, 0) for key in layer.keys) / sample.total
-                tops[index].append((at_x, AREA_HEIGHT * (1 - share)))
-        for index in range(len(layers)):
-            if tops[index] == bottoms[index]:
-                continue
-            outline = tops[index] + bottoms[index][::-1]
-            polygons[index].append(" ".join(f"{px:.1f},{py:.1f}" for px, py in outline))
-    return {
-        "viewbox": f"0 0 {AREA_WIDTH} {AREA_HEIGHT}",
-        "start": start,
-        "end": end,
-        "aria": aria,
-        "hatch": any(layer.hatch for layer in layers),
-        "layers": [
-            {"layer": layer, "polygons": shapes}
-            for layer, shapes in zip(layers, polygons, strict=True)
-            if shapes
+    newest = present[-1].at
+    if end - 2 * step < newest < end:
+        start, end = start - (end - newest), newest
+    half = step / 2
+    times: list[float] = []
+    rows: list[list[float | None]] = []
+    previous = None
+    for index, sample in enumerate(present):
+        lone_before = previous is None or sample.at - previous > 2 * step
+        following = present[index + 1].at if index + 1 < len(present) else None
+        lone_after = following is None or following - sample.at > 2 * step
+        if lone_before and times:
+            times.append(epoch(previous + (sample.at - previous) / 2))
+            rows.append([None] * len(layers))
+        shares = [
+            100 * sum(sample.counts.get(k, 0) for k in layer.keys) / sample.total
+            for layer in layers
+        ]
+        moments = [sample.at]
+        if lone_before and lone_after:
+            moments = [max(start, sample.at - half), min(end, sample.at + half)]
+        for moment in moments:
+            times.append(epoch(moment))
+            rows.append(shares)
+        previous = sample.at
+    return Chart(
+        kind=STACK,
+        x=times,
+        series=[
+            Series(str(layer.label), [row[i] for row in rows], color=layer.color, hatch=layer.hatch)
+            for i, layer in enumerate(layers)
         ],
-    }
+        label=str(aria),
+        unit="%",
+        decimals=0,
+        x_range=(epoch(start), epoch(end)),
+        zoom=ZOOM_LOCAL,
+        key=key,
+    )
 
 
-def _trend_range(request, param: str, **link_params: str):
+def _trend_range(request, param: str, steps=None, **link_params: str):
     """The start and bucket width of the selected range, and the links of the range selector."""
     key = request.GET.get(param)
     key = key if key in TREND_RANGES else TREND_RANGE_DEFAULT
-    step = TREND_RANGES[key][0] or timedelta(seconds=settings.FLEET_SNAPSHOT_SECONDS)
+    step = (steps or {}).get(key) or TREND_RANGES[key][0]
+    step = step or timedelta(seconds=settings.FLEET_SNAPSHOT_SECONDS)
     links = [
         {
             "label": label,
@@ -237,11 +238,17 @@ def _firmware_trend(request, principal: Principal, scope, now) -> dict[str, Any]
     versions = sorted((v for v in seen if v), key=version_key, reverse=True)
     legend = _firmware_legend(versions, "" in seen)
     layers = [
-        Layer(b.versions, b.label, f"fnx-chart-fill-{'hatch' if b.hatch else b.fill}", b.hatch)
+        Layer(
+            b.versions,
+            b.label,
+            f"fnx-chart-fill-{'hatch' if b.hatch else b.fill}",
+            "--fnx-chart-unknown" if b.hatch else f"--fnx-chart-seq-{b.fill}",
+            b.hatch,
+        )
         for b in reversed(legend)
     ]
     aria = _("Share of endpoints per firmware version")
-    chart = _area_chart(layers, samples, start, now, step, aria)
+    chart = _area_chart(layers, samples, start, now, step, aria, f"firmware:{period}")
     return {"ranges": ranges, "legend": legend, "chart": chart}
 
 
@@ -270,31 +277,37 @@ def _firmware_widget(request, principal: Principal, scope, all_sites: bool, now)
     }
 
 
+def _attention_text(metric: metrics.Metric, count: int) -> str:
+    direction, limit = metric.threshold
+    values = {"count": _num(count), "limit": metrics.number_text(limit, metric.unit)}
+    if direction == metrics.BELOW:
+        return ngettext("%(count)s below %(limit)s", "%(count)s below %(limit)s", count) % values
+    return ngettext("%(count)s above %(limit)s", "%(count)s above %(limit)s", count) % values
+
+
 def _metrics_widget(request, principal: Principal, scope, all_sites: bool, now) -> dict:
     rows = []
     for summary in metrics.fleet_metrics(principal, scope=scope):
-        total = sum(count for _label, count in summary.buckets)
-        rows.append(
-            {
-                "key": summary.metric.key,
-                "label": summary.metric.label,
-                "count": ngettext("%(count)s endpoint", "%(count)s endpoints", summary.count)
-                % {"count": _num(summary.count)},
-                "stats": summary.stats,
-                "distribution": summary.metric.aggregation == metrics.DISTRIBUTION,
-                "buckets": [
-                    {
-                        "label": label,
-                        "count": count,
-                        "fill": min(index + 1, 5),
-                        **_share(count, total),
-                    }
-                    for index, (label, count) in enumerate(summary.buckets)
-                ],
-            }
-        )
+        metric = summary.metric
+        row = {
+            "key": metric.key,
+            "label": metric.label,
+            "reporting": _("%(count)s of %(total)s reporting")
+            % {"count": _num(summary.count), "total": _num(summary.total)},
+            "median": summary.median,
+            "top": summary.buckets if metric.aggregation == metrics.TOP_N else [],
+        }
+        if summary.attention is not None:
+            row["attention"] = summary.attention
+            row["attention_text"] = _attention_text(metric, summary.attention)
+            if summary.attention and isinstance(metric.source, str):
+                row["attention_url"] = (
+                    f"{reverse('fleet:endpoints')}?{urlencode({'metric': metric.key})}"
+                )
+        rows.append(row)
     return {
-        "subtitle": _("Latest value per endpoint in %(scope)s") % {"scope": _scope_label(request)},
+        "subtitle": _("Latest values of the last %(days)s days in %(scope)s")
+        % {"days": metrics.STALE_AFTER.days, "scope": _scope_label(request)},
         "metrics": rows,
     }
 
@@ -304,43 +317,44 @@ def _online_widget(request, principal: Principal, scope, all_sites: bool, now) -
     start = now - period
     samples = insights.online_rate_series(principal, scope=scope, start=start, now=now, step=step)
     legend = [
-        Layer(("online",), _("Online"), "fnx-rate-ok"),
-        Layer(("sleeping",), _("Sleeping"), "fnx-rate-sleeping"),
+        Layer(("online",), _("Online"), "fnx-rate-ok", "--fnx-status-ok-ui"),
+        Layer(("sleeping",), _("Sleeping"), "fnx-rate-sleeping", "--fnx-status-sleeping-ui"),
     ]
     aria = _("Share of online and sleeping endpoints")
     return {
         "subtitle": _("Online + sleeping endpoints over time"),
         "ranges": ranges,
-        "chart": _area_chart(legend, samples, start, now, step, aria),
+        "chart": _area_chart(legend, samples, start, now, step, aria, f"online:{period}"),
         "legend": legend,
     }
 
 
+def _per_minute(count: int, seconds: float) -> float:
+    return round(60 * count / seconds, 2) if seconds > 0 else 0.0
+
+
 def _telemetry_widget(request, principal: Principal, scope, all_sites: bool, now) -> dict:
-    data = insights.telemetry_activity(principal, scope=scope, now=now)
-    maximum = max((day.count for day in data.days), default=0) or 1
-    days = []
-    for day in data.days:
-        label = _("Today") if day.partial else date_format(day.day, "D")
-        suffix = _(" (so far)") if day.partial else ""
-        title = ngettext(
-            "%(day)s%(suffix)s: %(count)s reading",
-            "%(day)s%(suffix)s: %(count)s readings",
-            day.count,
-        ) % {
-            "day": label,
-            "suffix": suffix,
-            "count": _num(day.count),
-        }
-        days.append(
-            {
-                "label": label,
-                "count": day.count,
-                "height": f"{100 * day.count / maximum:.2f}",
-                "partial": day.partial,
-                "title": title,
-            }
-        )
+    period, step, ranges = _trend_range(request, "tlrange", TELEMETRY_STEPS)
+    data = insights.telemetry_rate(principal, scope=scope, start=now - period, now=now, width=step)
+    times, rates = [], []
+    for start, count in data.buckets:
+        seconds = (min(start + step, now) - start).total_seconds()
+        if seconds < min(60, step.total_seconds()):
+            continue
+        times.append(epoch(start + step / 2) if seconds == step.total_seconds() else epoch(now))
+        rates.append(_per_minute(count, seconds))
+    current = _per_minute(data.current, insights.CURRENT_WINDOW.total_seconds())
+    chart = Chart(
+        kind=LINE,
+        x=times,
+        series=[Series(str(_("Values")), rates)],
+        label=_("Stored values per minute, now %(rate)s") % {"rate": number_format(current)},
+        unit=str(_("/min")),
+        decimals=2,
+        x_range=(epoch(now - period), epoch(now)),
+        zoom=ZOOM_LOCAL,
+        key=f"telemetry:{period}",
+    )
     known_phrase = ngettext(
         "%(count)s registered endpoint", "%(count)s registered endpoints", data.known
     ) % {"count": _num(data.known)}
@@ -358,13 +372,15 @@ def _telemetry_widget(request, principal: Principal, scope, all_sites: bool, now
             }
         )
     return {
-        "subtitle": _("Readings stored per day, last 7 days"),
-        "total": _num(data.total),
-        "headline_label": _("readings · %(recent)s of %(known)s reported in the last 24 h")
-        % {"recent": _num(data.recent), "known": known_phrase},
-        "days": days,
-        "aria": _("Readings per day: %(counts)s")
-        % {"counts": ", ".join(_num(day.count) for day in data.days)},
+        "subtitle": _("Values stored per minute"),
+        "rate": number_format(current, decimal_pos=1 if current < 10 else 0),
+        "headline_label": _(
+            "/min in the last 15 min · %(total)s values in this range · "
+            "%(recent)s of %(known)s reported in the last 24 h"
+        )
+        % {"total": _num(data.total), "recent": _num(data.recent), "known": known_phrase},
+        "ranges": ranges,
+        "chart": chart,
         "footer": footer,
     }
 

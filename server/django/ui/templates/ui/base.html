@@ -9,6 +9,7 @@
     <title>{% block title %}{% endblock %} - {% block brand_name %}{% firstof ui_app.verbose_name "flownexus" %}{% endblock %}</title>
     <link rel="icon" href="{% block favicon %}{% static 'ui/flownexus-mark.svg' %}{% endblock %}" type="image/svg+xml">
     <link rel="stylesheet" href="{% static 'vendor/tabler/tabler.min.css' %}">
+    <link rel="stylesheet" href="{% static 'vendor/uplot/uPlot.min.css' %}">
     <link rel="stylesheet" href="{% static 'ui/tokens.css' %}">
     <link rel="stylesheet" href="{% static 'ui/ui.css' %}">
     {% if ui_app.theme_css %}<link rel="stylesheet" href="{% static ui_app.theme_css %}">{% endif %}
@@ -18,6 +19,8 @@
     <script src="{% static 'vendor/htmx-ext-sse/sse.min.js' %}" defer></script>
     <script src="{% static 'vendor/tabler/tabler.min.js' %}" defer></script>
     <script src="{% static 'ui/ui.js' %}" defer></script>
+    <script src="{% static 'vendor/uplot/uPlot.iife.min.js' %}" defer></script>
+    <script src="{% static 'ui/chart.js' %}" defer></script>
     {{ ui_client_strings|json_script:"ui-strings" }}
     {{ ui_client_config|json_script:"ui-config" }}
     {% block head %}{% endblock %}

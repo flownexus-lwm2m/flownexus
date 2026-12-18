@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import json
 from datetime import UTC
 
 from django import template
@@ -157,3 +158,16 @@ def empty_state(
         "colspan": colspan,
         "tone": tone,
     }
+
+
+@register.simple_tag
+def chart(spec, css_class=""):
+    """Render a ui.charts.Chart for ui/chart.js; the label is the accessible summary."""
+    return format_html(
+        '<div class="fnx-chart fnx-chart-{}{}" data-ui-chart="{}" role="img" aria-label="{}">'
+        "</div>",
+        spec.kind,
+        (" fnx-chart-zoomable" if spec.zoom else "") + (f" {css_class}" if css_class else ""),
+        json.dumps(spec.spec(), separators=(",", ":")),
+        spec.label,
+    )

@@ -34,6 +34,7 @@ from sensordata.models import (
 )
 from sensordata.services import Principal
 from sensordata.tasks import snapshot_fleet_state
+from ui.charts import epoch
 
 pytestmark = pytest.mark.django_db
 
@@ -137,7 +138,7 @@ def test_overview_renders_fleet_health_and_widget_links(client, overview_data):
     assert "Telemetry activity" in page
     assert "Firmware updates" in page
     assert "Operations health" in page
-    assert "readings · 4 of 4 registered endpoints reported in the last 24 h" in page
+    assert "values in this range · 4 of 4 registered endpoints reported in the last 24 h" in page
     assert "Online rate" in page
     assert 'data-widget="online"' in page
     assert "Crash rate" in page
@@ -161,7 +162,7 @@ def test_overview_trend_view_without_snapshots_shows_empty_state(client, overvie
     assert "No firmware history yet" in page
     assert "No samples yet" in page
     assert 'data-widget="online"' in page
-    assert "<polygon" not in page
+    assert "data-ui-chart=" not in page.split('data-widget="telemetry"')[0]
 
 
 def _snapshot_at(when):
@@ -320,16 +321,15 @@ def test_overview_renders_online_rate_and_firmware_trend(client, overview_data):
     trend = client.get(OVERVIEW, {"fwview": "trend"}).content.decode()
     hour = client.get(OVERVIEW, {"fwview": "trend", "fwrange": "1h", "onrange": "1h"})
 
-    assert 'polygon class="fnx-rate-ok"' in page
-    assert 'polygon class="fnx-rate-sleeping"' not in page
+    assert "fnx-chart-stack" in page and "--fnx-status-ok-ui" in page
     other_range = client.get(OVERVIEW, {"onrange": "1h", "fwview": "trend"}).content.decode()
     assert "onrange=1h&amp;fwview=trend&amp;fwrange=4h" in other_range
     assert "No samples yet" not in page
-    assert 'polygon class="fnx-chart-fill-1"' in trend
-    assert 'polygon class="fnx-chart-fill-1"' in trend and 'fill="url(#fnx-area-hatch)"' in trend
+    assert "&quot;--fnx-chart-seq-1&quot;" in trend
+    assert "&quot;hatch&quot;:true" in trend
     assert 'aria-current="page">24 h<' in trend
     assert 'aria-current="page">1 h<' in hour.content.decode()
-    assert hour.content.decode().count('class="fnx-area-svg"') == 2
+    assert hour.content.decode().count("fnx-chart-stack") == 2
     assert f"{reverse('fleet:endpoints')}?fw=v1.2.0" in trend
     assert "No firmware history yet" not in trend
 
@@ -339,20 +339,19 @@ def test_area_chart_ends_at_newest_sample_unless_stale():
 
     step = timedelta(minutes=15)
     end = datetime(2026, 1, 1, 12, tzinfo=UTC)
-    layers = [Layer(("online",), "Online", "x")]
+    layers = [Layer(("online",), "Online", "x", "--c")]
 
-    def chart_end(newest):
-        return _area_chart(
-            layers, [insights.Sample(newest, {"online": 1}, 1)], end - step * 8, end, step, ""
-        )
+    def chart_range(newest):
+        sample = insights.Sample(newest, {"online": 1}, 1)
+        return _area_chart(layers, [sample], end - step * 8, end, step, "", "k").x_range
 
-    fresh = chart_end(end - timedelta(minutes=10))
-    assert fresh["end"] == end - timedelta(minutes=10)
-    assert fresh["end"] - fresh["start"] == step * 8
-    assert chart_end(end - step * 3)["end"] == end
+    fresh_start, fresh_end = chart_range(end - timedelta(minutes=10))
+    assert fresh_end == epoch(end - timedelta(minutes=10))
+    assert fresh_end - fresh_start == (step * 8).total_seconds()
+    assert chart_range(end - step * 3)[1] == epoch(end)
 
 
-def test_area_chart_splits_at_missing_samples():
+def test_area_chart_stacks_shares_and_breaks_at_missing_samples():
     from fleet.overview import Layer, _area_chart
 
     start = timezone.now().replace(microsecond=0)
@@ -361,14 +360,14 @@ def test_area_chart_splits_at_missing_samples():
         insights.Sample(start + step * n, counts, sum(counts.values()))
         for n, counts in ((0, {"v2": 1, "v1": 3}), (1, {"v2": 2, "v1": 2}), (6, {"v2": 4}))
     ]
-    layers = [Layer(("v1",), "v1", "fnx-chart-fill-2"), Layer(("v2",), "v2", "fnx-chart-fill-1")]
+    layers = [Layer(("v1",), "v1", "x", "--a"), Layer(("v2",), "v2", "x", "--b")]
 
-    chart = _area_chart(layers, samples, start, start + step * 8, step, "aria")
+    chart = _area_chart(layers, samples, start, start + step * 8, step, "aria", "k")
 
-    older, newest = chart["layers"]
-    assert len(newest["polygons"]) == 2
-    assert newest["polygons"][0] == "0.0,0.0 75.0,0.0 75.0,80.0 0.0,40.0"
-    assert len(older["polygons"]) == 1
+    older, newest = (series.values for series in chart.series)
+    assert older[:2] == [75, 50] and newest[:2] == [25, 50]
+    assert older[2] is None and newest[2] is None
+    assert newest[3:] == [100, 100]
 
 
 def test_overview_empty_site_shows_first_use_state(client):

@@ -2,16 +2,14 @@
 {% load i18n ui %}
 
 {% block widget_body %}
+<div class="fnx-widget-tools">
+  <nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Time range' %}" hx-target="#ov-live" hx-select="#ov-live" hx-swap="outerHTML" hx-push-url="true">
+    {% for range in widget.ranges %}<a class="nav-link{% if range.active %} active{% endif %}" href="{{ range.url }}" hx-get="{{ range.url }}"{% if range.active %} aria-current="page"{% endif %}>{{ range.label }}</a>{% endfor %}
+  </nav>
+</div>
 <div class="fnx-headline">
-  <span class="fnx-headline-value">{{ widget.total }}</span>
+  <span class="fnx-headline-value">{{ widget.rate }}</span>
   <span class="fnx-muted">{{ widget.headline_label }}</span>
 </div>
-<div class="fnx-bars" role="img" aria-label="{{ widget.aria }}">
-  {% for day in widget.days %}
-  <div class="fnx-bars-col" title="{{ day.title }}">
-    <span class="fnx-bars-track"><span class="fnx-bars-bar{% if day.partial %} fnx-bars-partial{% endif %}" data-ui-height="{{ day.height }}"></span></span>
-    <span class="fnx-bars-label">{{ day.label }}</span>
-  </div>
-  {% endfor %}
-</div>
+{% chart widget.chart "fnx-chart-widget" %}
 {% endblock %}

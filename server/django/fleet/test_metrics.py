@@ -5,10 +5,13 @@
 #
 """Fleet metric registry and the Overview *Fleet metrics* widget (P-021 phase 2)."""
 
+from datetime import timedelta
+
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.urls import reverse
+from django.utils import timezone
 
 from fleet import metrics
 from fleet.metrics import Metric
@@ -28,7 +31,7 @@ def latest(endpoint, object_id, resource_id, **value):
         resource_type=rt,
         instance_id=0,
         resource_instance_id=-1,
-        timestamp_created=endpoint.last_seen_at or "2026-01-01T00:00Z",
+        timestamp_created=timezone.now(),
         **value,
     )
 
@@ -171,5 +174,41 @@ def test_overview_widget_renders_metrics_and_empty_state(client, fleet):
     assert "No metric values yet" not in page
     assert 'data-metric="battery"' in page
     assert "Battery level" in page
-    assert "5 endpoints" in page
-    assert "≤ 20 %: 1" in page
+    assert "5 of 5 reporting" in page
+    assert "1 below 20 %" in page
+    assert f"{reverse('fleet:endpoints')}?metric=battery" in page
+
+
+def test_threshold_counts_attention_and_ignores_stale_values(fleet):
+    site, user, endpoints = fleet
+    for endpoint, level in zip(endpoints, (5, 15, 45, 65, 85), strict=True):
+        latest(endpoint, 3, 9, int_value=level)
+    LatestResource.objects.filter(endpoint=endpoints[1]).update(
+        timestamp_created=timezone.now() - metrics.STALE_AFTER - timedelta(hours=1)
+    )
+
+    summaries = metrics.fleet_metrics(Principal.for_user(user), scope=Endpoint.objects.all())
+
+    battery = next(summary for summary in summaries if summary.metric.key == "battery")
+    assert (battery.attention, battery.count, battery.total) == (1, 4, 5)
+    assert battery.median == "55 %"
+    assert summaries[0] is battery
+    above = Metric("hot", "Hot", "/3/0/9", threshold=(metrics.ABOVE, 80))
+    assert metrics.summarize(above, [79, 81, 90]).attention == 2
+    with pytest.raises(ImproperlyConfigured):
+        Metric("bad", "Bad", "/3/0/9", threshold=("between", 1))
+
+
+def test_endpoint_list_filters_by_metric_attention(client, fleet):
+    site, user, endpoints = fleet
+    for endpoint, level in zip(endpoints, (5, 15, 45, 65, 85), strict=True):
+        latest(endpoint, 3, 9, int_value=level)
+
+    page = client.get(reverse("fleet:endpoints"), {"metric": "battery"}).content.decode()
+
+    assert "Battery level below 20 %" in page
+    assert ">ep-0<" in page and ">ep-1<" in page
+    assert ">ep-2<" not in page
+    assert 'name="metric" value="battery"' in page
+    unknown = client.get(reverse("fleet:endpoints"), {"metric": "nope"}).content.decode()
+    assert ">ep-2<" in unknown

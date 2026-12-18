@@ -5,7 +5,7 @@
 #
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from django.core.exceptions import EmptyResultSet
@@ -30,12 +30,18 @@ def bucketed_resource_counts(
     start_date: datetime,
     end_date: datetime,
     mode: str,
+    width: timedelta = timedelta(minutes=5),
 ) -> dict[datetime, int]:
-    """Return {utc_bucket_start: count} across site-filtered endpoints."""
+    """Return {utc_bucket_start: count} across site-filtered endpoints.
+
+    mode "daily" and "hourly" read the continuous aggregates; any other mode buckets the raw
+    values by width.
+    """
     compiled = _compile_endpoint_subquery(endpoints_qs)
     if compiled is None:
         return {}
     ep_sql, ep_params = compiled
+    params = [start_date, end_date, *ep_params]
 
     if mode == "daily":
         sql = f"""
@@ -57,16 +63,17 @@ def bucketed_resource_counts(
         """
     else:
         sql = f"""
-            SELECT time_bucket(INTERVAL '5 minutes', r.timestamp_created) AS bucket, COUNT(*)
+            SELECT time_bucket(%s, r.timestamp_created) AS bucket, COUNT(*)
             FROM sensordata_resource AS r
             WHERE r.timestamp_created >= %s
               AND r.timestamp_created < %s
               AND r.endpoint_id IN ({ep_sql})
             GROUP BY bucket
         """
+        params = [width, *params]
 
     with connection.cursor() as cursor:
-        cursor.execute(sql, [start_date, end_date, *ep_params])
+        cursor.execute(sql, params)
         return {bucket.astimezone(UTC): int(count) for bucket, count in cursor.fetchall()}
 
 

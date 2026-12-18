@@ -13,7 +13,7 @@ context function in TAB_CONTEXT.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -31,7 +31,7 @@ from sensordata.pagination import Listing, Ordering, SortKey
 from sensordata.services import Capability, LwM2MPath, Principal
 from sensordata.versions import normalize_version
 from ui import states
-from ui.listing import Period, cursor_list, query_url
+from ui.listing import CUSTOM_PERIOD, Period, cursor_list, query_url
 
 from ..access import capabilities, fleet_access_required, fleet_role_required, scoped_endpoints
 from ..endpoints import endpoint_url, fota_badge
@@ -42,6 +42,7 @@ from ..operations import operation_list
 from ..values import Value, display_value
 
 REBOOT_PATH = "/3/0/4"
+HISTORY_FILTER_ID = "lw-history-filter"
 # Objects of the LwM2M core, the device, connectivity, and firmware, and the registration
 # events of flownexus (10240). The Overview lists only the other, application objects.
 CORE_OBJECTS = frozenset((*range(8), 10240))
@@ -383,10 +384,32 @@ def _lwm2m(request, endpoint, detail) -> dict:
         "period": period,
         "page": page,
         "history": history,
-        "chart": history_chart(rows, path) if history and not path_error else None,
+        "chart": _history_chart(rows, path, period) if history and not path_error else None,
+        "zoom_out_url": _zoom_out_url(request, period),
         "filtered": bool(path or period.key),
         "reset_url": f"{url}?view=history",
     }
+
+
+def _history_chart(rows, path: str, period: Period):
+    end = period.end or (timezone.now() if period.start else None)
+    return history_chart(rows, path, period.start, end, zoom=f"#{HISTORY_FILTER_ID}")
+
+
+def _zoom_out_url(request, period: Period) -> str:
+    """The custom period three times as wide around its middle, ending at the latest now."""
+    if period.key != CUSTOM_PERIOD or not (period.start and period.end) or period.error:
+        return ""
+    now = timezone.now()
+    span = max(period.end - period.start, timedelta(minutes=1))
+    start, end = period.start - span, min(now, period.end + span)
+    return query_url(
+        request,
+        period=CUSTOM_PERIOD,
+        start=None,
+        cursor=None,
+        **{"from": start.isoformat(timespec="seconds"), "to": end.isoformat(timespec="seconds")},
+    )
 
 
 def _operations(request, endpoint, detail) -> dict:

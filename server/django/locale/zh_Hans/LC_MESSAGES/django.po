@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 22:45+0000\n"
+"POT-Creation-Date: 2026-12-18 15:58+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -154,6 +154,10 @@ msgstr "请输入有效值。"
 msgid "This resource cannot be written."
 msgstr "此 Resource 无法写入。"
 
+#, python-format
+msgid "%(name)s from %(low)s to %(high)s, latest %(latest)s"
+msgstr "%(name)s 从 %(low)s 到 %(high)s，最新 %(latest)s"
+
 msgid "Battery level"
 msgstr "电池电量"
 
@@ -272,13 +276,22 @@ msgid_plural "Reported in 3/0/3 by %(count)s endpoints in %(scope)s"
 msgstr[0] "在 %(scope)s 中，%(count)s 个 Endpoint 在 3/0/3 中报告了版本"
 
 #, python-format
-msgid "%(count)s endpoint"
-msgid_plural "%(count)s endpoints"
-msgstr[0] "%(count)s 个 Endpoint"
+msgid "%(count)s below %(limit)s"
+msgid_plural "%(count)s below %(limit)s"
+msgstr[0] "%(count)s 个低于 %(limit)s"
 
 #, python-format
-msgid "Latest value per endpoint in %(scope)s"
-msgstr "%(scope)s 中每个 Endpoint 的最新值"
+msgid "%(count)s above %(limit)s"
+msgid_plural "%(count)s above %(limit)s"
+msgstr[0] "%(count)s 个高于 %(limit)s"
+
+#, python-format
+msgid "%(count)s of %(total)s reporting"
+msgstr "%(total)s 个中 %(count)s 个上报"
+
+#, python-format
+msgid "Latest values of the last %(days)s days in %(scope)s"
+msgstr "%(scope)s 中最近 %(days)s 天的最新值"
 
 msgid "Online"
 msgstr "在线"
@@ -292,16 +305,15 @@ msgstr "在线和休眠端点的占比"
 msgid "Online + sleeping endpoints over time"
 msgstr "在线 + 休眠端点随时间变化"
 
-msgid "Today"
-msgstr "今天"
-
-msgid " (so far)"
-msgstr " （截至目前）"
+msgid "Values"
+msgstr "数值"
 
 #, python-format
-msgid "%(day)s%(suffix)s: %(count)s reading"
-msgid_plural "%(day)s%(suffix)s: %(count)s readings"
-msgstr[0] "%(day)s%(suffix)s：%(count)s 条读数"
+msgid "Stored values per minute, now %(rate)s"
+msgstr "每分钟存储的值，当前 %(rate)s"
+
+msgid "/min"
+msgstr "/分钟"
 
 #, python-format
 msgid "%(count)s registered endpoint"
@@ -313,16 +325,16 @@ msgid "%(count)s endpoint silent for more than 24 h"
 msgid_plural "%(count)s endpoints silent for more than 24 h"
 msgstr[0] "%(count)s 个 Endpoint 超过 24 小时无消息"
 
-msgid "Readings stored per day, last 7 days"
-msgstr "每日存储的读数，最近 7 天"
+msgid "Values stored per minute"
+msgstr "每分钟存储的值"
 
 #, python-format
-msgid "readings · %(recent)s of %(known)s reported in the last 24 h"
-msgstr "读数 · 最近 24 小时 %(known)s 个中有 %(recent)s 个已报告"
-
-#, python-format
-msgid "Readings per day: %(counts)s"
-msgstr "每日读数：%(counts)s"
+msgid ""
+"/min in the last 15 min · %(total)s values in this range · %(recent)s of "
+"%(known)s reported in the last 24 h"
+msgstr ""
+"/分钟（最近 15 分钟）· 此时间段内 %(total)s 个值 · %(known)s 中 %(recent)s 在"
+"最近 24 小时内上报"
 
 msgid "Failed updates (7 d)"
 msgstr "失败的更新（7 天）"
@@ -703,6 +715,9 @@ msgstr "按名称筛选"
 msgid "All firmware"
 msgstr "所有 Firmware"
 
+msgid "Remove this filter"
+msgstr "移除此筛选条件"
+
 msgid "Apply"
 msgstr "应用"
 
@@ -817,6 +832,11 @@ msgstr "已删除：不会用于新的更新；更新历史仍保留它"
 
 msgid "Deleted"
 msgstr "已删除"
+
+#, python-format
+msgid "%(count)s endpoint"
+msgid_plural "%(count)s endpoints"
+msgstr[0] "%(count)s 个 Endpoint"
 
 #, python-format
 msgid "No endpoint in %(scope)s reports this version"
@@ -1153,17 +1173,19 @@ msgstr "最小值"
 msgid "Max"
 msgstr "最大值"
 
-msgid "Values"
-msgstr "数值"
-
 #, python-format
 msgid "(%(points)s point shown)"
 msgid_plural "(%(points)s points shown)"
 msgstr[0] "（显示 %(points)s 个点）"
 
-#, python-format
-msgid "Values from %(low)s to %(high)s, latest %(latest)s"
-msgstr "数值从 %(low)s 到 %(high)s，最新 %(latest)s"
+msgid "(mean per interval, band: min to max)"
+msgstr "(每个区间的平均值，带状区域：最小值到最大值)"
+
+msgid "Drag across the chart to zoom in"
+msgstr "在图表上拖动以放大"
+
+msgid "Zoom out"
+msgstr "缩小"
 
 msgid "Filter resources"
 msgstr "筛选 Resource"
@@ -2340,6 +2362,14 @@ msgstr "已排队对 %(path)s 的 Execute。将在下次唤醒时发送。"
 msgid "Execute of %(path)s queued. It is sent when the endpoint registers."
 msgstr "已排队对 %(path)s 的 Execute。将在 Endpoint 注册时发送。"
 
+#, python-format
+msgid "%(metric)s below %(limit)s"
+msgstr "%(metric)s 低于 %(limit)s"
+
+#, python-format
+msgid "%(metric)s above %(limit)s"
+msgstr "%(metric)s 高于 %(limit)s"
+
 msgid "Target: one image for a hardware variant, group, or tag"
 msgstr "目标：针对硬件变体、分组或标签的一个 Image"
 
@@ -2505,6 +2535,9 @@ msgstr "刚刚"
 #, python-format
 msgid "Live updates stopped since %(time)s"
 msgstr "实时更新自 %(time)s 起已停止"
+
+msgid "Reset zoom"
+msgstr "重置缩放"
 
 msgid "Global admin"
 msgstr "全局 Admin"

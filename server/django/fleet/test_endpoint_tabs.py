@@ -6,6 +6,7 @@
 """Endpoint detail tabs LwM2M, Operations, and Firmware, and the update actions (step 3.3b)."""
 
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.template import Template
@@ -13,6 +14,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
+from fleet.lwm2m import CHART_POINTS
 from fleet.test_endpoints import HOSTILE, detail, login, no_dispatch, resource_types, use_site
 from sensordata import services
 from sensordata.factories import (
@@ -25,7 +27,13 @@ from sensordata.factories import (
     SiteMembershipFactory,
     UserFactory,
 )
-from sensordata.models import EndpointOperation, FirmwareUpdate, ResourceType, SiteMembership
+from sensordata.models import (
+    EndpointOperation,
+    FirmwareUpdate,
+    Resource,
+    ResourceType,
+    SiteMembership,
+)
 
 Role = SiteMembership.Role
 Status = EndpointOperation.Status
@@ -257,16 +265,13 @@ class TestHistoryChart:
         response = self.get(client, path="/3/0/9")
         chart = response.context["chart"]
         assert (chart.minimum, chart.maximum, chart.latest, chart.count) == ("55", "80", "61", 3)
-        assert not chart.step and not chart.downsampled
-        assert chart.points.split()[0] == "0.0,4.0"
-        assert chart.points.split()[-1].startswith("600.0,")
+        assert not chart.step and not chart.downsampled and chart.changes is None
+        spec = chart.chart.spec()
+        assert (spec["kind"], spec["unit"], spec["band"]) == ("line", "%", None)
+        assert [v for v in spec["series"][0]["values"] if v is not None] == [80, 55, 61]
+        assert spec["zoom"] == "#lw-history-filter"
         page = html(response)
-        assert 'class="fnx-history-line"' in page and "<polyline" in page
-        assert page.count('class="fnx-history-grid"') == 3
-        assert page.count('class="fnx-history-point"') == 3
-        assert 'data-value="61"' in page and "data-ui-chart-readout" in page
-        assert 'class="fnx-history-dot"' in page and "fnx-history-area" not in page
-        assert chart.changes is None
+        assert "data-ui-chart=" in page and 'aria-label="Battery Level from 55 to 80' in page
 
     def test_boolean_resource_renders_step_chart(self, client, endpoint, operator):
         switch = ResourceTypeFactory(object_id=3342, resource_id=5500, data_type="BOOLEAN")
@@ -279,20 +284,63 @@ class TestHistoryChart:
                 timestamp_created=now - timedelta(minutes=minutes),
             )
         chart = self.get(client, path="/3342/0/5500").context["chart"]
-        assert chart.step
+        assert chart.step and chart.changes == 1
         assert (chart.minimum, chart.maximum, chart.latest) == ("false", "true", "true")
-        assert chart.points == "0.0,116.0 600.0,116.0 600.0,4.0"
-        assert chart.area == "0.0,116.0 600.0,116.0 600.0,4.0 600.0,116.0 0.0,116.0"
-        assert chart.changes == 1
-        assert chart.dot == (600.0, 4.0)
-        page = html(self.get(client, path="/3342/0/5500"))
-        assert 'class="fnx-history-area"' in page and "<dt>Changes</dt>" in page
+        spec = chart.chart.spec()
+        assert spec["kind"] == "step" and spec["yLabels"] == {"0": "false", "1": "true"}
+        assert "<dt>Changes</dt>" in html(self.get(client, path="/3342/0/5500"))
 
-    def test_single_value_draws_flat_line(self, client, endpoint, operator):
+    def test_single_value_draws_one_point(self, client, endpoint, operator):
         value(endpoint, 3, 9, int_value=42)
         chart = self.get(client, path="/3/0/9").context["chart"]
-        assert chart.points == "0.0,60.0 600.0,60.0"
         assert chart.minimum == chart.maximum == chart.latest == "42"
+        spec = chart.chart.spec()
+        assert [v for v in spec["series"][0]["values"] if v is not None] == [42]
+        assert spec["decimals"] == 0
+
+    def test_long_series_shows_mean_with_min_max_band(self, client, endpoint, operator):
+        now = timezone.now()
+        Resource.objects.bulk_create(
+            ResourceFactory.build(
+                endpoint=endpoint,
+                resource_type=ResourceType.objects.get(object_id=3, resource_id=9),
+                resource_instance_id=-1,
+                int_value=i % 100,
+                timestamp_created=now - timedelta(seconds=30 * i),
+            )
+            for i in range(CHART_POINTS + 50)
+        )
+        response = self.get(client, path="/3/0/9")
+        chart = response.context["chart"]
+        assert chart.count == CHART_POINTS + 50 and chart.downsampled
+        assert chart.shown <= CHART_POINTS
+        low, high = chart.chart.spec()["band"]
+        assert min(v for v in low if v is not None) == 0
+        assert max(v for v in high if v is not None) == 99
+        assert "mean per interval" in html(response)
+
+    def test_zoom_out_widens_custom_period(self, client, endpoint, operator):
+        end = timezone.now() - timedelta(days=2)
+        start = end - timedelta(hours=1)
+        value(endpoint, 3, 9, int_value=1, timestamp_created=end - timedelta(minutes=5))
+        value(endpoint, 3, 9, int_value=2)
+        response = self.get(
+            client,
+            path="/3/0/9",
+            period="custom",
+            **{"from": start.isoformat(), "to": end.isoformat()},
+        )
+        url = response.context["zoom_out_url"]
+        assert "period=custom" in url and "Zoom out" in html(response)
+        same = self.get(
+            client,
+            path="/3/0/9",
+            period="custom",
+            **{"from": start.isoformat(), "to": start.isoformat()},
+        ).context["zoom_out_url"]
+        widened = parse_qs(urlsplit(same).query)
+        assert widened["from"] != widened["to"]
+        assert not self.get(client, path="/3/0/9").context["zoom_out_url"]
 
     @pytest.mark.parametrize("path", ["", "/3", "/3/0", "/3/0/1"])
     def test_no_chart_for_strings_or_several_resources(self, client, endpoint, operator, path):
@@ -323,18 +371,6 @@ class TestHistoryChart:
         value(endpoint, 3, 9, int_value=5, timestamp_created=timezone.now() - timedelta(days=10))
         response = self.get(client, path="/3/0/9", period="24h")
         assert response.context["chart"] is None
-
-    def test_long_series_is_downsampled(self, client, endpoint, operator):
-        now = timezone.now()
-        for i in range(450):
-            value(endpoint, 3, 9, int_value=i % 100, timestamp_created=now - timedelta(minutes=i))
-        chart = self.get(client, path="/3/0/9").context["chart"]
-        assert chart.count == 450
-        assert 100 < chart.shown <= 200
-        assert len(chart.points.split()) == chart.shown
-        assert all(0 <= float(point.split(",")[0]) <= 600 for point in chart.points.split())
-        assert (chart.minimum, chart.maximum) == ("0", "99")
-        assert "points shown" in html(self.get(client, path="/3/0/9"))
 
 
 class TestWriteExecute:

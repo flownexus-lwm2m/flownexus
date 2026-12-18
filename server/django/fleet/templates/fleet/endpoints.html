@@ -19,6 +19,7 @@
     {% if query.state %}<input type="hidden" name="state" value="{{ query.state }}">{% endif %}
     {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ query.sort }}">{% endif %}
     {% if request.GET.limit %}<input type="hidden" name="limit" value="{{ page.limit }}">{% endif %}
+    {% if metric_filter %}<input type="hidden" name="metric" value="{{ request.GET.metric }}">{% endif %}
     <div class="input-icon">
       <span class="input-icon-addon">{% icon "search" %}</span>
       <input type="search" class="form-control" name="q" value="{{ query.q }}" placeholder="{% translate 'Filter by name' %}" aria-label="{% translate 'Filter by name' %}" autocomplete="off">
@@ -28,6 +29,7 @@
       {% for version in firmware_options %}<option value="{{ version }}"{% if version == query.fw %} selected{% endif %}>{% if version == "__none" %}{% translate "Not reported" %}{% else %}{{ version }}{% endif %}</option>{% endfor %}
       {% if query.fw and query.fw not in firmware_options %}<option value="{{ query.fw }}" selected>{{ query.fw }}</option>{% endif %}
     </select>
+    {% if metric_filter %}<a class="badge fnx-chip fnx-chip-link fnx-filter-chip" href="{{ metric_reset_url }}" title="{% translate 'Remove this filter' %}">{{ metric_filter }} {% icon "x" %}</a>{% endif %}
     <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
     {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
     <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=result_count count total=counts.total %}{{ shown }} of {{ total }} endpoint{% plural %}{{ shown }} of {{ total }} endpoints{% endblocktranslate %}{% else %}{% blocktranslate count total=counts.total %}{{ total }} endpoint{% plural %}{{ total }} endpoints{% endblocktranslate %}{% endif %}</span>

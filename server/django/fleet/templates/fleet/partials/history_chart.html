@@ -1,5 +1,5 @@
-{% load i18n ui %}{# Chart of one resource above the LwM2M history; expects chart (fleet.lwm2m.HistoryChart). #}
-<details class="fnx-history-chart" open data-ui-chart-root>
+{% load i18n ui %}{# Chart of one resource above the LwM2M history; expects chart (fleet.lwm2m.HistoryChart) and zoom_out_url. #}
+<details class="fnx-history-chart" open>
   <summary>{% translate "Chart" %}</summary>
   <div class="fnx-history-bar">
     <dl class="fnx-history-stats">
@@ -7,21 +7,12 @@
       {% if chart.step %}<div><dt>{% translate "Changes" %}</dt><dd>{{ chart.changes }}</dd></div>{% else %}
       <div><dt>{% translate "Min" %}</dt><dd>{{ chart.minimum }}</dd></div>
       <div><dt>{% translate "Max" %}</dt><dd>{{ chart.maximum }}</dd></div>{% endif %}
-      <div><dt>{% translate "Values" %}</dt><dd>{{ chart.count }}{% if chart.downsampled %} <span class="fnx-muted">{% blocktranslate count points=chart.shown %}({{ points }} point shown){% plural %}({{ points }} points shown){% endblocktranslate %}</span>{% endif %}</dd></div>
+      <div><dt>{% translate "Values" %}</dt><dd>{{ chart.count }}{% if chart.downsampled %} <span class="fnx-muted">{% if chart.step %}{% blocktranslate count points=chart.shown %}({{ points }} point shown){% plural %}({{ points }} points shown){% endblocktranslate %}{% else %}{% translate "(mean per interval, band: min to max)" %}{% endif %}</span>{% endif %}</dd></div>
     </dl>
-    <span class="fnx-history-hover" data-ui-chart-readout aria-live="polite"></span>
+    <div class="fnx-history-tools">
+      <span class="fnx-muted fnx-chart-hint">{% translate "Drag across the chart to zoom in" %}</span>
+      {% if zoom_out_url %}<a class="btn btn-sm" href="{{ zoom_out_url }}" hx-get="{{ zoom_out_url }}" hx-target="#ep-tab" hx-select="#ep-tab" hx-swap="outerHTML" hx-push-url="true">{% icon "zoom-out" %}{% translate "Zoom out" %}</a>{% endif %}
+    </div>
   </div>
-  <div class="fnx-history-plot">
-    <div class="fnx-history-yaxis fnx-muted" aria-hidden="true">{% if chart.step %}<span>true</span><span>false</span>{% else %}<span>{{ chart.maximum }}</span><span>{{ chart.minimum }}</span>{% endif %}</div>
-    <svg class="fnx-history-svg" viewBox="{{ chart.viewbox }}" data-ui-chart role="img" aria-label="{% blocktranslate with low=chart.minimum high=chart.maximum latest=chart.latest %}Values from {{ low }} to {{ high }}, latest {{ latest }}{% endblocktranslate %}">
-      {% for y in chart.gridlines %}<line class="fnx-history-grid" x1="0" x2="600" y1="{{ y|stringformat:'.1f' }}" y2="{{ y|stringformat:'.1f' }}"></line>{% endfor %}
-      {% if chart.area %}<polygon class="fnx-history-area" points="{{ chart.area }}"></polygon>{% endif %}
-      <polyline class="fnx-history-line{% if chart.step %} fnx-history-step{% endif %}" points="{{ chart.points }}"></polyline>
-      <line class="fnx-history-crosshair" x1="0" x2="0" y1="0" y2="120" hidden data-ui-chart-crosshair></line>
-      {% for sample in chart.samples %}<circle class="fnx-history-point" cx="{{ sample.x|stringformat:'.1f' }}" cy="{{ sample.y|stringformat:'.1f' }}" r="{% if chart.shown > 60 %}1.8{% else %}2.5{% endif %}" data-x="{{ sample.x|stringformat:'.1f' }}" data-y="{{ sample.y|stringformat:'.1f' }}" data-value="{{ sample.value }}" data-time="{{ sample.time.isoformat }}"><title>{{ sample.value }} · {{ sample.time|date:"M j, H:i:s" }}</title></circle>{% endfor %}
-      <circle class="fnx-history-dot" cx="{{ chart.dot.0|stringformat:'.1f' }}" cy="{{ chart.dot.1|stringformat:'.1f' }}" r="3.5"></circle>
-      <circle class="fnx-history-active" cx="0" cy="0" r="4.5" hidden data-ui-chart-active></circle>
-    </svg>
-  </div>
-  <div class="fnx-history-xaxis fnx-muted"><span>{% ui_time chart.start "event" %}</span><span>{% ui_time chart.end "event" %}</span></div>
+  {% chart chart.chart %}
 </details>

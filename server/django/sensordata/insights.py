@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 from django.db import connection
@@ -21,10 +21,11 @@ from .models import (
     FirmwareUpdate,
     FleetFirmwareSnapshot,
     FleetReachabilitySnapshot,
+    Resource,
 )
 from .versions import version_key
 
-TELEMETRY_DAYS = 7
+CURRENT_WINDOW = timedelta(minutes=15)
 ACTIVITY_WINDOW = timedelta(days=7)
 RECENT_WINDOW = timedelta(hours=24)
 OPERATION_WINDOW = timedelta(days=7)
@@ -42,18 +43,22 @@ class FirmwareVersions:
 
 
 @dataclass(frozen=True)
-class DayCount:
-    day: date
-    count: int
-    partial: bool = False
+class TelemetryRate:
+    """Stored values per bucket (oldest first, empty buckets as 0) and endpoint coverage.
 
+    The newest bucket is still running and ends at now.
+    """
 
-@dataclass(frozen=True)
-class TelemetryActivity:
-    days: list[DayCount]
-    total: int
+    buckets: list[tuple[datetime, int]]
+    width: timedelta
+    now: datetime
+    current: int
     known: int
     recent: int
+
+    @property
+    def total(self) -> int:
+        return sum(count for _, count in self.buckets)
 
     @property
     def silent(self) -> int:
@@ -135,44 +140,53 @@ def firmware_versions(
     return FirmwareVersions(versions=versions, not_reported=not_reported)
 
 
-def telemetry_activity(
-    principal: services.Principal, *, scope: QuerySet[Endpoint], now: datetime
-) -> TelemetryActivity:
-    """Readings per UTC day for the last 7 days and endpoint coverage.
+def telemetry_rate(
+    principal: services.Principal,
+    *,
+    scope: QuerySet[Endpoint],
+    start: datetime,
+    now: datetime,
+    width: timedelta,
+) -> TelemetryRate:
+    """Stored values per width bucket since start, and the values of the last CURRENT_WINDOW.
 
-    Today comes from hourly buckets because the daily aggregate has a one-day
-    end offset and its current bucket may lag.
+    Buckets of an hour or more come from the hourly continuous aggregate (real-time, so the
+    running hour is included), shorter ones from the raw values.
     """
     endpoints = services.fleet_endpoints(principal, scope=scope, now=now).order_by()
-    today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    start = today - timedelta(days=TELEMETRY_DAYS - 1)
-    tomorrow = today + timedelta(days=1)
-    daily = queries.bucketed_resource_counts(
-        endpoints, start_date=start, end_date=today, mode="daily"
+    seconds = int(width.total_seconds())
+    first = datetime.fromtimestamp(int(start.timestamp()) // seconds * seconds, UTC)
+    hourly = width >= timedelta(hours=1)
+    counts = queries.bucketed_resource_counts(
+        endpoints,
+        start_date=first,
+        end_date=now,
+        mode="hourly" if hourly else "raw",
+        width=width,
     )
-    hourly = queries.bucketed_resource_counts(
-        endpoints, start_date=today, end_date=tomorrow, mode="hourly"
-    )
-    daily_by_day = {bucket.date(): count for bucket, count in daily.items()}
-    today_count = sum(count for bucket, count in hourly.items() if bucket.date() == today.date())
-    days = []
-    for offset in range(TELEMETRY_DAYS):
-        day = (start + timedelta(days=offset)).date()
-        partial = day == today.date()
-        days.append(
-            DayCount(
-                day=day,
-                count=today_count if partial else daily_by_day.get(day, 0),
-                partial=partial,
-            )
-        )
+    if hourly and width > timedelta(hours=1):
+        merged: dict[datetime, int] = {}
+        for bucket, count in counts.items():
+            key = datetime.fromtimestamp(int(bucket.timestamp()) // seconds * seconds, UTC)
+            merged[key] = merged.get(key, 0) + count
+        counts = merged
+    buckets = []
+    bucket = first
+    while bucket < now:
+        buckets.append((bucket, counts.get(bucket, 0)))
+        bucket += width
+    current = Resource.objects.filter(
+        endpoint__in=endpoints.values("pk"), timestamp_created__gt=now - CURRENT_WINDOW
+    ).count()
     stats = endpoints.aggregate(
         known=Count("pk", filter=~Q(fleet_state=services.NEVER_REGISTERED)),
         recent=Count("pk", filter=Q(last_seen_at__gte=now - RECENT_WINDOW)),
     )
-    return TelemetryActivity(
-        days=days,
-        total=sum(day.count for day in days),
+    return TelemetryRate(
+        buckets=buckets,
+        width=width,
+        now=now,
+        current=current,
         known=stats["known"],
         recent=stats["recent"],
     )

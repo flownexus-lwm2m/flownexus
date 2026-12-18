@@ -3,12 +3,12 @@
 
 {% block widget_body %}
 <div class="fnx-widget-tools">
-  <nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Firmware versions view' %}">
-    <a class="nav-link{% if widget.view == 'current' %} active{% endif %}" href="{{ widget.current_url }}"{% if widget.view == 'current' %} aria-current="page"{% endif %}>{% translate "Current" %}</a>
-    <a class="nav-link{% if widget.view == 'trend' %} active{% endif %}" href="{{ widget.trend_url }}"{% if widget.view == 'trend' %} aria-current="page"{% endif %}>{% translate "Over time" %}</a>
+  <nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Firmware versions view' %}" hx-target="#ov-live" hx-select="#ov-live" hx-swap="outerHTML" hx-push-url="true">
+    <a class="nav-link{% if widget.view == 'current' %} active{% endif %}" href="{{ widget.current_url }}" hx-get="{{ widget.current_url }}"{% if widget.view == 'current' %} aria-current="page"{% endif %}>{% translate "Current" %}</a>
+    <a class="nav-link{% if widget.view == 'trend' %} active{% endif %}" href="{{ widget.trend_url }}" hx-get="{{ widget.trend_url }}"{% if widget.view == 'trend' %} aria-current="page"{% endif %}>{% translate "Over time" %}</a>
   </nav>
-  {% if widget.view == "trend" %}<nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Time range' %}">
-    {% for range in widget.trend.ranges %}<a class="nav-link{% if range.active %} active{% endif %}" href="{{ range.url }}"{% if range.active %} aria-current="page"{% endif %}>{{ range.label }}</a>{% endfor %}
+  {% if widget.view == "trend" %}<nav class="nav nav-segmented nav-sm" aria-label="{% translate 'Time range' %}" hx-target="#ov-live" hx-select="#ov-live" hx-swap="outerHTML" hx-push-url="true">
+    {% for range in widget.trend.ranges %}<a class="nav-link{% if range.active %} active{% endif %}" href="{{ range.url }}" hx-get="{{ range.url }}"{% if range.active %} aria-current="page"{% endif %}>{{ range.label }}</a>{% endfor %}
   </nav>{% endif %}
 </div>
 {% if widget.view == "trend" %}

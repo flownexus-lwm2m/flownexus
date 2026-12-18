@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 22:45+0000\n"
+"POT-Creation-Date: 2026-12-18 15:58+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -157,6 +157,10 @@ msgstr "Gib einen gültigen Wert ein."
 msgid "This resource cannot be written."
 msgstr "Diese Resource kann nicht geschrieben werden."
 
+#, python-format
+msgid "%(name)s from %(low)s to %(high)s, latest %(latest)s"
+msgstr "%(name)s von %(low)s bis %(high)s, zuletzt %(latest)s"
+
 msgid "Battery level"
 msgstr "Batteriestand"
 
@@ -277,14 +281,24 @@ msgstr[0] "In 3/0/3 von %(count)s Endpoint in %(scope)s gemeldet"
 msgstr[1] "In 3/0/3 von %(count)s Endpoints in %(scope)s gemeldet"
 
 #, python-format
-msgid "%(count)s endpoint"
-msgid_plural "%(count)s endpoints"
-msgstr[0] "%(count)s Endpoint"
-msgstr[1] "%(count)s Endpoints"
+msgid "%(count)s below %(limit)s"
+msgid_plural "%(count)s below %(limit)s"
+msgstr[0] "%(count)s unter %(limit)s"
+msgstr[1] "%(count)s unter %(limit)s"
 
 #, python-format
-msgid "Latest value per endpoint in %(scope)s"
-msgstr "Neuester Wert pro Endpoint in %(scope)s"
+msgid "%(count)s above %(limit)s"
+msgid_plural "%(count)s above %(limit)s"
+msgstr[0] "%(count)s über %(limit)s"
+msgstr[1] "%(count)s über %(limit)s"
+
+#, python-format
+msgid "%(count)s of %(total)s reporting"
+msgstr "%(count)s von %(total)s melden"
+
+#, python-format
+msgid "Latest values of the last %(days)s days in %(scope)s"
+msgstr "Neueste Werte der letzten %(days)s Tage in %(scope)s"
 
 msgid "Online"
 msgstr "Online"
@@ -298,17 +312,15 @@ msgstr "Anteil der Endpoints online und schlafend"
 msgid "Online + sleeping endpoints over time"
 msgstr "Online + schlafende Endpoints im Zeitverlauf"
 
-msgid "Today"
-msgstr "Heute"
-
-msgid " (so far)"
-msgstr " (bisher)"
+msgid "Values"
+msgstr "Werte"
 
 #, python-format
-msgid "%(day)s%(suffix)s: %(count)s reading"
-msgid_plural "%(day)s%(suffix)s: %(count)s readings"
-msgstr[0] "%(day)s%(suffix)s: %(count)s Messwert"
-msgstr[1] "%(day)s%(suffix)s: %(count)s Messwerte"
+msgid "Stored values per minute, now %(rate)s"
+msgstr "Gespeicherte Werte pro Minute, aktuell %(rate)s"
+
+msgid "/min"
+msgstr "/min"
 
 #, python-format
 msgid "%(count)s registered endpoint"
@@ -322,16 +334,16 @@ msgid_plural "%(count)s endpoints silent for more than 24 h"
 msgstr[0] "%(count)s Endpoint seit mehr als 24 h still"
 msgstr[1] "%(count)s Endpoints seit mehr als 24 h still"
 
-msgid "Readings stored per day, last 7 days"
-msgstr "Gespeicherte Messwerte pro Tag, letzte 7 Tage"
+msgid "Values stored per minute"
+msgstr "Gespeicherte Werte pro Minute"
 
 #, python-format
-msgid "readings · %(recent)s of %(known)s reported in the last 24 h"
-msgstr "Messwerte · %(recent)s von %(known)s in den letzten 24 h gemeldet"
-
-#, python-format
-msgid "Readings per day: %(counts)s"
-msgstr "Messwerte pro Tag: %(counts)s"
+msgid ""
+"/min in the last 15 min · %(total)s values in this range · %(recent)s of "
+"%(known)s reported in the last 24 h"
+msgstr ""
+"/min in den letzten 15 min · %(total)s Werte im Zeitraum · %(recent)s von "
+"%(known)s in den letzten 24 h gemeldet"
 
 msgid "Failed updates (7 d)"
 msgstr "Fehlgeschlagene Updates (7 T)"
@@ -736,6 +748,9 @@ msgstr "Nach Name filtern"
 msgid "All firmware"
 msgstr "Alle Firmware-Versionen"
 
+msgid "Remove this filter"
+msgstr "Diesen Filter entfernen"
+
 msgid "Apply"
 msgstr "Anwenden"
 
@@ -862,6 +877,12 @@ msgstr "Gelöscht: für neue Updates ausgeblendet; der Update-Verlauf behält es
 
 msgid "Deleted"
 msgstr "Gelöscht"
+
+#, python-format
+msgid "%(count)s endpoint"
+msgid_plural "%(count)s endpoints"
+msgstr[0] "%(count)s Endpoint"
+msgstr[1] "%(count)s Endpoints"
 
 #, python-format
 msgid "No endpoint in %(scope)s reports this version"
@@ -1228,18 +1249,20 @@ msgstr "Min"
 msgid "Max"
 msgstr "Max"
 
-msgid "Values"
-msgstr "Werte"
-
 #, python-format
 msgid "(%(points)s point shown)"
 msgid_plural "(%(points)s points shown)"
 msgstr[0] "(%(points)s Punkt angezeigt)"
 msgstr[1] "(%(points)s Punkte angezeigt)"
 
-#, python-format
-msgid "Values from %(low)s to %(high)s, latest %(latest)s"
-msgstr "Werte von %(low)s bis %(high)s, zuletzt %(latest)s"
+msgid "(mean per interval, band: min to max)"
+msgstr "(Mittelwert pro Intervall, Band: Minimum bis Maximum)"
+
+msgid "Drag across the chart to zoom in"
+msgstr "Zum Vergrößern über das Diagramm ziehen"
+
+msgid "Zoom out"
+msgstr "Herauszoomen"
 
 msgid "Filter resources"
 msgstr "Resources filtern"
@@ -2527,6 +2550,14 @@ msgstr ""
 "Execute von %(path)s eingereiht. Er wird gesendet, wenn sich der Endpoint "
 "registriert."
 
+#, python-format
+msgid "%(metric)s below %(limit)s"
+msgstr "%(metric)s unter %(limit)s"
+
+#, python-format
+msgid "%(metric)s above %(limit)s"
+msgstr "%(metric)s über %(limit)s"
+
 msgid "Target: one image for a hardware variant, group, or tag"
 msgstr "Ziel: ein Image für eine Hardware-Variante, Gruppe oder ein Tag"
 
@@ -2715,6 +2746,9 @@ msgstr "gerade eben"
 #, python-format
 msgid "Live updates stopped since %(time)s"
 msgstr "Live-Updates gestoppt seit %(time)s"
+
+msgid "Reset zoom"
+msgstr "Zoom zurücksetzen"
 
 msgid "Global admin"
 msgstr "Globaler Admin"

@@ -528,7 +528,7 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
   .fnx-wlist > li { grid-template-columns: auto minmax(0, 1fr); }
   .fnx-wlist-end { grid-column: 2; flex-wrap: wrap; }
 }
-/* Health widgets: headline figure, outcome bar in status tones with a legend, daily bars. */
+/* Health widgets: headline figure, outcome bar in status tones with a legend. */
 .fnx-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .5rem; margin-bottom: .75rem; font-size: .8125rem; }
 .fnx-headline-value { font-size: 1.5rem; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--tblr-body-color); }
 .fnx-stack > [class*="fnx-tone-"] { background: var(--fnx-tone-ui); }
@@ -536,14 +536,6 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-outcomes li { display: inline-flex; align-items: center; gap: .4rem; }
 .fnx-outcomes .legend { background: var(--fnx-tone-ui); }
 .fnx-outcomes strong { color: var(--tblr-body-color); font-weight: 600; font-variant-numeric: tabular-nums; }
-.fnx-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
-.fnx-bars-col { display: grid; gap: .3rem; justify-items: center; }
-.fnx-bars-track { display: flex; align-items: flex-end; width: 100%; height: 5rem; }
-/* One series of a quantity: --fnx-chart-seq-1, the same hue as the newest firmware version. */
-.fnx-bars-bar { width: 100%; min-height: 2px; border-radius: var(--fnx-radius-sm) var(--fnx-radius-sm) 0 0; background: var(--fnx-chart-seq-1); }
-/* Today is still running: lighter, so the drop does not read as an outage. */
-.fnx-bars-partial { opacity: .45; }
-.fnx-bars-label { font-size: .75rem; color: var(--tblr-secondary-color); white-space: nowrap; }
 /* Online rate: online (bottom) and sleeping per day on a 100 % track. */
 .fnx-rate-ok { background: var(--fnx-status-ok-ui); fill: var(--fnx-status-ok-ui); }
 .fnx-rate-sleeping { background: var(--fnx-status-sleeping-ui); fill: var(--fnx-status-sleeping-ui); }
@@ -552,33 +544,50 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-trend-legend li { display: inline-flex; align-items: center; gap: .4rem; }
 
 /* Fleet metrics widget: one block per metric with values in the scope. */
-.fnx-metric-list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
-.fnx-metric-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .875rem; }
+.fnx-metric-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.fnx-metric-list > li { padding: .6rem 0; border-top: 1px solid var(--tblr-border-color); }
+.fnx-metric-list > li:first-child { padding-top: 0; border-top: 0; }
+.fnx-metric-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .875rem; }
+.fnx-metric-attention { display: inline-flex; align-items: center; gap: .25rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fnx-metric-attention { color: var(--fnx-tone-text); }
+a.fnx-metric-attention { text-decoration: none; }
+a.fnx-metric-attention:hover { text-decoration: underline; text-underline-offset: .15em; }
+.fnx-metric-attention .icon { width: 1rem; height: 1rem; }
+.fnx-metric-sub { margin-top: .15rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.fnx-metric-value { color: var(--tblr-body-color); font-weight: 500; }
 .fnx-metric-top { display: grid; gap: .15rem; margin: .4rem 0 0; padding: 0; list-style: none; font-size: .8125rem; }
 .fnx-metric-top li { display: flex; justify-content: space-between; gap: .5rem; }
+
+/* Charts (ui/chart.js, uPlot): the container sets the size, the plot fills it. */
+.fnx-chart { position: relative; height: 13rem; min-width: 0; }
+.fnx-chart-widget { height: 9.5rem; }
+.fnx-chart .uplot { font-family: inherit; }
+.fnx-chart-zoomable .u-over { cursor: crosshair; }
+.fnx-chart .u-select { background: color-mix(in oklab, var(--fnx-chart-seq-1) 14%, transparent); border-inline: 1px solid var(--fnx-chart-seq-1); }
+.fnx-chart .u-cursor-x { border-right: 1px dashed var(--fnx-control-border); }
+.fnx-chart-loading { opacity: .55; transition: opacity .15s; }
+.fnx-chart-tip { position: absolute; top: .25rem; z-index: 2; display: grid; gap: .15rem; min-width: 8rem; padding: .4rem .6rem; pointer-events: none;
+  background: var(--tblr-bg-surface); border: 1px solid var(--fnx-border); border-radius: var(--fnx-radius); box-shadow: var(--tblr-shadow-dropdown, 0 .25rem .75rem rgb(0 0 0 / .12));
+  font-size: .75rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fnx-chart-tip-time { color: var(--tblr-secondary-color); }
+.fnx-chart-tip-row { display: flex; align-items: center; gap: .4rem; }
+.fnx-chart-tip-row strong { margin-inline-start: auto; padding-inline-start: .75rem; font-weight: 600; color: var(--tblr-body-color); }
+.fnx-chart-tip-range { color: var(--tblr-secondary-color); }
+.fnx-chart-tip-swatch { flex: none; width: .55rem; height: .55rem; border-radius: 2px; }
+.fnx-chart-reset { position: absolute; top: 0; right: 0; z-index: 3; display: none; --tblr-btn-padding-y: .1rem; font-size: .75rem; }
+.fnx-chart-zoomed .fnx-chart-reset { display: inline-flex; }
 
 /* LwM2M History: chart of one numeric or boolean resource above the table. */
 .fnx-history-chart { padding: .75rem 1rem; border-bottom: 1px solid var(--tblr-border-color); }
 .fnx-history-chart > summary { font-size: .8125rem; font-weight: 600; cursor: pointer; }
 .fnx-history-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; margin: .5rem 0; }
 .fnx-history-stats { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin: 0; font-size: .8125rem; }
-.fnx-history-hover { font-size: .8125rem; font-variant-numeric: tabular-nums; color: var(--tblr-secondary-color); }
-.fnx-history-hover strong { color: var(--tblr-body-color); font-weight: 600; }
 .fnx-history-stats div { display: flex; gap: .4rem; }
 .fnx-history-stats dt { font-weight: 400; color: var(--tblr-secondary-color); }
 .fnx-history-stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.fnx-history-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem; }
-.fnx-history-yaxis { display: flex; flex-direction: column; justify-content: space-between; font-size: .75rem; text-align: end; font-variant-numeric: tabular-nums; }
-.fnx-history-svg { display: block; width: 100%; height: auto; max-height: 12rem; overflow: visible; cursor: crosshair; }
-.fnx-history-grid { stroke: var(--fnx-hairline); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.fnx-history-line { fill: none; stroke: var(--fnx-chart-seq-1); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.fnx-history-area { fill: var(--fnx-chart-seq-1); fill-opacity: .15; stroke: none; }
-.fnx-history-point { fill: var(--fnx-chart-seq-1); stroke: var(--tblr-bg-surface); stroke-width: 1; }
-.fnx-history-dot { fill: var(--fnx-chart-seq-1); stroke: var(--tblr-bg-surface); stroke-width: 1.5; pointer-events: none; }
-.fnx-history-crosshair { stroke: var(--fnx-border); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; pointer-events: none; }
-.fnx-history-active { fill: var(--fnx-chart-seq-1); stroke: var(--tblr-bg-surface); stroke-width: 2; pointer-events: none; }
-.fnx-history-step { stroke-linejoin: miter; }
-.fnx-history-xaxis { display: flex; justify-content: space-between; margin-top: .25rem; font-size: .75rem; }
+.fnx-history-tools { display: flex; align-items: center; gap: .75rem; font-size: .8125rem; }
+.fnx-history-tools .btn .icon { margin-inline-end: .25rem; }
+@media (pointer: coarse) { .fnx-chart-hint { display: none; } }
 
 /* ---------- Operations ---------- */
 /* Pending and "Failed, last 7 days": the filter tiles of the summary, two in a row. */
@@ -619,6 +628,8 @@ html[data-fnx-scope] .fnx-table .fnx-u-ep { max-width: 14rem; }
 .fnx-user-name { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; font-weight: 500; }
 :is(a, button).fnx-chip-link { text-decoration: none; cursor: pointer; }
 :is(a, button).fnx-chip-link:hover { border-color: var(--fnx-control-border); text-decoration: underline; text-underline-offset: .15em; }
+.fnx-filter-chip { align-self: center; gap: .25rem; }
+.fnx-filter-chip .icon { width: .85rem; height: .85rem; }
 .fnx-chip-site { display: inline-block; max-width: 10rem; vertical-align: bottom; }
 .fnx-site-wide { display: block; max-width: 24rem; }
 .fnx-token-name { display: flex; flex-direction: column; min-width: 0; }

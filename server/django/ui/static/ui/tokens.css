@@ -115,7 +115,7 @@
   --fnx-status-warning-fill: oklch(86% 0.17 98);
   --fnx-status-warning-bg: color-mix(in oklab, var(--fnx-status-warning-fill) 32%, transparent);
 
-  /* Charts (Chart.js reads these via getComputedStyle). No accent, no status hues. */
+  /* Charts. No accent, no status hues. */
   /* Sequential (ordinal, e.g. firmware by recency): 1 = newest/target, then greyer. Dusty petrol
      (hue 215, low chroma): quiet next to the accent, clear of the sleeping azure (245). */
   --fnx-chart-seq-1: light-dark(oklch(46% 0.045 215), oklch(80% 0.045 215));

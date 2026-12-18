@@ -25,6 +25,7 @@ def _client_strings() -> dict[str, str]:
         "close": _("Close"),
         "justNow": _("just now"),
         "liveStoppedSince": _("Live updates stopped since %(time)s"),
+        "resetZoom": _("Reset zoom"),
     }
 
 

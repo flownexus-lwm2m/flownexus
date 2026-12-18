@@ -508,7 +508,7 @@ def test_fleet_operations_tiles_and_filters_under_strict_csp(
     assert console_errors == []
 
 
-def test_history_chart_hover_follows_the_drawn_points(
+def test_history_chart_shows_values_and_drag_zooms_the_period(
     page, console_errors, live_server, operator_fleet
 ):
     alpha = Endpoint.objects.get(endpoint="alpha")
@@ -526,9 +526,17 @@ def test_history_chart_hover_follows_the_drawn_points(
     page.route(f"{live_server.url}/fleet/endpoints/alpha/**", _with_strict_csp)
 
     page.goto(f"{live_server.url}{tab}?view=history&path=/3/0/9")
-    readout = page.locator("[data-ui-chart-readout]")
-    for point in page.locator(".fnx-history-point").all():
-        box = point.bounding_box()
-        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        expect(readout.locator("strong")).to_have_text(point.get_attribute("data-value"))
+    box = page.locator(".fnx-chart .u-over").bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 1, box["y"] + 20)
+    expect(page.locator(".fnx-chart-tip strong")).to_have_text("99 %")
+
+    page.mouse.move(box["x"] + box["width"] * 0.4, box["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 1, box["y"] + 20)
+    page.mouse.up()
+    expect(page).to_have_url(re.compile(r"period=custom&from=.+&to=.+"))
+    start = page.get_by_role("textbox", name="From")
+    zoomed_from = start.input_value()
+    page.get_by_role("link", name="Zoom out").click()
+    expect(start).not_to_have_value(zoomed_from)
     assert console_errors == []
