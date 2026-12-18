@@ -72,3 +72,6 @@ flownexus_meta
 
 # fetched at docs build time (doc/source/conf.py)
 doc/source/_static/vendor/
+
+# make server-run CUSTOMER_APPS=...
+server/.customer-apps/

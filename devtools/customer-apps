@@ -1,0 +1,35 @@
+#!/bin/sh
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Usage: devtools/customer-apps BASE_IMAGE IMAGE APP_DIR...
+# Builds IMAGE from BASE_IMAGE with the customer app checkouts APP_DIR and
+# merges their LwM2M models with server/lwm2m-models into
+# server/.customer-apps/lwm2m-models, with the files the stack role uses.
+
+set -eu
+files=deploy/ansible/roles/stack/files
+work=server/.customer-apps
+base=$1
+image=$2
+shift 2
+rm -rf "$work/src"
+mkdir -p "$work/src"
+for app in "$@"; do
+    name=$(basename "$(realpath "$app")")
+    if [ -e "$work/src/$name" ]; then
+        echo "Customer app name $name is used twice" >&2
+        exit 1
+    fi
+    rsync -a --exclude .git --filter=':- .gitignore' "$app/" "$work/src/$name/"
+done
+set -- server/lwm2m-models
+for dir in "$work"/src/*/; do
+    set -- "$@" "${dir}lwm2m-models"
+done
+"$files/merge-lwm2m-models.sh" "$work/lwm2m-models" "$@" >/dev/null
+runtime=${CONTAINER_RUNTIME:-podman}
+"$runtime" build --build-arg "FLOWNEXUS_DJANGO_IMAGE=$base" --tag "$image" \
+    --file "$files/customer-apps.Containerfile" "$work/src"

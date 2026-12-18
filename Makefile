@@ -5,6 +5,7 @@
 
 # Runtime for the image builds, e.g. make leshan-image CONTAINER_RUNTIME=docker
 CONTAINER_RUNTIME ?= podman
+COMPOSE ?= $(if $(filter podman,$(CONTAINER_RUNTIME)),podman-compose,$(CONTAINER_RUNTIME) compose)
 
 # Aggregate test targets run their steps in parallel (GNU Make >= 4.4; JOBS=N
 # sets the job count, -j1 runs serially). Each step logs to .test-logs/<target>.log
@@ -245,13 +246,16 @@ test-fota-renode: $(LESHAN_IMAGE)
 docs: docs-generate
 	uv run --group docs sphinx-autobuild doc/source doc/build/html --port 8001 --host 0.0.0.0
 
-# Start a mock simulation session for frontend development (default scenario)
+# Start a mock simulation session for frontend development (default scenario).
+# CUSTOMER_APPS installs customer app checkouts in editable mode with reload.
+CUSTOMER_APPS ?=
+MOCK_APP_ARGS = $(foreach app,$(CUSTOMER_APPS),--customer-app $(app))
 run-mock:
-	uv run --group mock python devtools/mock/run_full_stack.py --fresh
+	uv run --group mock python devtools/mock/run_full_stack.py --fresh $(MOCK_APP_ARGS)
 
 # Start mock environment with multi-site scenario for RBAC testing
 run-mock-multi-site:
-	uv run --group mock python devtools/mock/run_full_stack.py --scenario multi-site --fresh
+	uv run --group mock python devtools/mock/run_full_stack.py --scenario multi-site --fresh $(MOCK_APP_ARGS)
 
 # Run a long-lived simulated LwM2M fleet (native_sim + Renode MCUboot)
 SIM_CONFIG ?= devtools/fleet_sim/demo.yaml
@@ -266,20 +270,26 @@ vendor-frontend:
 
 # Build the server containers with the current git version
 server-build:
-	@APP_VERSION=$$(git describe --always --dirty --tags) podman-compose -f server/compose.yml build
+	@APP_VERSION=$$(git describe --always --dirty --tags) $(COMPOSE) -f server/compose.yml build
 
-# Run server stack in foreground with persistent data (Ctrl+C to stop)
-# Uses --build to rebuild images from the current source.
-server-run:
-	@echo "Starting flownexus server stack..."
-	@mkdir -p server/firmware
-	@podman-compose -f server/compose.yml down 2>/dev/null || true
-	@trap 'echo "Shutting down containers..."; podman-compose -f server/compose.yml down; exit 0' INT TERM; \
+# Run server stack in foreground with persistent data (Ctrl+C to stop), built
+# from the current source. CUSTOMER_APPS lists customer app checkouts to
+# install, e.g. CUSTOMER_APPS=../waterlevel_monitor; DJANGO_BIND=0.0.0.0
+# publishes Django on all interfaces.
+DJANGO_BIND ?= 127.0.0.1
+APPS_IMAGE := localhost/flownexus-django-apps:dev
+SERVER_ENV := DJANGO_BIND=$(DJANGO_BIND) FIRMWARE_STORAGE_HOST_PATH=$(CURDIR)/server/firmware \
 	APP_VERSION=$$(git describe --always --dirty --tags 2>/dev/null || echo "dev") \
-		FIRMWARE_STORAGE_HOST_PATH=$$(pwd)/server/firmware \
-		podman-compose -f server/compose.yml up --build; \
+	$(if $(CUSTOMER_APPS),FLOWNEXUS_DJANGO_IMAGE=$(APPS_IMAGE) \
+		LWM2M_MODELS_HOST_PATH=$(CURDIR)/server/.customer-apps/lwm2m-models)
+server-run: server-build
+	@mkdir -p server/firmware
+	$(if $(CUSTOMER_APPS),@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/customer-apps localhost/flownexus-django:latest $(APPS_IMAGE) $(CUSTOMER_APPS))
+	@$(COMPOSE) -f server/compose.yml down 2>/dev/null || true
+	@trap 'echo "Shutting down containers..."; $(COMPOSE) -f server/compose.yml down; exit 0' INT TERM; \
+	$(SERVER_ENV) $(COMPOSE) -f server/compose.yml up; \
 	echo "Shutting down containers..."; \
-	podman-compose -f server/compose.yml down
+	$(COMPOSE) -f server/compose.yml down
 
 # --- Deployment & Releases ---
 

@@ -13,9 +13,10 @@
 # - SELinux context (:Z for private, :z for shared)
 # - Binds to localhost only for security
 #
-# Custom LwM2M object models: mount a directory of OMA XML files into the
-# leshan and Django containers (e.g. via a compose override) and set
-# FLOWNEXUS_LWM2M_MODELS_DIR to its container path; empty means built-ins only.
+# Custom LwM2M object models: OMA XML files in server/lwm2m-models, or in
+# LWM2M_MODELS_HOST_PATH. make server-run CUSTOMER_APPS=... sets it and
+# FLOWNEXUS_DJANGO_IMAGE to an image with the customer apps.
+# DJANGO_BIND=0.0.0.0 publishes Django on all interfaces (default 127.0.0.1).
 
 version: "3.8"
 
@@ -80,7 +81,7 @@ services:
 
   django:
     container_name: flownexus-django
-    image: localhost/flownexus-django:latest
+    image: ${FLOWNEXUS_DJANGO_IMAGE:-localhost/flownexus-django:latest}
     command: ["migrate", "web"]
     stop_grace_period: 5s
     build:
@@ -91,9 +92,9 @@ services:
     volumes:
       # Firmware binaries for upload and download
       - ${FIRMWARE_STORAGE_HOST_PATH:-./firmware}:/var/www/flownexus/binaries:rw,z
-    # Only bind to localhost - nginx will reverse proxy
+      - ${LWM2M_MODELS_HOST_PATH:-./lwm2m-models}:/etc/flownexus/lwm2m-models:ro,z
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${DJANGO_BIND:-127.0.0.1}:8000:8000"
     networks:
       - flownexus-network
     environment:
@@ -113,7 +114,7 @@ services:
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
-      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     healthcheck:
       test: ["CMD", "/django/django_start.sh", "healthcheck"]
@@ -132,11 +133,12 @@ services:
 
   celery:
     container_name: flownexus-celery
-    image: localhost/flownexus-django:latest
+    image: ${FLOWNEXUS_DJANGO_IMAGE:-localhost/flownexus-django:latest}
     command: ["worker"]
     stop_grace_period: 5s
     volumes:
       - ${FIRMWARE_STORAGE_HOST_PATH:-./firmware}:/var/www/flownexus/binaries:rw,z
+      - ${LWM2M_MODELS_HOST_PATH:-./lwm2m-models}:/etc/flownexus/lwm2m-models:ro,z
     networks:
       - flownexus-network
     environment:
@@ -156,7 +158,7 @@ services:
       - MEDIA_ROOT=/var/www/flownexus/binaries
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
-      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:
@@ -173,9 +175,11 @@ services:
 
   celery-beat:
     container_name: flownexus-celery-beat
-    image: localhost/flownexus-django:latest
+    image: ${FLOWNEXUS_DJANGO_IMAGE:-localhost/flownexus-django:latest}
     command: ["beat"]
     stop_grace_period: 5s
+    volumes:
+      - ${LWM2M_MODELS_HOST_PATH:-./lwm2m-models}:/etc/flownexus/lwm2m-models:ro,z
     networks:
       - flownexus-network
     environment:
@@ -192,7 +196,7 @@ services:
       - DJANGO_DB_POOL_MAX_SIZE=${DJANGO_DB_POOL_MAX_SIZE:-6}
       - DJANGO_DB_POOL_TIMEOUT=${DJANGO_DB_POOL_TIMEOUT:-30}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
-      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     depends_on:
@@ -231,6 +235,8 @@ services:
       dockerfile: server/leshan/Containerfile
       args:
         REVISION: ${APP_VERSION:-dev}
+    volumes:
+      - ${LWM2M_MODELS_HOST_PATH:-./lwm2m-models}:/etc/flownexus/lwm2m-models:ro,z
     # CRITICAL: UDP port bound directly to host (0.0.0.0) - bypasses nginx
     # This is required for LwM2M CoAP communication
     ports:
@@ -241,7 +247,7 @@ services:
     environment:
       - DATA_SENDER_URI=http://django:8000
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
-      - FLOWNEXUS_LWM2M_MODELS_DIR=${FLOWNEXUS_LWM2M_MODELS_DIR:-}
+      - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:

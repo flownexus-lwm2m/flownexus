@@ -23,6 +23,8 @@ import yaml
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE = ROOT_DIR / "server/compose.yml"
 OBS_COMPOSE_FILE = ROOT_DIR / "server/compose.observability.yml"
+CORE_LWM2M_MODELS_DIR = ROOT_DIR / "server/lwm2m-models"
+MERGE_MODELS_SCRIPT = ROOT_DIR / "deploy/ansible/roles/stack/files/merge-lwm2m-models.sh"
 SCENARIO_DIR = ROOT_DIR / "devtools/mock/scenarios"
 SIM_CONFIG = ROOT_DIR / "devtools/mock/config.yaml"
 DEFAULT_TIMESCALEDB_IMAGE = (
@@ -35,8 +37,10 @@ log_handles = []
 valkey_started = False
 observability_started = False
 observability_log_dir: Path | None = None
+customer_models_dir: Path | None = None
 timescaledb_container: str | None = None
 container_runtime: str | None = None
+compose_cmd: list[str] | None = None
 
 
 def detect_container_runtime() -> str:
@@ -49,6 +53,44 @@ def detect_container_runtime() -> str:
         if subprocess.run([candidate, "info"], capture_output=True, check=False).returncode == 0:
             return candidate
     sys.exit("No working container runtime found (podman or docker)")
+
+
+def compose_command(runtime: str) -> list[str]:
+    if runtime == "podman" and shutil.which("podman-compose"):
+        return ["podman-compose"]
+    return [runtime, "compose"]
+
+
+def resolve_customer_apps(raw_paths: list[str]) -> list[Path]:
+    apps = []
+    for raw in raw_paths:
+        path = Path(raw).expanduser().resolve()
+        if not path.is_dir():
+            sys.exit(f"Customer app directory not found: {raw}")
+        apps.append(path)
+    return apps
+
+
+def uv_app_args(customer_apps: list[Path]) -> list[str]:
+    args = []
+    for app in customer_apps:
+        args.extend(["--with-editable", str(app)])
+    return args
+
+
+def prepare_customer_models(customer_apps: list[Path], scenario_name: str, temp_dir: Path) -> Path:
+    dest = temp_dir / f"flownexus_mock_models_{scenario_name}"
+    sources = [str(CORE_LWM2M_MODELS_DIR), *(str(app / "lwm2m-models") for app in customer_apps)]
+    result = subprocess.run(
+        [str(MERGE_MODELS_SCRIPT), str(dest), *sources],
+        cwd=ROOT_DIR,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        sys.exit(result.stderr.strip() or "Merging customer app LwM2M models failed")
+    return dest
 
 
 def free_tcp_port() -> int:
@@ -248,25 +290,28 @@ def shutdown(signum=None, frame=None):
         except OSError:
             pass
 
-    if observability_started:
+    if observability_started and compose_cmd:
         obs_env = os.environ.copy()
         if observability_log_dir is not None:
             obs_env["OBSERVABILITY_LOG_DIR"] = str(observability_log_dir)
         subprocess.run(
-            ["podman-compose", "-f", str(OBS_COMPOSE_FILE), "down"],
+            [*compose_cmd, "-f", str(OBS_COMPOSE_FILE), "down"],
             cwd=ROOT_DIR,
             env=obs_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
 
-    if valkey_started:
+    if valkey_started and compose_cmd:
         subprocess.run(
-            ["podman-compose", "-f", str(COMPOSE_FILE), "stop", "valkey"],
+            [*compose_cmd, "-f", str(COMPOSE_FILE), "stop", "valkey"],
             cwd=ROOT_DIR,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+
+    if customer_models_dir is not None:
+        shutil.rmtree(customer_models_dir, ignore_errors=True)
 
     if timescaledb_container and container_runtime:
         subprocess.run(
@@ -283,10 +328,10 @@ def shutdown(signum=None, frame=None):
     sys.exit(0)
 
 
-def setup_database(env, scenario_name, quiet):
+def setup_database(env, scenario_name, quiet, app_args):
     print("\n--- Setting up TimescaleDB database ---")
     run_command(
-        ["uv", "run", "--no-dev", "python", "server/django/manage.py", "migrate"],
+        ["uv", "run", "--no-dev", *app_args, "python", "server/django/manage.py", "migrate"],
         env,
         "Database migration",
         quiet=quiet,
@@ -296,6 +341,7 @@ def setup_database(env, scenario_name, quiet):
             "uv",
             "run",
             "--no-dev",
+            *app_args,
             "python",
             "server/django/manage.py",
             "sync_lwm2m_models",
@@ -309,6 +355,7 @@ def setup_database(env, scenario_name, quiet):
             "uv",
             "run",
             "--no-dev",
+            *app_args,
             "python",
             "server/django/manage.py",
             "load_scenario",
@@ -382,6 +429,7 @@ def wait_for_victorialogs():
 
 def main():
     global valkey_started, observability_started, observability_log_dir
+    global customer_models_dir, compose_cmd
 
     parser = argparse.ArgumentParser(description="Run the flownexus mock environment")
     parser.add_argument("--scenario", default="default", help="Scenario config name")
@@ -397,16 +445,35 @@ def main():
         help="Skip starting local VictoriaLogs (ops + audit) and Vector",
     )
     parser.set_defaults(observability=True)
+    parser.add_argument(
+        "--customer-app",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Install a customer app checkout in editable mode (repeatable)",
+    )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="Reload uvicorn on code changes (default with --customer-app)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="Show subprocess output")
     args = parser.parse_args()
 
     scenario = load_scenario(args.scenario)
+    customer_apps = resolve_customer_apps(args.customer_app)
+    app_args = uv_app_args(customer_apps)
+    use_reload = args.reload or bool(customer_apps)
 
     temp_dir = Path(tempfile.gettempdir())
     sim_config = create_sim_config(scenario, temp_dir)
     pg_port = int(os.environ.get("MOCK_POSTGRES_PORT", "0")) or free_tcp_port()
     runtime = detect_container_runtime()
+    compose_cmd = compose_command(runtime)
     env = build_env(pg_port)
+    if customer_apps:
+        customer_models_dir = prepare_customer_models(customer_apps, args.scenario, temp_dir)
+        env["FLOWNEXUS_LWM2M_MODELS_DIR"] = str(customer_models_dir)
     quiet = not args.verbose
 
     django_log_path = None
@@ -424,11 +491,11 @@ def main():
     db_mode = "tmpfs (fresh)" if args.fresh else f"volume flownexus-mock-pgdata-{args.scenario}"
     print(f"Database: 127.0.0.1:{pg_port}/flownexus ({db_mode})")
     start_timescaledb(runtime, args.scenario, pg_port, args.fresh, quiet)
-    setup_database(env, args.scenario, quiet)
+    setup_database(env, args.scenario, quiet, app_args)
 
     print("\n--- Starting Valkey ---")
     run_command(
-        ["podman-compose", "-f", str(COMPOSE_FILE), "up", "-d", "valkey"],
+        [*compose_cmd, "-f", str(COMPOSE_FILE), "up", "-d", "valkey"],
         os.environ.copy(),
         "Valkey startup",
         quiet=quiet,
@@ -441,7 +508,7 @@ def main():
         obs_env = os.environ.copy()
         obs_env["OBSERVABILITY_LOG_DIR"] = str(observability_log_dir)
         run_command(
-            ["podman-compose", "-f", str(OBS_COMPOSE_FILE), "up", "-d"],
+            [*compose_cmd, "-f", str(OBS_COMPOSE_FILE), "up", "-d"],
             obs_env,
             "Observability stack startup",
             quiet=quiet,
@@ -450,24 +517,30 @@ def main():
         wait_for_victorialogs()
 
     print("--- Starting Django ---")
+    uvicorn_cmd = [
+        "uv",
+        "run",
+        "--no-dev",
+        *app_args,
+        "uvicorn",
+        "core.asgi:application",
+        "--app-dir",
+        "server/django",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--timeout-graceful-shutdown",
+        "2",
+    ]
+    if use_reload:
+        uvicorn_cmd.extend(["--reload", "--reload-dir", "server/django"])
+        for app in customer_apps:
+            uvicorn_cmd.extend(["--reload-dir", str(app)])
+    else:
+        uvicorn_cmd.extend(["--workers", "2"])
     start_process(
-        [
-            "uv",
-            "run",
-            "--no-dev",
-            "uvicorn",
-            "core.asgi:application",
-            "--app-dir",
-            "server/django",
-            "--host",
-            "0.0.0.0",
-            "--port",
-            "8000",
-            "--workers",
-            "2",
-            "--timeout-graceful-shutdown",
-            "2",
-        ],
+        uvicorn_cmd,
         env,
         "Django",
         quiet=quiet,
@@ -481,6 +554,7 @@ def main():
             "uv",
             "run",
             "--no-dev",
+            *app_args,
             "celery",
             "-A",
             "core",
@@ -502,6 +576,7 @@ def main():
             "uv",
             "run",
             "--no-dev",
+            *app_args,
             "celery",
             "-A",
             "core",
