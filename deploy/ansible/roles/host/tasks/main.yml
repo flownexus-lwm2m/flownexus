@@ -8,6 +8,7 @@
     name:
       - curl
       - dbus-user-session
+      - git
       - nginx
       - podman
       - python3-certbot-nginx

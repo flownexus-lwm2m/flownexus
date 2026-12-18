@@ -125,6 +125,57 @@ for unit in leshan django celery celery-beat; do
     assert_contains "$models/flownexus-${unit}.container" "$models_volume"
 done
 
+printf '%s\n' "== run the customer app tasks with a podman shim"
+make_app() {
+    repo="$work/repos/$1"
+    mkdir -p "$repo/lwm2m-models"
+    printf '<LWM2M/>\n' > "$repo/lwm2m-models/$2"
+    git -C "$repo" init -q
+    git -C "$repo" add .
+    git -C "$repo" -c user.name=test -c user.email=test@example.test commit -qm init
+}
+make_app app-a 42769-1_0.xml
+make_app app-b 42770-1_0.xml
+make_app app-c 42769-1_0.xml
+cat > "$shim_bin/podman" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$PODMAN_SHIM_LOG"
+[ "$1 $2" = "image exists" ] && exit 1
+exit 0
+EOF
+chmod +x "$shim_bin/podman"
+run_apps() {
+    (cd "$here/.." && PATH="$shim_bin:$PATH" PODMAN_SHIM_LOG="$work/podman.log" \
+        ANSIBLE_ROLES_PATH="$here/../roles" \
+        uv run --only-group deploy ansible-playbook -i localhost, \
+        -e "output_dir=$work" -e "flownexus_state_dir=$work/state" \
+        -e "$1" tests/run-apps.yml > "$work/apps.log" 2>&1)
+}
+run_apps "{\"flownexus_customer_apps\": [{\"repo\": \"$work/repos/app-a\", \"ref\": \"HEAD\"},
+    {\"repo\": \"$work/repos/app-b\", \"ref\": \"HEAD\"}]}" \
+    || { cat "$work/apps.log" >&2; exit 1; }
+assert_contains "$work/result" "django=localhost/flownexus-django-apps:"
+assert_contains "$work/result" "models=$work/state/apps/lwm2m-models"
+assert_contains "$work/podman.log" "--tag localhost/flownexus-django-apps:"
+assert_contains "$work/podman.log" "--build-arg FLOWNEXUS_DJANGO_IMAGE="
+assert_contains "$work/state/apps/build/Containerfile" "/opt/flownexus-apps/*/"
+[ -d "$work/state/apps/src/app-a" ] && [ -d "$work/state/apps/src/app-b" ] \
+    || { printf 'FAIL customer app checkouts are missing\n' >&2; exit 1; }
+[ -f "$work/state/apps/lwm2m-models/42769-1_0.xml" ] && [ -f "$work/state/apps/lwm2m-models/42770-1_0.xml" ] \
+    || { printf 'FAIL merged LwM2M models are missing\n' >&2; exit 1; }
+if run_apps "{\"flownexus_customer_apps\": [{\"repo\": \"$work/repos/app-a\", \"ref\": \"HEAD\"},
+    {\"repo\": \"$work/repos/app-c\", \"ref\": \"HEAD\"}]}"; then
+    printf 'FAIL duplicate LwM2M model file names were accepted\n' >&2
+    exit 1
+fi
+assert_contains "$work/apps.log" "42769-1_0.xml is in more than one source"
+run_apps "{\"flownexus_customer_apps\": [{\"repo\": \"$work/repos/app-b\", \"ref\": \"HEAD\"}]}" \
+    || { cat "$work/apps.log" >&2; exit 1; }
+[ ! -e "$work/state/apps/src/app-a" ] && [ -d "$work/state/apps/src/app-b" ] \
+    || { printf 'FAIL the checkout of a removed customer app is still there\n' >&2; exit 1; }
+[ ! -e "$work/state/apps/lwm2m-models/42769-1_0.xml" ] \
+    || { printf 'FAIL the model of a removed customer app is still mounted\n' >&2; exit 1; }
+
 assert_contains "$rendered/flownexus-db-backup.service" "Requires=flownexus-timescaledb.service"
 assert_contains "$rendered/flownexus-db-backup.service" "ExecStart=/home/flownexus/.local/bin/flownexus-db-backup daily"
 assert_contains "$rendered/flownexus-db-backup.timer" "OnCalendar=*-*-* 03:00:00"

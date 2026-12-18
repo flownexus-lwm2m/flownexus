@@ -221,6 +221,7 @@ jobs:
           FW_RELATIVE_URI: ${{ vars.FLOWNEXUS_FIRMWARE_RELATIVE_URI == 'true' }}
           DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
           DEMO_USER: ${{ vars.FLOWNEXUS_DEMO_USER }}
+          CUSTOMER_APPS: ${{ vars.FLOWNEXUS_CUSTOMER_APPS }}
           REGISTRY_USERNAME: ${{ github.actor }}
           REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -246,6 +247,7 @@ jobs:
             --arg landing "${GITHUB_WORKSPACE}/utils/landing_page" \
             --arg docs "${GITHUB_WORKSPACE}/doc/build/html" \
             --argjson fw_relative_uri "$FW_RELATIVE_URI" \
+            --argjson customer_apps "${CUSTOMER_APPS:-[]}" \
             '{
               flownexus_dashboard_host: $dashboard,
               flownexus_fw_host: $fw,
@@ -260,6 +262,7 @@ jobs:
               flownexus_letsencrypt_email: $email,
               flownexus_django_secret_key: $secret,
               flownexus_demo_user: $demo_user,
+              flownexus_customer_apps: $customer_apps,
               flownexus_registry_username: $registry_user,
               flownexus_registry_password: $registry_password,
               flownexus_landing_src: $landing,

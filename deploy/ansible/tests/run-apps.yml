@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runs roles/stack/tasks/apps.yml on localhost; tests/stack-test puts a podman
+# shim first in PATH and passes local git repositories as customer apps.
+
+- name: Build the customer apps
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/flownexus/defaults/main.yml
+  vars:
+    stack_images:
+      django: ghcr.io/example/flownexus-django@sha256:0000000000000000000000000000000000000000000000000000000000000001
+  tasks:
+    - name: Run the customer app tasks
+      ansible.builtin.include_role:
+        name: stack
+        tasks_from: apps.yml
+
+    - name: Write the result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/result"
+        content: |
+          django={{ stack_images.django }}
+          models={{ stack_lwm2m_models_path }}
+        mode: "0644"

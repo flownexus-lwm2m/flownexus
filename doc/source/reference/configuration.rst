@@ -197,6 +197,22 @@ Leshan and Development Tooling
      - ``./firmware``
      - Host path mounted at ``/var/www/flownexus/binaries`` by
        ``server/compose.yml``.
+   * - ``LWM2M_MODELS_HOST_PATH``
+     - ``./lwm2m-models``
+     - Host directory of custom object models, mounted into Leshan and Django
+       at ``/etc/flownexus/lwm2m-models`` by ``server/compose.yml``.
+   * - ``FLOWNEXUS_DJANGO_IMAGE``
+     - ``localhost/flownexus-django:latest``
+     - Image of Django, Celery, and Celery beat in ``server/compose.yml``.
+   * - ``DJANGO_BIND``
+     - ``127.0.0.1``
+     - Host address of the Django port 8000 in ``server/compose.yml``.
+   * - ``CUSTOMER_APPS``
+     - Empty
+     - Customer app directories installed by ``make server-run``,
+       ``make run-mock``, and ``make run-mock-multi-site`` (see
+       :ref:`customer-apps-local`). For ``make server-run``, sets
+       ``FLOWNEXUS_DJANGO_IMAGE`` and ``LWM2M_MODELS_HOST_PATH``.
    * - ``TEST_DB_PORT``
      - ``5439``
      - Localhost TCP port published by ``devtools/test-db`` for the ephemeral
@@ -264,6 +280,11 @@ Secrets can be repository secrets or ``production`` environment secrets.
      - Username of the read-only visitor account (``FLOWNEXUS_DEMO_USER`` in
        ``django.env``). Empty disables the visitor login. Create the user and
        its ``Viewer`` membership after deployment.
+   * - ``FLOWNEXUS_CUSTOMER_APPS``
+     - variable
+     - JSON list of customer apps for ``flownexus_customer_apps``, for
+       example ``[{"repo": "https://github.com/flownexus-lwm2m/waterlevel_monitor.git",
+       "ref": "<commit>"}]``. Empty deploys no customer apps.
    * - ``FLOWNEXUS_LANDING_HOST``
      - variable
      - Landing page host name; empty disables the site.
@@ -387,6 +408,16 @@ overrides for manual inventories.
        ``flownexus_lwm2m_models_dir`` (``/etc/flownexus/lwm2m-models``) and get
        ``FLOWNEXUS_LWM2M_MODELS_DIR``. The deployment stops if the directory is
        not readable.
+   * - ``flownexus_customer_apps``
+     - ``[]``
+     - Customer apps installed into the Django image, as a list of
+       ``{repo, ref, name}``. ``repo`` is a git URL that the host can
+       clone, ``ref`` a commit, tag, or branch, and ``name`` (optional,
+       default: the repository name) the checkout directory. See
+       :ref:`admin-customer-apps`.
+   * - ``flownexus_customer_apps_dir``
+     - ``~/.local/state/flownexus/apps``
+     - Checkouts, Containerfile, and merged LwM2M models of the customer apps.
    * - ``flownexus_fw_ssl_certificate`` / ``_key``
      - Shared Let's Encrypt files
      - Override to serve the firmware host with a private CA certificate.

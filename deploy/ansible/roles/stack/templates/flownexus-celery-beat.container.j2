@@ -15,8 +15,8 @@ Image={{ stack_images.django }}
 Exec=beat
 LogDriver=journald
 Network=podman-flownexus-network
-{% if flownexus_lwm2m_models_host_path %}
-Volume={{ flownexus_lwm2m_models_host_path }}:{{ flownexus_lwm2m_models_dir }}:ro,z
+{% if stack_lwm2m_models_path %}
+Volume={{ stack_lwm2m_models_path }}:{{ flownexus_lwm2m_models_dir }}:ro,z
 {% endif %}
 EnvironmentFile={{ flownexus_config_dir }}/django.env
 EnvironmentFile={{ flownexus_config_dir }}/env

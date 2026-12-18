@@ -15,7 +15,8 @@ GitHub Actions deploys flownexus to a single Debian server with an Ansible
 playbook (``deploy/ansible``). The host runs CI-built container images from
 GitHub Container Registry (GHCR) as rootless Podman containers managed by
 systemd Quadlets, behind nginx with a Let's Encrypt certificate. The server
-does not build images and needs no git checkout.
+builds no images and needs no git checkout, except for customer apps (see
+:ref:`admin-customer-apps`).
 
 See :ref:`dev-release-flow` for the tag-driven release pipeline and
 :ref:`ref-configuration` for all GitHub settings, Ansible defaults, Quadlet
@@ -176,6 +177,58 @@ restores the previous configuration and stops deployment.
 Validate the playbook and rendered nginx, Vector, and TimescaleDB stack
 configurations locally in containers with ``make deploy-test`` (see
 :ref:`dev-testing`).
+
+.. _admin-customer-apps:
+
+Customer Apps
+-------------
+
+``flownexus_customer_apps`` (GitHub variable ``FLOWNEXUS_CUSTOMER_APPS``)
+adds :ref:`customer apps <customer-apps>` to a deployment without a separate
+image pipeline:
+
+.. code-block:: yaml
+
+   flownexus_customer_apps:
+     - repo: https://github.com/flownexus-lwm2m/waterlevel_monitor.git
+       ref: <commit or tag>
+
+For each release, the ``stack`` role does these steps on the host:
+
+#. Clone each repository at ``ref`` into ``flownexus_customer_apps_dir``.
+#. Build ``localhost/flownexus-django-apps:<hash>`` from the pinned
+   ``flownexus-django`` digest with ``podman build``. The build installs
+   the apps with the packages of the base image as constraints and runs
+   ``collectstatic``. The tag is a hash of the Containerfile, the base image
+   and the app commits, so a release without changes reuses the image.
+#. Run ``flownexus-django``, ``flownexus-celery``, and
+   ``flownexus-celery-beat`` from this image. Migrations and the static file
+   sync use it too.
+#. Copy the XML files from the ``lwm2m-models/`` directory of each app, and
+   from ``flownexus_lwm2m_models_host_path``, into one directory. Leshan and
+   Django mount it at ``flownexus_lwm2m_models_dir``. A file name in more
+   than one source stops the deployment.
+
+The Containerfile and the merge script are in
+``deploy/ansible/roles/stack/files``. ``make server-run CUSTOMER_APPS=...``
+uses them for a local stack (see :ref:`customer-apps-local`).
+
+The role deletes the checkout of an app that is no longer in the list, while
+its database tables stay in TimescaleDB until you drop them manually. The
+image prune at the end of each release removes unused app images after 14
+days.
+
+To deploy a customer app update without cutting a new flownexus release,
+update ``FLOWNEXUS_CUSTOMER_APPS`` and trigger the ``Release`` workflow
+manually (``workflow_dispatch``) with the active release ``tag``. The workflow
+reuses the published core images and rebuilds only the customer app image on
+the host.
+
+Pin ``ref`` to a commit or tag: a branch moves, so two deployments of the
+same release can install different code. The host needs network access to the
+git repositories and to the package index during the build. To deploy a
+private repository, give the host user read access, for example with a deploy
+key.
 
 .. _admin-rollback:
 

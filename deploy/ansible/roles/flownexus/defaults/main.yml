@@ -72,6 +72,14 @@ flownexus_demo_user: ""
 flownexus_lwm2m_models_host_path: ""
 flownexus_lwm2m_models_dir: /etc/flownexus/lwm2m-models
 
+# Customer apps (Django packages with a flownexus.apps entry point) installed
+# into a Django image that the host builds from the pinned release image. Each
+# item: {repo: <git URL>, ref: <commit, tag or branch>, name: <optional>}.
+# An lwm2m-models/ directory in an app repository is merged with
+# flownexus_lwm2m_models_host_path and mounted like it.
+flownexus_customer_apps: []
+flownexus_customer_apps_dir: "{{ flownexus_state_dir }}/apps"
+
 # Container resource limits (tuned for 1 CPU / 2 GB RAM host; override for larger fleets)
 flownexus_leshan_java_opts: "-Xms64m -Xmx192m"
 flownexus_leshan_memory_max: "320M"

@@ -21,6 +21,7 @@
       valkey: ghcr.io/example/flownexus-valkey@sha256:0000000000000000000000000000000000000000000000000000000000000002
       leshan: ghcr.io/example/flownexus-leshan@sha256:0000000000000000000000000000000000000000000000000000000000000003
       timescaledb: "{{ flownexus_timescaledb_image }}"
+    stack_lwm2m_models_path: "{{ flownexus_lwm2m_models_host_path }}"
   tasks:
     - name: Render django.env
       ansible.builtin.template:

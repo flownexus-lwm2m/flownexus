@@ -7,8 +7,16 @@
     XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.user_uid }}
     DBUS_SESSION_BUS_ADDRESS: unix:path=/run/user/{{ ansible_facts.user_uid }}/bus
   block:
+    - name: Mount the custom LwM2M models directory
+      ansible.builtin.set_fact:
+        stack_lwm2m_models_path: "{{ flownexus_lwm2m_models_host_path }}"
+
     - name: Pull the images
       ansible.builtin.import_tasks: images.yml
+
+    - name: Build the customer apps into the Django image
+      when: flownexus_customer_apps | length > 0
+      ansible.builtin.import_tasks: apps.yml
 
     - name: Install the configuration
       ansible.builtin.import_tasks: config.yml

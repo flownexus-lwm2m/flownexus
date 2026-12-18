@@ -134,8 +134,8 @@
 - name: Migrate the database
   vars:
     stack_migrate_volumes: >-
-      {{ ['--volume=' ~ flownexus_lwm2m_models_host_path ~ ':' ~ flownexus_lwm2m_models_dir ~ ':ro,z']
-         if flownexus_lwm2m_models_host_path else [] }}
+      {{ ['--volume=' ~ stack_lwm2m_models_path ~ ':' ~ flownexus_lwm2m_models_dir ~ ':ro,z']
+         if stack_lwm2m_models_path else [] }}
   ansible.builtin.command:
     argv: >-
       {{ ['podman', 'run', '--rm', '--name=flownexus-migrate',

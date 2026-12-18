@@ -1,0 +1,127 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+
+- name: List the customer apps
+  ansible.builtin.set_fact:
+    stack_customer_apps: >-
+      {{ stack_customer_apps | default([]) + [item | combine({
+           'name': item.name | default(item.repo | default('') | basename | regex_replace('\\.git$', ''))
+         })] }}
+  loop: "{{ flownexus_customer_apps }}"
+  loop_control:
+    label: "{{ item.repo | default(item) }}"
+
+- name: Check the customer apps
+  ansible.builtin.assert:
+    that:
+      - item.repo | default('') | length > 0
+      - item.ref | default('') | string | length > 0
+      - item.name is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - stack_customer_apps | selectattr('name', 'equalto', item.name) | list | length == 1
+    fail_msg: >-
+      Each flownexus_customer_apps item needs repo and ref, and a unique name of
+      letters, digits, '.', '_' and '-' (default: the repository name)
+    quiet: true
+  loop: "{{ stack_customer_apps }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Create the customer app directories
+  ansible.builtin.file:
+    path: "{{ flownexus_customer_apps_dir }}/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [src, build, lwm2m-models]
+
+- name: Check out the customer apps
+  ansible.builtin.git:
+    repo: "{{ item.repo }}"
+    version: "{{ item.ref }}"
+    dest: "{{ flownexus_customer_apps_dir }}/src/{{ item.name }}"
+    force: true
+  loop: "{{ stack_customer_apps }}"
+  loop_control:
+    label: "{{ item.name }}@{{ item.ref }}"
+  register: stack_customer_app_checkout
+
+- name: Find the customer app checkouts
+  ansible.builtin.find:
+    paths: "{{ flownexus_customer_apps_dir }}/src"
+    file_type: directory
+  register: stack_customer_app_dirs
+
+- name: Remove the checkouts of removed customer apps
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ stack_customer_app_dirs.files | map(attribute='path')
+       | reject('in', stack_customer_apps | map(attribute='name')
+                | map('regex_replace', '^', flownexus_customer_apps_dir ~ '/src/') | list)
+       | list }}
+
+- name: Keep the git metadata out of the image
+  ansible.builtin.copy:
+    dest: "{{ flownexus_customer_apps_dir }}/src/.containerignore"
+    content: |
+      **/.git
+    mode: "0600"
+
+- name: Merge the LwM2M models of the customer apps
+  ansible.builtin.script:
+    cmd: >-
+      merge-lwm2m-models.sh {{ ([flownexus_customer_apps_dir ~ '/lwm2m-models']
+         + ([flownexus_lwm2m_models_host_path] if flownexus_lwm2m_models_host_path else [])
+         + (stack_customer_apps | map(attribute='name')
+            | map('regex_replace', '^', flownexus_customer_apps_dir ~ '/src/')
+            | map('regex_replace', '$', '/lwm2m-models') | list))
+         | map('quote') | join(' ') }}
+  register: stack_customer_app_models
+  changed_when: stack_customer_app_models.stdout | trim | length > 0
+
+- name: Mount the merged LwM2M models
+  ansible.builtin.set_fact:
+    stack_lwm2m_models_path: "{{ flownexus_customer_apps_dir }}/lwm2m-models"
+
+- name: Copy the Containerfile of the customer app image
+  ansible.builtin.copy:
+    src: customer-apps.Containerfile
+    dest: "{{ flownexus_customer_apps_dir }}/build/Containerfile"
+    mode: "0600"
+
+# The tag changes with the base image, an app commit or the Containerfile, so
+# an unchanged release reuses the image and a changed one gets a new tag.
+- name: Name the customer app image
+  ansible.builtin.set_fact:
+    stack_customer_apps_image: >-
+      localhost/flownexus-django-apps:{{ (
+        [lookup('ansible.builtin.file', 'customer-apps.Containerfile'), stack_images.django]
+        + (stack_customer_app_checkout.results | map(attribute='after') | list)
+      ) | join('\n') | hash('sha256') | truncate(16, true, '') }}
+
+- name: Check for the customer app image
+  ansible.builtin.command:
+    argv: [podman, image, exists, "{{ stack_customer_apps_image }}"]
+  register: stack_customer_apps_image_exists
+  failed_when: stack_customer_apps_image_exists.rc not in [0, 1]
+  changed_when: false
+
+- name: Build the Django image with the customer apps
+  when: stack_customer_apps_image_exists.rc == 1
+  ansible.builtin.command:
+    argv:
+      - podman
+      - build
+      - --build-arg
+      - "FLOWNEXUS_DJANGO_IMAGE={{ stack_images.django }}"
+      - --tag
+      - "{{ stack_customer_apps_image }}"
+      - --file
+      - "{{ flownexus_customer_apps_dir }}/build/Containerfile"
+      - "{{ flownexus_customer_apps_dir }}/src"
+  changed_when: true
+
+- name: Run Django, Celery and Celery beat from the customer app image
+  ansible.builtin.set_fact:
+    stack_images: "{{ stack_images | combine({'django': stack_customer_apps_image}) }}"
