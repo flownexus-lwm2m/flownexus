@@ -32,6 +32,7 @@ def stub_event_stream(page):
         ),
     )
     yield
+    page.goto("about:blank")
     page.unroute_all(behavior="ignoreErrors")
 
 
