@@ -1,8 +1,9 @@
-{% extends "fleet/base.html" %}
-{% load i18n static ui %}
+{% extends "ui/base.html" %}
+{% load i18n ui %}
 
 {% block title %}{% translate "Profile" %}{% endblock %}
-{% block head %}<script src="{% static 'fleet/settings.js' %}" defer></script>{% endblock %}
+{% block navigation %}<li class="nav-item active"><a class="nav-link active" href="{% url 'account' %}" aria-current="page"><span class="nav-link-icon">{% icon "user" %}</span><span class="nav-link-title">{% translate "Profile" %}</span></a></li>{% endblock %}
+{% block site_switcher %}{% endblock %}
 {% block page_title %}{% translate "Profile" %}{% endblock %}
 
 {% block content %}
@@ -17,7 +18,7 @@
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Email" %}</div><div class="datagrid-content text-break">{% if user.email %}{{ user.email }}{% else %}{% translate "No email address" as reason %}{% missing reason %}{% endif %}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Account" %}</div><div class="datagrid-content">{% if user.is_superuser %}<span class="badge fnx-chip" title="{% translate 'Access to every site, including Sites & Users' %}">{% translate "Superuser" %}</span>{% else %}{% translate "User" %}{% endif %}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Member since" %}</div><div class="datagrid-content">{% ui_time user.date_joined "date" %}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{% translate "Time zone" %}</div><div class="datagrid-content">{% if ui_time_zone %}<span class="text-break">{{ ui_time_zone }}</span><span class="fnx-muted d-block small">{% translate "From your profile. All times use it; UTC is in the tooltips." %}</span>{% else %}<span data-st-tz>UTC</span><span class="fnx-muted d-block small">{% translate "From your browser. All times use it; UTC is in the tooltips." %}</span>{% endif %}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{% translate "Time zone" %}</div><div class="datagrid-content">{% if ui_time_zone %}<span class="text-break">{{ ui_time_zone }}</span><span class="fnx-muted d-block small">{% translate "From your profile. All times use it; UTC is in the tooltips." %}</span>{% else %}<span data-ui-tz>UTC</span><span class="fnx-muted d-block small">{% translate "From your browser. All times use it; UTC is in the tooltips." %}</span>{% endif %}</div></div>
         </div>
         <p class="fnx-muted small mt-3 mb-0">{% translate "A superuser changes the username and email address." %}</p>
       </div>
@@ -34,7 +35,7 @@
   </div>
   {% else %}
   <div class="col-lg-6">
-    <form class="card h-100" method="post" action="{% url 'fleet:profile' %}" novalidate>
+    <form class="card h-100" method="post" action="{% url 'account' %}" novalidate>
       {% csrf_token %}
       <div class="card-header"><h2 class="card-title">{% translate "Change password" %}</h2></div>
       <div class="card-body">
@@ -63,7 +64,7 @@
     </form>
   </div>
   <div class="col-12">
-    <form class="card" id="preferences" method="post" action="{% url 'fleet:profile' %}" novalidate>
+    <form class="card" id="preferences" method="post" action="{% url 'account' %}" novalidate>
       {% csrf_token %}
       <input type="hidden" name="form" value="preferences">
       <div class="card-header"><h2 class="card-title">{% translate "Language and time zone" %}</h2></div>
@@ -110,9 +111,9 @@
             {% url "fleet:index" as overview_url %}
             {% for membership in memberships %}
             <tr>
-              <td>{% if membership.fleet_access or user.is_superuser %}{% blocktranslate with site=membership.site.name asvar title %}Open {{ site }}{% endblocktranslate %}{% include "fleet/partials/site_link.html" with site_id=membership.site_id next=overview_url label=membership.site.name title=title %}{% else %}<span class="text-truncate-name">{{ membership.site.name }}</span>{% endif %}</td>
+              <td>{% if overview_url and membership.fleet_access or overview_url and user.is_superuser %}{% blocktranslate with site=membership.site.name asvar title %}Open {{ site }}{% endblocktranslate %}<form method="post" action="{% url 'ui:switch_site' %}" class="d-inline">{% csrf_token %}<input type="hidden" name="site" value="{{ membership.site_id }}"><input type="hidden" name="next" value="{{ overview_url }}"><button type="submit" class="btn btn-link p-0 text-truncate-name" title="{{ title }}">{{ membership.site.name }}</button></form>{% else %}<span class="text-truncate-name">{{ membership.site.name }}</span>{% endif %}</td>
               <td><span class="badge fnx-chip">{{ membership.get_role_display }}</span></td>
-              <td class="text-nowrap">{% include "fleet/partials/access_cell.html" %}</td>
+              <td class="text-nowrap">{% if membership.fleet_access %}{% translate "Fleet" %}{% else %}<span class="fnx-muted" title="{% translate 'Customer apps only, no fleet UI' %}">{% translate "Apps only" %}</span>{% endif %}</td>
               <td class="text-nowrap">{% ui_time membership.joined_at "date" %}</td>
             </tr>
             {% endfor %}

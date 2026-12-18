@@ -42,13 +42,13 @@ Choose the section that matches your role:
   and the Reference section.
 
 .. toctree::
-   :maxdepth: 1
+   :hidden:
    :caption: Getting Started
 
    getting_started/quickstart
 
 .. toctree::
-   :maxdepth: 1
+   :hidden:
    :caption: Devices & Fleet
 
    devices/lwm2m_guide
@@ -58,7 +58,7 @@ Choose the section that matches your role:
    devices/fleet_ui
 
 .. toctree::
-   :maxdepth: 1
+   :hidden:
    :caption: Server Administration
 
    admin/deployment
@@ -66,7 +66,7 @@ Choose the section that matches your role:
    admin/observability
 
 .. toctree::
-   :maxdepth: 1
+   :hidden:
    :caption: Developer Guide
 
    developer/setup_and_testing
@@ -77,7 +77,7 @@ Choose the section that matches your role:
    developer/translations
 
 .. toctree::
-   :maxdepth: 1
+   :hidden:
    :caption: Reference
 
    reference/apis

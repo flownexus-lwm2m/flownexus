@@ -108,7 +108,7 @@ def _tab_to(page, selector, text=None, direction="forward", limit=60):
         ("fleet:firmware", None),
         ("fleet:operations", None),
         ("fleet:settings", None),
-        ("fleet:profile", None),
+        ("account", None),
         ("fleet:issues", None),
         ("fleet:logs", None),
     ],

@@ -889,6 +889,9 @@
     if (dialog && window.tabler?.Modal) {
       window.tabler.Modal.getOrCreateInstance(dialog).show();
     }
+    for (const el of document.querySelectorAll("[data-ui-tz]")) {
+      el.textContent = zoneName;
+    }
   });
 
   // ---------- inline SVG history chart hover ----------

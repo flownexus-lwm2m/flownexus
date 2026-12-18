@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 17:46+0000\n"
+"POT-Creation-Date: 2026-12-17 22:45+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -125,12 +125,6 @@ msgstr "请至少选择一个 Endpoint。"
 
 msgid "Choose a site other than the source."
 msgstr "请选择源站点以外的站点。"
-
-msgid "Choose a password you did not use here."
-msgstr "请选择一个此前未在此使用的密码。"
-
-msgid "Browser default"
-msgstr "浏览器默认"
 
 msgid ""
 "Firmware update resources (Object 5) are written by firmware updates, not by "
@@ -1560,108 +1554,6 @@ msgstr "你"
 msgid "Access to every site, including Sites & Users"
 msgstr "可访问所有站点，包括站点与用户"
 
-msgid "Profile"
-msgstr "个人资料"
-
-msgid "Account"
-msgstr "账户"
-
-msgid "No email address"
-msgstr "无邮箱地址"
-
-msgid "User"
-msgstr "用户"
-
-msgid "Member since"
-msgstr "加入时间"
-
-msgid "Time zone"
-msgstr "时区"
-
-msgid "From your profile. All times use it; UTC is in the tooltips."
-msgstr "来自你的个人资料。所有时间均使用它；提示中显示 UTC 时间。"
-
-msgid "From your browser. All times use it; UTC is in the tooltips."
-msgstr "来自你的浏览器。所有时间均使用它；提示中显示 UTC 时间。"
-
-msgid "A superuser changes the username and email address."
-msgstr "Superuser 可修改用户名和邮箱地址。"
-
-msgid "Visitor access"
-msgstr "访客访问"
-
-msgid ""
-"This shared visitor account is read-only. Its password, language, and time "
-"zone cannot be changed."
-msgstr "此共享访客账号为只读。无法修改其密码、语言和时区。"
-
-msgid "Change password"
-msgstr "修改密码"
-
-msgid "Current password"
-msgstr "当前密码"
-
-msgid "New password"
-msgstr "新密码"
-
-msgid ""
-"At least 8 characters, not only digits, not a common password, not similar "
-"to your username."
-msgstr "至少 8 个字符，不能仅为数字，不能是常见密码，也不能与用户名相似。"
-
-msgid "Repeat new password"
-msgstr "重复新密码"
-
-msgid "You stay signed in here; other sessions end."
-msgstr "你在此处保持登录；其他会话将结束。"
-
-msgid "Language and time zone"
-msgstr "语言和时区"
-
-msgid "Language"
-msgstr "语言"
-
-msgid "Browser default follows the language setting of your browser."
-msgstr "浏览器默认跟随浏览器语言设置。"
-
-msgid ""
-"Used for displayed times and date filters. Browser default uses the time "
-"zone of this device."
-msgstr "用于显示的时间和日期筛选。浏览器默认使用此设备的时区。"
-
-msgid "Dates and numbers keep the format of your browser."
-msgstr "日期和数字保持浏览器的格式。"
-
-msgid "Sites and roles"
-msgstr "站点与角色"
-
-msgid ""
-"As a superuser you can open every site, also without a membership, and "
-"manage sites, users and firmware images."
-msgstr ""
-"作为 Superuser，你可以打开所有站点（无需成员资格），并管理站点、用户和 "
-"Firmware Image。"
-
-msgid "Access"
-msgstr "访问"
-
-#, python-format
-msgid "Open %(site)s"
-msgstr "打开 %(site)s"
-
-msgid "You are not a member of any site yet"
-msgstr "你尚未成为任何站点的成员"
-
-msgid "Ask an admin of the site you work with to add you."
-msgstr "请让你所在站点的 Admin 将你添加进去。"
-
-msgid ""
-"The admins of each site assign the roles. Viewer reads, Operator also "
-"changes endpoints, Admin also manages members and API tokens."
-msgstr ""
-"各站点的 Admin 分配角色。Viewer 可读取，Operator 还可更改 Endpoint，Admin 还"
-"可管理成员和 API Token。"
-
 msgid "Settings sections"
 msgstr "设置栏目"
 
@@ -1732,6 +1624,9 @@ msgid "%(total)s member"
 msgid_plural "%(total)s members"
 msgstr[0] "%(total)s 个成员"
 
+msgid "User"
+msgstr "用户"
+
 msgid ""
 "Viewer: reads everything and exports CSV. Operator: also writes, executes, "
 "reboots and starts firmware updates. Admin: also manages members and API "
@@ -1743,6 +1638,9 @@ msgstr ""
 msgid "About roles"
 msgstr "关于角色"
 
+msgid "Access"
+msgstr "访问"
+
 msgid ""
 "Fleet: the fleet UI and the customer apps of the site. Apps only: customer "
 "apps only, without the fleet UI."
@@ -1751,6 +1649,9 @@ msgstr ""
 
 msgid "About access"
 msgstr "关于访问"
+
+msgid "Member since"
+msgstr "加入时间"
 
 msgid "Another admin or a superuser changes your own membership"
 msgstr "你自己的成员资格只能由其他 Admin 或 Superuser 更改"
@@ -1926,6 +1827,9 @@ msgstr[0] "%(total)s 个用户中的 %(shown)s 个"
 msgid "%(total)s user"
 msgid_plural "%(total)s users"
 msgstr[0] "%(total)s 个用户"
+
+msgid "Sites and roles"
+msgstr "站点与角色"
 
 msgid ""
 "Each chip opens the membership in the Members tab of that site, where you "
@@ -2482,12 +2386,6 @@ msgstr "Image %(version)s 已恢复。"
 msgid "Failed, last 7 days"
 msgstr "失败，最近 7 天"
 
-msgid "Language and time zone saved."
-msgstr "语言和时区已保存。"
-
-msgid "Password changed. Other sessions are signed out."
-msgstr "密码已修改。其他会话已退出登录。"
-
 msgid "Sites & Users"
 msgstr "站点与用户"
 
@@ -2610,6 +2508,12 @@ msgstr "实时更新自 %(time)s 起已停止"
 
 msgid "Global admin"
 msgstr "全局 Admin"
+
+msgid "Choose a password you did not use here."
+msgstr "请选择一个此前未在此使用的密码。"
+
+msgid "Browser default"
+msgstr "浏览器默认"
 
 msgid "The start must be before the end."
 msgstr "开始时间必须早于结束时间。"
@@ -2808,6 +2712,96 @@ msgstr "你的密码已更新。"
 msgid "Continue"
 msgstr "继续"
 
+msgid "Change password"
+msgstr "修改密码"
+
+msgid "Profile"
+msgstr "个人资料"
+
+msgid "Account"
+msgstr "账户"
+
+msgid "No email address"
+msgstr "无邮箱地址"
+
+msgid "Time zone"
+msgstr "时区"
+
+msgid "From your profile. All times use it; UTC is in the tooltips."
+msgstr "来自你的个人资料。所有时间均使用它；提示中显示 UTC 时间。"
+
+msgid "From your browser. All times use it; UTC is in the tooltips."
+msgstr "来自你的浏览器。所有时间均使用它；提示中显示 UTC 时间。"
+
+msgid "A superuser changes the username and email address."
+msgstr "Superuser 可修改用户名和邮箱地址。"
+
+msgid "Visitor access"
+msgstr "访客访问"
+
+msgid ""
+"This shared visitor account is read-only. Its password, language, and time "
+"zone cannot be changed."
+msgstr "此共享访客账号为只读。无法修改其密码、语言和时区。"
+
+msgid "Current password"
+msgstr "当前密码"
+
+msgid "New password"
+msgstr "新密码"
+
+msgid ""
+"At least 8 characters, not only digits, not a common password, not similar "
+"to your username."
+msgstr "至少 8 个字符，不能仅为数字，不能是常见密码，也不能与用户名相似。"
+
+msgid "Repeat new password"
+msgstr "重复新密码"
+
+msgid "You stay signed in here; other sessions end."
+msgstr "你在此处保持登录；其他会话将结束。"
+
+msgid "Language and time zone"
+msgstr "语言和时区"
+
+msgid "Language"
+msgstr "语言"
+
+msgid "Browser default follows the language setting of your browser."
+msgstr "浏览器默认跟随浏览器语言设置。"
+
+msgid ""
+"Used for displayed times and date filters. Browser default uses the time "
+"zone of this device."
+msgstr "用于显示的时间和日期筛选。浏览器默认使用此设备的时区。"
+
+msgid "Dates and numbers keep the format of your browser."
+msgstr "日期和数字保持浏览器的格式。"
+
+msgid ""
+"As a superuser you can open every site, also without a membership, and "
+"manage sites, users and firmware images."
+msgstr ""
+"作为 Superuser，你可以打开所有站点（无需成员资格），并管理站点、用户和 "
+"Firmware Image。"
+
+#, python-format
+msgid "Open %(site)s"
+msgstr "打开 %(site)s"
+
+msgid "You are not a member of any site yet"
+msgstr "你尚未成为任何站点的成员"
+
+msgid "Ask an admin of the site you work with to add you."
+msgstr "请让你所在站点的 Admin 将你添加进去。"
+
+msgid ""
+"The admins of each site assign the roles. Viewer reads, Operator also "
+"changes endpoints, Admin also manages members and API tokens."
+msgstr ""
+"各站点的 Admin 分配角色。Viewer 可读取，Operator 还可更改 Endpoint，Admin 还"
+"可管理成员和 API Token。"
+
 msgid "Skip to content"
 msgstr "跳到主要内容"
 
@@ -2917,3 +2911,9 @@ msgstr "切换到"
 
 msgid "Log out"
 msgstr "退出登录"
+
+msgid "Language and time zone saved."
+msgstr "语言和时区已保存。"
+
+msgid "Password changed. Other sessions are signed out."
+msgstr "密码已修改。其他会话已退出登录。"

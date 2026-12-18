@@ -31,6 +31,7 @@ def depot(transactional_db):
 
 def _open(page, live_server, name):
     page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    page.route(f"{live_server.url}/account/**", _with_strict_csp)
     page.goto(f"{live_server.url}{reverse(name)}")
     page.wait_for_load_state("load")
 
@@ -178,9 +179,9 @@ def test_admin_moves_endpoints_from_the_default_site(
 def test_profile_password_and_time_zone(page, console_errors, live_server, login, depot):
     login(SiteMembershipFactory(site=depot, role=Role.VIEWER).user)
     page.context.clear_permissions()
-    _open(page, live_server, "fleet:profile")
+    _open(page, live_server, "account")
 
-    expect(page.locator("[data-st-tz]")).not_to_have_text("")
+    expect(page.locator("[data-ui-tz]")).not_to_have_text("")
     page.get_by_label("Current password").fill("wrong")
     page.get_by_label("New password", exact=True).fill("a-much-better-secret")
     page.get_by_label("Repeat new password").fill("a-much-better-secret")

@@ -18,7 +18,6 @@ from .firmware import (
 )
 from .operations import operations
 from .overview import index
-from .profile import profile
 from .settings_page import (
     endpoints_move,
     member_remove,
@@ -55,7 +54,6 @@ __all__ = [
     "member_remove",
     "member_save",
     "operations",
-    "profile",
     "settings",
     "settings_sites",
     "settings_tokens",

@@ -64,6 +64,7 @@ urlpatterns = [
     path("", include("ui.urls")),
     path("accounts/login/", ui_views.LoginView.as_view(), name="login"),
     path("accounts/demo-login/", ui_views.demo_login, name="demo-login"),
+    path("account/", ui_views.account, name="account"),
     path("accounts/password_change/", ui_views.password_change, name="password_change"),
     path("accounts/", include("django.contrib.auth.urls")),
 ]

@@ -81,7 +81,7 @@ Verify these credentials and secret files on a production host (see
   create an ``admin`` superuser with the default password ``admin``. Change
   it immediately after the first deployment on the host with
   ``podman exec -it flownexus-django python manage.py changepassword admin``,
-  or through the profile page or Django admin.
+  or through the profile page (``/account/``) or Django admin.
 - **Leshan ingest token:** On the first deployment, Ansible generates a
   host-local 64-character ``FLOWNEXUS_LESHAN_TOKEN`` in
   ``~flownexus/.config/flownexus/leshan.env`` (mode ``0600``) and keeps it

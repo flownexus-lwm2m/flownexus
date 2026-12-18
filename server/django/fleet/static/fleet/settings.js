@@ -1,5 +1,5 @@
-// Settings and Profile: dialog modes, the one-time token display, the Move endpoints
-// checklist, and the browser time zone. The server checks every action again.
+// Settings: dialog modes, the one-time token display, and the Move endpoints checklist.
+// The server checks every action again.
 (() => {
   "use strict";
 
@@ -282,10 +282,6 @@
     }
     for (const dialog of document.querySelectorAll("[data-st-token]")) {
       syncExpiry(dialog);
-    }
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    for (const el of document.querySelectorAll("[data-st-tz]")) {
-      el.textContent = zone || "UTC";
     }
   });
 })();

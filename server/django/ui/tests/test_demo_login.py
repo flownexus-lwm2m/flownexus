@@ -16,7 +16,7 @@ from sensordata.models import SiteMembership
 Role = SiteMembership.Role
 LOGIN = reverse("login")
 DEMO_LOGIN = reverse("demo-login")
-PROFILE = reverse("fleet:profile")
+PROFILE = reverse("account")
 PASSWORD_CHANGE = reverse("password_change")
 BUTTON = "Continue as visitor"
 

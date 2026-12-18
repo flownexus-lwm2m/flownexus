@@ -122,8 +122,9 @@ Site Behavior and Device Routing
   filtered by Site.
 - **Permissions tab:** Global Admins manage user roles, fleet access per Site,
   and device routing (including bulk transfer of devices from the default
-  Site) from the Permissions tab. All users can change their own password on
-  the profile page.
+  Site) from the Permissions tab. All users, also without fleet access, change
+  their own password, language, and time zone on the profile page
+  (``/account/``).
 
 To exercise Role-Based Access Control (RBAC) locally across multiple Sites and
 roles, run ``make run-mock-multi-site`` (see :ref:`quickstart-mock`).

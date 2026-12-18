@@ -5,6 +5,7 @@
 #
 
 from django.urls import path, re_path
+from django.views.generic.base import RedirectView
 
 from api.urls import NAME
 
@@ -45,5 +46,9 @@ urlpatterns = [
     path("settings/users/create/", views.user_create, name="user-create"),
     path("settings/users/superuser/", views.user_superuser, name="user-superuser"),
     path("settings/endpoints/move/", views.endpoints_move, name="endpoints-move"),
-    path("profile/", views.profile, name="profile"),
+    path(
+        "profile/",
+        RedirectView.as_view(pattern_name="account", permanent=True),
+        name="profile",
+    ),
 ]

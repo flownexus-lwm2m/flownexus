@@ -33,9 +33,11 @@ Sites and Navigation
 Language and Time Zone
 ----------------------
 
-Users with fleet UI access set the language and time zone in the **Language
-and time zone** card of the profile. A new value applies from the next page
-load. **Browser default** follows the browser:
+Every signed-in user, also without fleet UI access, sets the language and time
+zone in the **Language and time zone** card of the profile page
+(``/account/``). The **Profile** and **Language** entries of the user menu
+open it. A new value applies from the next page load. **Browser default**
+follows the browser:
 
 - **Language:** English or German. Without a profile language, the UI uses the
   ``Accept-Language`` header of the browser, and English if the header names
@@ -45,8 +47,7 @@ load. **Browser default** follows the browser:
   a profile time zone, the UI uses the time zone of the browser.
 
 Date and number formats always follow the browser locale, also when the UI
-language differs. Users of customer apps only do not have this card, so for
-them the browser settings apply.
+language differs.
 
 The custom range sends local times in ``from`` and ``to`` and the IANA zone in
 ``tz``. The server reads the times in that zone, so a day in the range is one

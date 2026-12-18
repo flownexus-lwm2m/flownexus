@@ -18,7 +18,7 @@ from sensordata.models import UserProfile
 from ui import listing
 
 pytestmark = pytest.mark.django_db
-PROFILE = reverse("fleet:profile")
+PROFILE = reverse("account")
 LOGIN = reverse("login")
 
 
@@ -89,7 +89,7 @@ class TestTimeZoneContext:
         fleet_user(client)
         response = client.get(PROFILE)
         assert ui_config(response) == {"timeZone": ""}
-        assert "data-st-tz" in html(response)
+        assert "data-ui-tz" in html(response)
 
     def test_time_zone_helpers(self):
         assert is_time_zone("Europe/Berlin")

@@ -64,7 +64,7 @@ PAGES = [
     pytest.param("fleet:settings", None, id="settings-members"),
     pytest.param("fleet:settings-tokens", None, id="settings-tokens"),
     pytest.param("fleet:settings-sites", None, id="settings-sites-users"),
-    pytest.param("fleet:profile", None, id="profile"),
+    pytest.param("account", None, id="profile"),
 ]
 
 

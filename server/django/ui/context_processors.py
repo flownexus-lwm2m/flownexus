@@ -67,22 +67,13 @@ def _home_url(namespaces: list[str], current_app) -> str:
 
 
 def _profile_url(request) -> str:
-    """Fleet users open the fleet profile; customer users change their password."""
-    if has_fleet_access(request):
-        try:
-            return reverse("fleet:profile")
-        except NoReverseMatch:
-            pass
-    return reverse("password_change")
+    return reverse("account")
 
 
 def _preferences_url(request) -> str:
-    if not has_fleet_access(request) or is_demo_user(request.user):
+    if is_demo_user(request.user):
         return ""
-    try:
-        return reverse("fleet:profile") + "#preferences"
-    except NoReverseMatch:
-        return ""
+    return reverse("account") + "#preferences"
 
 
 def ui(request):

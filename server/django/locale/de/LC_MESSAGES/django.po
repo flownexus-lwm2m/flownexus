@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 17:46+0000\n"
+"POT-Creation-Date: 2026-12-17 22:45+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -128,12 +128,6 @@ msgstr "Wähle mindestens einen Endpoint."
 
 msgid "Choose a site other than the source."
 msgstr "Wähle einen anderen Standort als die Quelle."
-
-msgid "Choose a password you did not use here."
-msgstr "Wähle ein Passwort, das du hier noch nicht verwendet hast."
-
-msgid "Browser default"
-msgstr "Browser-Standard"
 
 msgid ""
 "Firmware update resources (Object 5) are written by firmware updates, not by "
@@ -1672,116 +1666,6 @@ msgstr "Du"
 msgid "Access to every site, including Sites & Users"
 msgstr "Zugriff auf jeden Standort, einschließlich Standorte & Benutzer"
 
-msgid "Profile"
-msgstr "Profil"
-
-msgid "Account"
-msgstr "Konto"
-
-msgid "No email address"
-msgstr "Keine E-Mail-Adresse"
-
-msgid "User"
-msgstr "Benutzer"
-
-msgid "Member since"
-msgstr "Mitglied seit"
-
-msgid "Time zone"
-msgstr "Zeitzone"
-
-msgid "From your profile. All times use it; UTC is in the tooltips."
-msgstr ""
-"Aus deinem Profil. Alle Zeiten verwenden sie; UTC steht in den Tooltips."
-
-msgid "From your browser. All times use it; UTC is in the tooltips."
-msgstr ""
-"Aus deinem Browser. Alle Zeiten verwenden sie; UTC steht in den Tooltips."
-
-msgid "A superuser changes the username and email address."
-msgstr "Benutzername und E-Mail-Adresse ändert ein Superuser."
-
-msgid "Visitor access"
-msgstr "Besucherzugang"
-
-msgid ""
-"This shared visitor account is read-only. Its password, language, and time "
-"zone cannot be changed."
-msgstr ""
-"Dieses gemeinsame Besucherkonto hat nur Lesezugriff. Passwort, Sprache und "
-"Zeitzone lassen sich nicht ändern."
-
-msgid "Change password"
-msgstr "Passwort ändern"
-
-msgid "Current password"
-msgstr "Aktuelles Passwort"
-
-msgid "New password"
-msgstr "Neues Passwort"
-
-msgid ""
-"At least 8 characters, not only digits, not a common password, not similar "
-"to your username."
-msgstr ""
-"Mindestens 8 Zeichen, nicht nur Ziffern, kein gängiges Passwort, nicht "
-"ähnlich zu deinem Benutzernamen."
-
-msgid "Repeat new password"
-msgstr "Neues Passwort wiederholen"
-
-msgid "You stay signed in here; other sessions end."
-msgstr "Du bleibst hier angemeldet; andere Sitzungen werden beendet."
-
-msgid "Language and time zone"
-msgstr "Sprache und Zeitzone"
-
-msgid "Language"
-msgstr "Sprache"
-
-msgid "Browser default follows the language setting of your browser."
-msgstr "Browser-Standard folgt der Spracheinstellung deines Browsers."
-
-msgid ""
-"Used for displayed times and date filters. Browser default uses the time "
-"zone of this device."
-msgstr ""
-"Für angezeigte Zeiten und Datumsfilter. Browser-Standard verwendet die "
-"Zeitzone dieses Geräts."
-
-msgid "Dates and numbers keep the format of your browser."
-msgstr "Datums- und Zahlenformate folgen weiterhin deinem Browser."
-
-msgid "Sites and roles"
-msgstr "Standorte und Rollen"
-
-msgid ""
-"As a superuser you can open every site, also without a membership, and "
-"manage sites, users and firmware images."
-msgstr ""
-"Als Superuser kannst du jeden Standort öffnen, auch ohne Mitgliedschaft, und "
-"Standorte, Benutzer und Firmware-Images verwalten."
-
-msgid "Access"
-msgstr "Zugriff"
-
-#, python-format
-msgid "Open %(site)s"
-msgstr "%(site)s öffnen"
-
-msgid "You are not a member of any site yet"
-msgstr "Du bist noch an keinem Standort Mitglied"
-
-msgid "Ask an admin of the site you work with to add you."
-msgstr "Bitte einen Admin deines Standorts, dich hinzuzufügen."
-
-msgid ""
-"The admins of each site assign the roles. Viewer reads, Operator also "
-"changes endpoints, Admin also manages members and API tokens."
-msgstr ""
-"Die Admins jedes Standorts vergeben die Rollen. Betrachter lesen, Bediener "
-"ändern auch Endpoints, Admins verwalten zusätzlich Mitglieder und API-Tokens."
-
 msgid "Settings sections"
 msgstr "Einstellungsbereiche"
 
@@ -1860,6 +1744,9 @@ msgid_plural "%(total)s members"
 msgstr[0] "%(total)s Mitglied"
 msgstr[1] "%(total)s Mitglieder"
 
+msgid "User"
+msgstr "Benutzer"
+
 msgid ""
 "Viewer: reads everything and exports CSV. Operator: also writes, executes, "
 "reboots and starts firmware updates. Admin: also manages members and API "
@@ -1872,6 +1759,9 @@ msgstr ""
 msgid "About roles"
 msgstr "Über Rollen"
 
+msgid "Access"
+msgstr "Zugriff"
+
 msgid ""
 "Fleet: the fleet UI and the customer apps of the site. Apps only: customer "
 "apps only, without the fleet UI."
@@ -1881,6 +1771,9 @@ msgstr ""
 
 msgid "About access"
 msgstr "Über den Zugriff"
+
+msgid "Member since"
+msgstr "Mitglied seit"
 
 msgid "Another admin or a superuser changes your own membership"
 msgstr ""
@@ -2069,6 +1962,9 @@ msgid "%(total)s user"
 msgid_plural "%(total)s users"
 msgstr[0] "%(total)s Benutzer"
 msgstr[1] "%(total)s Benutzer"
+
+msgid "Sites and roles"
+msgstr "Standorte und Rollen"
 
 msgid ""
 "Each chip opens the membership in the Members tab of that site, where you "
@@ -2684,12 +2580,6 @@ msgstr "Image %(version)s wiederhergestellt."
 msgid "Failed, last 7 days"
 msgstr "Fehlgeschl. (7 T.)"
 
-msgid "Language and time zone saved."
-msgstr "Sprache und Zeitzone gespeichert."
-
-msgid "Password changed. Other sessions are signed out."
-msgstr "Passwort geändert. Andere Sitzungen sind abgemeldet."
-
 msgid "Sites & Users"
 msgstr "Standorte & Benutzer"
 
@@ -2828,6 +2718,12 @@ msgstr "Live-Updates gestoppt seit %(time)s"
 
 msgid "Global admin"
 msgstr "Globaler Admin"
+
+msgid "Choose a password you did not use here."
+msgstr "Wähle ein Passwort, das du hier noch nicht verwendet hast."
+
+msgid "Browser default"
+msgstr "Browser-Standard"
 
 msgid "The start must be before the end."
 msgstr "Der Beginn muss vor dem Ende liegen."
@@ -3032,6 +2928,104 @@ msgstr "Dein Passwort wurde aktualisiert."
 msgid "Continue"
 msgstr "Weiter"
 
+msgid "Change password"
+msgstr "Passwort ändern"
+
+msgid "Profile"
+msgstr "Profil"
+
+msgid "Account"
+msgstr "Konto"
+
+msgid "No email address"
+msgstr "Keine E-Mail-Adresse"
+
+msgid "Time zone"
+msgstr "Zeitzone"
+
+msgid "From your profile. All times use it; UTC is in the tooltips."
+msgstr ""
+"Aus deinem Profil. Alle Zeiten verwenden sie; UTC steht in den Tooltips."
+
+msgid "From your browser. All times use it; UTC is in the tooltips."
+msgstr ""
+"Aus deinem Browser. Alle Zeiten verwenden sie; UTC steht in den Tooltips."
+
+msgid "A superuser changes the username and email address."
+msgstr "Benutzername und E-Mail-Adresse ändert ein Superuser."
+
+msgid "Visitor access"
+msgstr "Besucherzugang"
+
+msgid ""
+"This shared visitor account is read-only. Its password, language, and time "
+"zone cannot be changed."
+msgstr ""
+"Dieses gemeinsame Besucherkonto hat nur Lesezugriff. Passwort, Sprache und "
+"Zeitzone lassen sich nicht ändern."
+
+msgid "Current password"
+msgstr "Aktuelles Passwort"
+
+msgid "New password"
+msgstr "Neues Passwort"
+
+msgid ""
+"At least 8 characters, not only digits, not a common password, not similar "
+"to your username."
+msgstr ""
+"Mindestens 8 Zeichen, nicht nur Ziffern, kein gängiges Passwort, nicht "
+"ähnlich zu deinem Benutzernamen."
+
+msgid "Repeat new password"
+msgstr "Neues Passwort wiederholen"
+
+msgid "You stay signed in here; other sessions end."
+msgstr "Du bleibst hier angemeldet; andere Sitzungen werden beendet."
+
+msgid "Language and time zone"
+msgstr "Sprache und Zeitzone"
+
+msgid "Language"
+msgstr "Sprache"
+
+msgid "Browser default follows the language setting of your browser."
+msgstr "Browser-Standard folgt der Spracheinstellung deines Browsers."
+
+msgid ""
+"Used for displayed times and date filters. Browser default uses the time "
+"zone of this device."
+msgstr ""
+"Für angezeigte Zeiten und Datumsfilter. Browser-Standard verwendet die "
+"Zeitzone dieses Geräts."
+
+msgid "Dates and numbers keep the format of your browser."
+msgstr "Datums- und Zahlenformate folgen weiterhin deinem Browser."
+
+msgid ""
+"As a superuser you can open every site, also without a membership, and "
+"manage sites, users and firmware images."
+msgstr ""
+"Als Superuser kannst du jeden Standort öffnen, auch ohne Mitgliedschaft, und "
+"Standorte, Benutzer und Firmware-Images verwalten."
+
+#, python-format
+msgid "Open %(site)s"
+msgstr "%(site)s öffnen"
+
+msgid "You are not a member of any site yet"
+msgstr "Du bist noch an keinem Standort Mitglied"
+
+msgid "Ask an admin of the site you work with to add you."
+msgstr "Bitte einen Admin deines Standorts, dich hinzuzufügen."
+
+msgid ""
+"The admins of each site assign the roles. Viewer reads, Operator also "
+"changes endpoints, Admin also manages members and API tokens."
+msgstr ""
+"Die Admins jedes Standorts vergeben die Rollen. Betrachter lesen, Bediener "
+"ändern auch Endpoints, Admins verwalten zusätzlich Mitglieder und API-Tokens."
+
 msgid "Skip to content"
 msgstr "Zum Inhalt springen"
 
@@ -3145,3 +3139,9 @@ msgstr "Wechseln zu"
 
 msgid "Log out"
 msgstr "Abmelden"
+
+msgid "Language and time zone saved."
+msgstr "Sprache und Zeitzone gespeichert."
+
+msgid "Password changed. Other sessions are signed out."
+msgstr "Passwort geändert. Andere Sitzungen sind abgemeldet."
