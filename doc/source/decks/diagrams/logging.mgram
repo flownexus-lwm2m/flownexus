@@ -1,0 +1,16 @@
+component horizontal
+size medium
+
+block services : Services | Django, Leshan, | Celery, nginx
+component vector : Vector | parse & route
+node logs : VictoriaLogs {
+  component ops : Operations | 90 days
+  component audit : Audit trail | 100 years
+}
+block operator : Operator | read-only
+
+uses services -> vector : JSON logs
+uses vector -> ops
+uses vector -> audit : audit
+uses operator -> ops : SSH
+uses operator -> audit

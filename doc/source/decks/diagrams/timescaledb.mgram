@@ -1,0 +1,14 @@
+component horizontal
+size medium
+
+block devices : Devices | LwM2M Send
+node db : TimescaleDB {
+  component hot : Recent data | in RAM
+  component history : History | compressed
+}
+block users : Fleet UI | & API
+
+uses devices -> hot : ingest
+link hot -> history
+uses users -> hot : queries
+uses users -> history

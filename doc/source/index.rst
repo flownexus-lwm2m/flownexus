@@ -85,3 +85,9 @@ Choose the section that matches your role:
    reference/lwm2m_objects
    reference/configuration
    reference/glossary
+
+.. toctree::
+   :hidden:
+   :caption: Presentations
+
+   presentations/flownexus_overview
