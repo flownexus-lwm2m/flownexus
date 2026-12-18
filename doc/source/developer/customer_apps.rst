@@ -72,7 +72,10 @@ Fleet Metrics
 A ``fleet_metrics`` attribute or method on the ``AppConfig`` adds
 ``fleet.metrics.Metric`` objects to the Overview widget **Fleet metrics**.
 ``fleet.metrics`` does not import models, so ``apps.py`` can import it. Metric
-keys must be unique across the built-in metrics and all apps.
+keys must be unique across the built-in metrics and all apps. Set
+``threshold=(BELOW, limit)`` or ``(ABOVE, limit)`` to highlight values that
+need attention; path sources ignore values older than ``STALE_AFTER`` (7 days)
+and link to the filtered endpoint list.
 
 Data Access
 -----------
@@ -124,9 +127,11 @@ Front End Rules
 - **CSP:** No inline scripts, ``style`` attributes, or third-party
   hosts. Load CSS from the app's ``static/`` directory with
   ``{% block styles %}``.
-- **Charts:** Server-side SVG with the ``fnx-history-*`` classes and
-  ``data-ui-chart`` attributes of ``fleet/partials/history_chart.html``
-  get the same hover readout as the fleet charts.
+- **Charts:** Build a ``ui.charts.Chart`` (kinds ``line``, ``step``,
+  ``stack``) in the view and render it with ``{% chart spec %}``;
+  ``ui/chart.js`` draws it with uPlot, themed from the colour tokens, with
+  axes, tooltip and drag zoom. ``zoom="#form-id"`` fills the period of a
+  filter form, ``zoom="local"`` zooms in place. No inline scripts or styles.
 - **Translations:** Mark strings for translation and ship
   ``locale/<lang>/LC_MESSAGES/django.po`` and ``.mo`` in the package
   (see :ref:`dev-translations`).

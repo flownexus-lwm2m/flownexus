@@ -67,13 +67,15 @@ update, independent of their reachability. The widgets show these values:
 
 - **Firmware versions:** The versions that endpoints report in ``/3/0/3``.
   **Over time** shows the share of each version as a stacked area chart.
-- **Telemetry activity:** Readings per day.
+- **Telemetry activity:** Stored values per minute over selectable time
+  ranges (1 hour to 30 days) and the rate of the last 15 minutes.
 - **Firmware updates:** Active and finished firmware updates.
 - **Operations health:** The share of confirmed operations in the last 7 days.
 - **Online rate:** The share of online and sleeping endpoints as a stacked
   area chart.
-- **Fleet metrics:** The latest value per endpoint of each registered metric
-  that has values, for example the battery level (``/3/0/9``).
+- **Fleet metrics:** Latest values of the last 7 days for each registered
+  metric that has values, for example the battery level (``/3/0/9``), with
+  median and threshold alerts.
 
 A Celery beat task samples the fleet state and the firmware versions of each
 active site every 15 minutes (``FLOWNEXUS_FLEET_SNAPSHOT_SECONDS``), so
