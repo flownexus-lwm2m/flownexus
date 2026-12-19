@@ -53,7 +53,7 @@ html_show_copyright = False
 html_show_sphinx = False
 
 llms_txt_description = "flownexus documentation: open-source LwM2M platform for Zephyr devices."
-llms_txt_full_build = False
+llms_txt_full_build = True
 llms_txt_suffix_mode = "replace"
 llms_txt_nested_enabled = False
 llms_txt_preserve_unknown_nodes = False
