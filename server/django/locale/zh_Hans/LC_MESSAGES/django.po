@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 15:58+0000\n"
+"POT-Creation-Date: 2026-12-19 23:34+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -13,6 +13,15 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Read"
+msgstr "读取"
+
+msgid "Read and write"
+msgstr "读写"
+
+msgid "Read, write, and firmware"
+msgstr "读写与 Firmware"
 
 #, python-format
 msgid "%(count)d day"
@@ -87,6 +96,9 @@ msgstr "已取消"
 
 msgid "The version cannot contain spaces."
 msgstr "版本号不能包含空格。"
+
+msgid "The version cannot contain slashes or be '.' or '..'."
+msgstr "版本号不能包含斜杠，也不能为 '.' 或 '..'。"
 
 #, python-format
 msgid "Version %(version)s exists as a deleted image. Restore it instead."
@@ -1973,11 +1985,14 @@ msgid "Scope"
 msgstr "范围"
 
 msgid ""
-"Read: lists endpoints, values, history and operations. Read and write: also "
-"writes, executes and reads operation results."
+"Read: lists endpoints, values, history, operations, firmware and updates. "
+"Read and write: also writes, executes and starts or cancels updates. Read, "
+"write, and firmware (superusers only): also uploads and deletes global "
+"firmware images."
 msgstr ""
-"读取：列出 Endpoint、值、历史和 Operation。读写：还可 Write、Execute 并读取 "
-"Operation 结果。"
+"读取：列出 Endpoint、值、历史、Operation、Firmware 和更新。读写：还可 Write、"
+"Execute 并启动或取消更新。读写与 Firmware（仅 Superuser）：还可上传和删除全"
+"局 Firmware Image。"
 
 msgid "About scopes"
 msgstr "关于范围"
@@ -2043,17 +2058,17 @@ msgstr "CI 流水线"
 msgid "What the token is used for. Shown in this list and in the audit log."
 msgstr "Token 的用途。会显示在此列表和审计 Log 中。"
 
-msgid "Read"
-msgstr "读取"
+msgid "Lists endpoints, values, history, operations, firmware and updates."
+msgstr "列出 Endpoint、值、历史、Operation、Firmware 和更新。"
 
-msgid "Lists endpoints, values, history and operations."
-msgstr "列出 Endpoint、值、历史和 Operation。"
+msgid ""
+"Also writes, executes and starts or cancels firmware updates on endpoints of "
+"this site."
+msgstr ""
+"还可对此站点 Endpoint 进行 Write、Execute 以及启动或取消 Firmware 更新。"
 
-msgid "Read and write"
-msgstr "读写"
-
-msgid "Also writes and executes resources on endpoints of this site."
-msgstr "还可 Write 和 Execute 此站点 Endpoint 上的 Resource。"
+msgid "Also uploads and deletes global firmware images across all sites."
+msgstr "还可上传和删除所有站点共享的全局 Firmware Image。"
 
 msgid "In 30 days"
 msgstr "30 天后"

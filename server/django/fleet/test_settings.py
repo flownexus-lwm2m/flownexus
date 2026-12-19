@@ -272,6 +272,48 @@ class TestTokens:
         assert client.post(reverse("fleet:token-revoke"), {"token": foreign.pk}).status_code == 404
         assert client.post(reverse("fleet:token-revoke"), {"token": "bad"}).status_code == 404
 
+    def test_firmware_scope_is_superuser_only(self, client, admin, superuser, site):
+        # Site admin does not see the firmware scope and cannot request it
+        client.force_login(admin.user)
+        use_site(client, site.id)
+        assert 'value="read+write+firmware"' not in html(client.get(TOKENS))
+        rejected = client.post(
+            reverse("fleet:token-create"),
+            {"name": "Sneaky", "scope": "read+write+firmware", "expires": "30"},
+        )
+        assert rejected.status_code == 400
+        assert not ApiToken.objects.filter(scope="read+write+firmware").exists()
+
+        # Superuser sees and can create a firmware-scoped token
+        client.force_login(superuser)
+        use_site(client, site.id)
+        assert 'value="read+write+firmware"' in html(client.get(TOKENS))
+        created = client.post(
+            reverse("fleet:token-create"),
+            {"name": "FOTA CI", "scope": "read+write+firmware", "expires": "30"},
+        )
+        assert created.status_code == 200
+        assert ApiToken.objects.get(name="FOTA CI").scope == ApiToken.Scope.READ_WRITE_FIRMWARE
+
+        # Defense-in-depth: Django admin save_model also rejects non-superuser staff
+        from django.contrib.admin.sites import AdminSite
+        from django.core.exceptions import PermissionDenied
+        from django.test import RequestFactory
+
+        from api.admin import ApiTokenAdmin
+
+        staff = UserFactory(username="staff_non_super", is_staff=True, is_superuser=False)
+        req = RequestFactory().post("/admin/api/apitoken/add/")
+        req.user = staff
+        model_admin = ApiTokenAdmin(ApiToken, AdminSite())
+        with pytest.raises(PermissionDenied):
+            model_admin.save_model(
+                req,
+                ApiToken(site=site, name="Staff try", scope=ApiToken.Scope.READ_WRITE_FIRMWARE),
+                form=None,
+                change=False,
+            )
+
 
 class TestSitesAndUsers:
     def test_page_lists_sites_users_and_default_site(self, client, superuser, site):

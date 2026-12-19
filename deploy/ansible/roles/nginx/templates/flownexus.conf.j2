@@ -249,6 +249,9 @@ server {
     ssl_certificate     {{ flownexus_tls_cert_dir }}/fullchain.pem;
     ssl_certificate_key {{ flownexus_tls_cert_dir }}/privkey.pem;
 
+    # Allow 1 MB firmware uploads plus multipart/form-data overhead (Django enforces 1 MB).
+    client_max_body_size 2m;
+
     # Security headers (hide Django duplicates so nginx sends one consistent set)
     proxy_hide_header X-Frame-Options;
     proxy_hide_header X-Content-Type-Options;

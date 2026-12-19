@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 15:58+0000\n"
+"POT-Creation-Date: 2026-12-19 23:34+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -13,6 +13,15 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Read"
+msgstr "Lesen"
+
+msgid "Read and write"
+msgstr "Lesen und Schreiben"
+
+msgid "Read, write, and firmware"
+msgstr "Lesen, Schreiben und Firmware"
 
 #, python-format
 msgid "%(count)d day"
@@ -88,6 +97,10 @@ msgstr "Abgebrochen"
 
 msgid "The version cannot contain spaces."
 msgstr "Die Version darf keine Leerzeichen enthalten."
+
+msgid "The version cannot contain slashes or be '.' or '..'."
+msgstr ""
+"Die Version darf keine Schrägstriche enthalten und nicht '.' oder '..' sein."
 
 #, python-format
 msgid "Version %(version)s exists as a deleted image. Restore it instead."
@@ -2121,11 +2134,15 @@ msgid "Scope"
 msgstr "Scope"
 
 msgid ""
-"Read: lists endpoints, values, history and operations. Read and write: also "
-"writes, executes and reads operation results."
+"Read: lists endpoints, values, history, operations, firmware and updates. "
+"Read and write: also writes, executes and starts or cancels updates. Read, "
+"write, and firmware (superusers only): also uploads and deletes global "
+"firmware images."
 msgstr ""
-"Lesen: listet Endpoints, Werte, Verlauf und Operations. Lesen und Schreiben: "
-"schreibt und führt zusätzlich aus und liest Operation-Ergebnisse."
+"Lesen: listet Endpoints, Werte, Verlauf, Operations, Firmware und Updates. "
+"Lesen und Schreiben: schreibt und führt zusätzlich aus, startet Updates oder "
+"bricht sie ab. Lesen, Schreiben und Firmware (nur Superuser): lädt "
+"zusätzlich globale Firmware-Images hoch und löscht sie."
 
 msgid "About scopes"
 msgstr "Über Scopes"
@@ -2199,18 +2216,20 @@ msgid "What the token is used for. Shown in this list and in the audit log."
 msgstr ""
 "Wofür der Token verwendet wird. Erscheint in dieser Liste und im Audit-Log."
 
-msgid "Read"
-msgstr "Lesen"
+msgid "Lists endpoints, values, history, operations, firmware and updates."
+msgstr "Listet Endpoints, Werte, Verlauf, Operations, Firmware und Updates."
 
-msgid "Lists endpoints, values, history and operations."
-msgstr "Listet Endpoints, Werte, Verlauf und Operations."
-
-msgid "Read and write"
-msgstr "Lesen und Schreiben"
-
-msgid "Also writes and executes resources on endpoints of this site."
+msgid ""
+"Also writes, executes and starts or cancels firmware updates on endpoints of "
+"this site."
 msgstr ""
-"Schreibt und führt zusätzlich Resources auf Endpoints dieses Standorts aus."
+"Schreibt und führt zusätzlich aus, startet Firmware-Updates auf Endpoints "
+"dieses Standorts oder bricht sie ab."
+
+msgid "Also uploads and deletes global firmware images across all sites."
+msgstr ""
+"Lädt zusätzlich globale Firmware-Images für alle Standorte hoch und löscht "
+"sie."
 
 msgid "In 30 days"
 msgstr "In 30 Tagen"

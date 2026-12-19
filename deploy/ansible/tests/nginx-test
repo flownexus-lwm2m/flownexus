@@ -266,6 +266,7 @@ run_case customer \
     flownexus_dashboard_host=dashboard.customer.test \
     flownexus_fw_host=updates.customer.test
 grep -q 'server_name dashboard.customer.test;' "$work/customer.conf"
+grep -q 'client_max_body_size 2m;' "$work/customer.conf"
 if grep -q 'root /var/www/flownexus/landing\|root /var/www/flownexus/docs' "$work/customer.conf"; then
     printf '%s\n' "FAIL customer: landing or docs site rendered" >&2
     exit 1

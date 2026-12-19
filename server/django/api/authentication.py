@@ -14,6 +14,7 @@ from rest_framework.permissions import BasePermission
 
 from core import audit
 from core.logging import client_ip
+from sensordata.services import Capability
 
 from .models import TOKEN_PREFIX, ApiToken, hash_token
 
@@ -61,3 +62,22 @@ class ApiTokenAuthentication(BaseAuthentication):
 class HasApiToken(BasePermission):
     def has_permission(self, request, view) -> bool:
         return isinstance(request.auth, ApiToken)
+
+
+def require_capability(
+    capability: Capability,
+    *,
+    methods: tuple[str, ...] = ("POST", "PUT", "PATCH", "DELETE"),
+) -> type[BasePermission]:
+    """Enforce a token capability on mutating methods before parsing the request body."""
+
+    class HasCapability(BasePermission):
+        def has_permission(self, request, view) -> bool:
+            if request.method not in methods:
+                return True
+            return (
+                isinstance(request.auth, ApiToken)
+                and capability in request.auth.principal().capabilities
+            )
+
+    return HasCapability

@@ -267,7 +267,7 @@ def _tokens(request, token_form: TokenForm | None = None, created=None, status: 
             "created": created,
             "expiry_days": TOKEN_EXPIRY_DAYS,
             "default_expiry": DEFAULT_TOKEN_EXPIRY,
-            "scopes": ApiToken.Scope.choices,
+            "can_grant_firmware": request.user.is_superuser,
             "api_url": request.build_absolute_uri(reverse("api:endpoint-list")),
             "next": _return_url(request, "fleet:settings-tokens"),
             "reset_url": (
@@ -290,7 +290,7 @@ def settings_tokens(request):
 @fleet_access_required
 def token_create(request):
     site = _admin_site(request)
-    form = TokenForm(request.POST)
+    form = TokenForm(request.POST, user=request.user)
     if not form.is_valid():
         return _tokens(request, token_form=form, status=400)
     token, raw = administration.create_token(

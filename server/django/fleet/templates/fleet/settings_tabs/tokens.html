@@ -34,7 +34,7 @@
         <tr>
           <th>{% translate "Name" %}</th>
           {% if all_sites %}<th>{% translate "Site" %}</th>{% endif %}
-          <th><span class="fnx-th-info">{% translate "Scope" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Read: lists endpoints, values, history and operations. Read and write: also writes, executes and reads operation results.' %}" aria-label="{% translate 'About scopes' %}">{% icon "info-circle" %}</button></span></th>
+          <th><span class="fnx-th-info">{% translate "Scope" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Read: lists endpoints, values, history, operations, firmware and updates. Read and write: also writes, executes and starts or cancels updates. Read, write, and firmware (superusers only): also uploads and deletes global firmware images.' %}" aria-label="{% translate 'About scopes' %}">{% icon "info-circle" %}</button></span></th>
           <th>{% translate "Status" %}</th>
           <th>{% translate "Last used" %}</th>
           <th>{% translate "Expires" %}</th>
@@ -88,8 +88,11 @@
         <fieldset class="mb-3">
           <legend class="form-label">{% translate "Scope" %}</legend>
           {% with chosen=token_form.scope.value|default:"read" %}
-          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="scope" value="read"{% if chosen == "read" %} checked{% endif %}><span class="form-check-label">{% translate "Read" %}<span class="fnx-choice-hint">{% translate "Lists endpoints, values, history and operations." %}</span></span></label>
-          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="scope" value="read+write"{% if chosen == "read+write" %} checked{% endif %}><span class="form-check-label">{% translate "Read and write" %}<span class="fnx-choice-hint">{% translate "Also writes and executes resources on endpoints of this site." %}</span></span></label>
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="scope" value="read"{% if chosen == "read" %} checked{% endif %}><span class="form-check-label">{% translate "Read" %}<span class="fnx-choice-hint">{% translate "Lists endpoints, values, history, operations, firmware and updates." %}</span></span></label>
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="scope" value="read+write"{% if chosen == "read+write" %} checked{% endif %}><span class="form-check-label">{% translate "Read and write" %}<span class="fnx-choice-hint">{% translate "Also writes, executes and starts or cancels firmware updates on endpoints of this site." %}</span></span></label>
+          {% if can_grant_firmware %}
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="scope" value="read+write+firmware"{% if chosen == "read+write+firmware" %} checked{% endif %}><span class="form-check-label">{% translate "Read, write, and firmware" %}<span class="fnx-choice-hint">{% translate "Also uploads and deletes global firmware images across all sites." %}</span></span></label>
+          {% endif %}
           {% endwith %}
         </fieldset>
         <label class="form-label" for="st-token-expires">{% translate "Expires" %}</label>

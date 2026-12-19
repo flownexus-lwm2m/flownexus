@@ -6,6 +6,13 @@
 
 """Response and request shapes of /api/v1/; the service layer does the work."""
 
+import functools
+import hashlib
+import os
+from pathlib import Path
+
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from sensordata import services
@@ -19,7 +26,7 @@ VALUE_HELP = (
 
 class TokenInfoSerializer(serializers.Serializer):
     site = serializers.CharField(source="site.name", help_text="Site the token is scoped to")
-    scope = serializers.CharField(help_text="read or read+write")
+    scope = serializers.CharField(help_text="read, read+write, or read+write+firmware")
     name = serializers.CharField(help_text="Human-readable label of the token")
     prefix = serializers.CharField(help_text="Public token prefix used in lists and audit logs")
     expires_at = serializers.DateTimeField(
@@ -124,3 +131,129 @@ class WriteRequestSerializer(serializers.Serializer):
 
 class ExecuteRequestSerializer(serializers.Serializer):
     path = serializers.CharField(help_text="Resource path /object/instance/resource")
+
+
+@functools.lru_cache(maxsize=256)
+def _cached_file_sha256(path: str, size: int, mtime_ns: int) -> str:
+    hasher = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def _binary_sha256(binary) -> str | None:
+    if not binary or not getattr(binary, "name", None):
+        return None
+    try:
+        path = binary.path
+    except NotImplementedError:
+        path = None
+    except ValueError:
+        return None
+    if path is not None:
+        try:
+            st = os.stat(path)
+            return _cached_file_sha256(path, st.st_size, st.st_mtime_ns)
+        except OSError:
+            return None
+    try:
+        hasher = hashlib.sha256()
+        with binary.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                hasher.update(chunk)
+        return hasher.hexdigest()
+    except OSError, ValueError:
+        return None
+
+
+@extend_schema_field(OpenApiTypes.BINARY)
+class BinaryFileField(serializers.FileField):
+    pass
+
+
+class FirmwareSerializer(serializers.Serializer):
+    version = serializers.CharField(help_text="Firmware version reported in 3/0/3")
+    filename = serializers.SerializerMethodField(help_text="Stored binary file name")
+    size_bytes = serializers.SerializerMethodField(help_text="Binary size in bytes")
+    sha256 = serializers.SerializerMethodField(help_text="SHA-256 hex digest of the binary")
+    package_uri = serializers.SerializerMethodField(help_text="LwM2M 5/0/1 Package URI")
+    created_at = serializers.DateTimeField()
+
+    def get_filename(self, firmware) -> str:
+        binary = firmware.binary
+        return Path(binary.name).name if binary and binary.name else ""
+
+    def get_size_bytes(self, firmware) -> int | None:
+        binary = firmware.binary
+        if not binary or not binary.name:
+            return None
+        try:
+            return binary.size
+        except OSError, ValueError:
+            return None
+
+    def get_sha256(self, firmware) -> str | None:
+        return _binary_sha256(firmware.binary)
+
+    def get_package_uri(self, firmware) -> str:
+        return firmware.get_package_uri() if firmware.binary and firmware.binary.name else ""
+
+
+class FirmwareUploadRequestSerializer(serializers.Serializer):
+    version = serializers.CharField(help_text="Firmware version matching the device's 3/0/3")
+    file = BinaryFileField(allow_empty_file=True, help_text="Firmware binary (at most 1 MB)")
+
+
+class FirmwareUpdateSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    endpoint = serializers.CharField(source="endpoint.endpoint")
+    version = serializers.CharField(source="firmware.version", help_text="Target firmware version")
+    from_version = serializers.SerializerMethodField(
+        help_text="Latest 3/0/3 reported before the update started; empty if none"
+    )
+    status = serializers.SerializerMethodField(
+        help_text=(
+            "pending, uri_sent, downloading, downloaded, updating, succeeded, failed, or cancelled"
+        )
+    )
+    state = serializers.IntegerField(
+        help_text="Device LwM2M 5/0/3 state: 0=idle, 1=downloading, 2=downloaded, 3=updating"
+    )
+    state_label = serializers.SerializerMethodField(help_text="Human-readable 5/0/3 state")
+    result = serializers.IntegerField(
+        help_text="Device LwM2M 5/0/5 result: 0=default, 1=success, 2..9=error"
+    )
+    result_label = serializers.SerializerMethodField(help_text="Human-readable 5/0/5 result")
+    failure_reason = serializers.CharField()
+    send_uri_operation_id = serializers.IntegerField(allow_null=True)
+    execute_operation_id = serializers.IntegerField(allow_null=True)
+    created_at = serializers.DateTimeField(source="timestamp_created")
+    updated_at = serializers.DateTimeField(source="timestamp_updated")
+    completed_at = serializers.DateTimeField(allow_null=True)
+    actor = serializers.SerializerMethodField(
+        help_text="Who started the update: user:<name>, token:<prefix>, or system"
+    )
+
+    def get_from_version(self, update) -> str:
+        return getattr(update, "from_version", None) or ""
+
+    def get_status(self, update) -> str:
+        return update.status.lower()
+
+    def get_state_label(self, update) -> str:
+        return update.get_state_display().lower()
+
+    def get_result_label(self, update) -> str:
+        return update.get_result_display().lower()
+
+    def get_actor(self, update) -> str:
+        if update.send_uri_operation and update.send_uri_operation.actor:
+            return update.send_uri_operation.actor
+        if update.created_by:
+            return f"user:{update.created_by.username}"
+        return "system"
+
+
+class StartUpdateRequestSerializer(serializers.Serializer):
+    version = serializers.CharField(help_text="Version of an uploaded firmware image")

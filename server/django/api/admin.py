@@ -5,6 +5,7 @@
 #
 
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
 from core import audit
@@ -29,10 +30,17 @@ class ApiTokenAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None) -> bool:
         return False
 
+    def formfield_for_choice_field(self, db_field, request, **kwargs):
+        if db_field.name == "scope":
+            kwargs["choices"] = ApiToken.allowed_scopes(request.user)
+        return super().formfield_for_choice_field(db_field, request, **kwargs)
+
     def save_model(self, request, obj, form, change):
         if change:
             super().save_model(request, obj, form, change)
             return
+        if obj.scope in ApiToken.SUPERUSER_ONLY_SCOPES and not request.user.is_superuser:
+            raise PermissionDenied("Only superusers can grant the firmware management scope.")
         raw = obj.generate_key()
         obj.created_by = request.user
         super().save_model(request, obj, form, change)

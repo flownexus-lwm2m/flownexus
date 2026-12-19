@@ -40,15 +40,19 @@ and agents conventionally read the token from ``FLOWNEXUS_API_TOKEN``:
 - Newly registered devices join the ``Default`` site (see
   :ref:`access-control`). To inspect a new device via the API, use a token for
   ``Default`` or transfer the device to the token's site first.
-- The scope ``read`` allows all ``GET`` routes. The scope ``read+write``
-  also allows ``write`` and ``execute``; with ``read`` they return ``403``.
+- The scope ``read`` allows all ``GET`` routes. The scope ``read+write`` also
+  allows ``write``, ``execute``, and starting or cancelling single-device
+  Firmware Over-the-Air (FOTA) updates; with ``read`` they return ``403``. The
+  scope ``read+write+firmware`` (superusers only) also allows uploading and
+  deleting global firmware images.
 - Django stores only the SHA-256 hash and the first 12 characters (prefix) of a
   token. A missing, unknown, revoked, or expired token, or a token of an
   inactive site, returns ``401``.
 - The API does not accept session cookies, so it has no Cross-Site Request
   Forgery (CSRF) surface.
 - The audit log records token creation, revocation, rejected tokens
-  (``auth.api_token_rejected``), and each queued operation with the actor
+  (``auth.api_token_rejected``), firmware uploads and deletions, FOTA update
+  starts and cancellations, and each queued operation with the actor
   ``token:<prefix>``.
 
 Site Admins and Global Admins create and revoke tokens in the fleet UI under
@@ -80,10 +84,23 @@ optional.
    * - Route
      - Result
    * - ``GET /api/v1/``
-     - API version and links to ``schema``, ``me``, and ``endpoints`` (no
-       authentication).
+     - API version and links to ``schema``, ``me``, ``endpoints``, and
+       ``firmware`` (no authentication).
    * - ``GET /api/v1/me/``
      - Site, scope, name, prefix, and expiry of the authenticated token.
+   * - ``GET /api/v1/firmware/``
+     - Available (non-deleted) firmware images, newest version first.
+   * - ``POST /api/v1/firmware/``
+     - Upload a global firmware image (``multipart/form-data``: ``version``,
+       ``file``, at most 1 MB). Versions cannot contain whitespace or slashes
+       and stay reserved after deletion. Needs scope ``read+write+firmware``.
+   * - ``GET /api/v1/firmware/{version}/``
+     - One available firmware image, including ``size_bytes``, ``sha256``, and
+       ``package_uri``.
+   * - ``DELETE /api/v1/firmware/{version}/``
+     - Soft-delete a global firmware image (idempotent on already deleted
+       images); returns ``400`` while active updates use it. Needs scope
+       ``read+write+firmware``.
    * - ``GET /api/v1/endpoints/``
      - Endpoints of the site, ordered by name. Optional ``q``, ``state``,
        ``fw``, ``sort`` (see :ref:`ref-public-api-endpoint-list`).
@@ -105,13 +122,23 @@ optional.
    * - ``POST /api/v1/endpoints/{name}/execute/``
      - Queue an execute: ``{"path": "/3/0/4"}``.
    * - ``GET /api/v1/endpoints/{name}/operations/``
-     - Operations, newest first, including Firmware Over-the-Air (FOTA)
-       operations. Optional ``status``.
+     - Operations, newest first, including FOTA operations. Optional
+       ``status``.
    * - ``GET /api/v1/endpoints/{name}/operations/{id}/``
      - One operation.
+   * - ``GET /api/v1/endpoints/{name}/updates/``
+     - FOTA updates of the endpoint, newest first. Optional ``status``
+       (``active``, ``succeeded``, ``failed``, ``cancelled``, or an individual
+       state such as ``pending`` or ``downloading``).
+   * - ``POST /api/v1/endpoints/{name}/updates/``
+     - Start a FOTA update: ``{"version": "v1.0.1"}``. Returns ``202``.
+   * - ``GET /api/v1/endpoints/{name}/updates/{id}/``
+     - One FOTA update.
+   * - ``POST /api/v1/endpoints/{name}/updates/{id}/cancel/``
+     - Cancel an active FOTA update and abort its pending operations.
 
 ``from`` (inclusive) and ``to`` (exclusive) take ISO 8601 date-times; a
-value without a time zone is UTC. Firmware updates and site or user management
+value without a time zone is UTC. Fleet rollouts and site or user management
 are not part of v1.
 
 Values
@@ -140,11 +167,11 @@ records under object ``10240`` (``/10240/0/0`` ``ep_registered``,
 Pagination
 ----------
 
-List routes except ``values`` return ``{"next", "previous", "results"}``.
-``limit`` sets the page size (default 100, maximum 1000). Follow the
-``next`` URL; the cursor stays stable while new data arrives. A cursor is
-valid only for the sort order that made it, so a changed ``sort`` needs a
-request without ``cursor``.
+List routes except ``values`` and ``firmware`` return
+``{"next", "previous", "results"}``. ``limit`` sets the page size (default
+100, maximum 1000). Follow the ``next`` URL; the cursor stays stable while new
+data arrives. A cursor is valid only for the sort order that made it, so a
+changed ``sort`` needs a request without ``cursor``.
 
 .. _ref-public-api-endpoint-list:
 

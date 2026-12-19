@@ -13,6 +13,7 @@ from . import views
 from .schema import PublicSchemaView
 
 NAME = r"(?P<name>[^/]+)"
+VERSION = r"(?P<version>[^/]+)"
 
 
 def route(pattern: str, view, name: str):
@@ -22,6 +23,8 @@ def route(pattern: str, view, name: str):
 
 v1 = [
     route("me", views.MeView, "me"),
+    route("firmware", views.FirmwareListView, "firmware-list"),
+    route(f"firmware/{VERSION}", views.FirmwareDetailView, "firmware-detail"),
     route("endpoints", views.EndpointListView, "endpoint-list"),
     route(f"endpoints/{NAME}", views.EndpointDetailView, "endpoint-detail"),
     route(f"endpoints/{NAME}/values", views.LatestValuesView, "endpoint-values"),
@@ -34,6 +37,17 @@ v1 = [
         rf"endpoints/{NAME}/operations/(?P<operation_id>[0-9]+)",
         views.OperationDetailView,
         "operation-detail",
+    ),
+    route(f"endpoints/{NAME}/updates", views.UpdateListView, "update-list"),
+    route(
+        rf"endpoints/{NAME}/updates/(?P<update_id>[0-9]+)",
+        views.UpdateDetailView,
+        "update-detail",
+    ),
+    route(
+        rf"endpoints/{NAME}/updates/(?P<update_id>[0-9]+)/cancel",
+        views.UpdateCancelView,
+        "update-cancel",
     ),
     route("schema", PublicSchemaView, "schema"),
 ]

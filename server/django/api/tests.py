@@ -4,11 +4,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import hashlib
 from datetime import timedelta
 from io import StringIO
 from unittest import mock
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
@@ -20,13 +22,21 @@ from sensordata.factories import (
     EndpointFactory,
     EndpointOperationFactory,
     EventFactory,
+    FirmwareFactory,
     ResourceFactory,
     ResourceTypeFactory,
     SiteFactory,
     SiteMembershipFactory,
     UserFactory,
 )
-from sensordata.models import Endpoint, EndpointOperation, Event, ResourceType
+from sensordata.models import (
+    Endpoint,
+    EndpointOperation,
+    Event,
+    Firmware,
+    FirmwareUpdate,
+    ResourceType,
+)
 from sensordata.services import Capability, Principal, Reachability
 
 pytestmark = pytest.mark.django_db
@@ -139,7 +149,19 @@ class TestAuthentication:
         assert schema["security"] == [{"apiToken": []}]
         paths = schema["paths"]
         assert "/api/v1/me/" in paths
+        assert "/api/v1/firmware/" in paths
+        assert "/api/v1/firmware/{version}/" in paths
         assert "/api/v1/endpoints/{name}/write/" in paths
+        assert "/api/v1/endpoints/{name}/updates/" in paths
+        assert "/api/v1/endpoints/{name}/updates/{update_id}/" in paths
+        assert "/api/v1/endpoints/{name}/updates/{update_id}/cancel/" in paths
+        upload_schema = paths["/api/v1/firmware/"]["post"]["requestBody"]["content"][
+            "multipart/form-data"
+        ]["schema"]
+        if "$ref" in upload_schema:
+            ref_name = upload_schema["$ref"].rsplit("/", 1)[-1]
+            upload_schema = schema["components"]["schemas"][ref_name]
+        assert upload_schema["properties"]["file"]["format"] == "binary"
         assert not any(
             p.startswith("/flownexus/") or p.endswith("/schema/") or p in ("/api/", "/api/v1/")
             for p in paths
@@ -181,6 +203,7 @@ class TestAuthentication:
             assert body["schema"].endswith("/api/v1/schema/")
             assert body["me"].endswith("/api/v1/me/")
             assert body["endpoints"].endswith("/api/v1/endpoints/")
+            assert body["firmware"].endswith("/api/v1/firmware/")
 
         for method, path in (
             ("get", "/api/v1/does-not-exist"),
@@ -225,6 +248,8 @@ class TestPermissions:
             (f"{BASE}/endpoints/{endpoint.endpoint}/history/", {"start": "2026-01-01"}, "start"),
             (f"{BASE}/endpoints/{endpoint.endpoint}/events/", {"path": "/3"}, "path"),
             (f"{BASE}/endpoints/{endpoint.endpoint}/operations/", {"state": "queued"}, "state"),
+            (f"{BASE}/endpoints/{endpoint.endpoint}/updates/", {"state": "active"}, "state"),
+            (f"{BASE}/firmware/", {"version": "1.0"}, "version"),
         ):
             response = api.get(path, params)
             assert response.status_code == 400, path
@@ -634,6 +659,369 @@ class TestOperations:
         assert api.get(f"{base}/{foreign.id}").status_code == 404
 
 
+# --- FOTA (firmware images and single-device updates) ---
+
+
+@pytest.fixture
+def fota_types():
+    return {
+        "fw_version": ResourceTypeFactory(
+            object_id=3, resource_id=3, name="firmware_version", data_type=ResourceType.STRING
+        ),
+        "pkg_uri": ResourceTypeFactory(
+            object_id=5, resource_id=1, name="package_uri", data_type=ResourceType.STRING
+        ),
+        "update_exec": ResourceTypeFactory(
+            object_id=5, resource_id=2, name="update", data_type="NONE"
+        ),
+    }
+
+
+class TestFotaApi:
+    def test_list_and_retrieve_firmware_orders_newest_first_and_hides_deleted(
+        self, site, tmp_path, settings
+    ):
+        settings.MEDIA_ROOT = tmp_path
+        settings.FIRMWARE_BASE_URL = "https://fw.example.test"
+        v1 = FirmwareFactory(version="v1.0.0", binary=SimpleUploadedFile("v1.bin", b"one"))
+        v2 = FirmwareFactory(version="v1.2.0", binary=SimpleUploadedFile("v2.bin", b"two"))
+        FirmwareFactory(
+            version="v2.0.0", binary=SimpleUploadedFile("v20.bin", b"gone"), is_deleted=True
+        )
+
+        reader = client_for(issue(site, scope=ApiToken.Scope.READ))
+        response = reader.get(f"{BASE}/firmware/")
+        assert response.status_code == 200
+        items = response.json()
+        assert [item["version"] for item in items] == ["v1.2.0", "v1.0.0"]
+        assert items[0]["size_bytes"] == 3
+        assert items[0]["sha256"] == hashlib.sha256(b"two").hexdigest()
+        assert items[0]["package_uri"].startswith("https://fw.example.test/binaries/")
+        assert items[0]["filename"].startswith("v2")
+
+        detail = reader.get(f"{BASE}/firmware/{v1.version}/")
+        assert detail.status_code == 200
+        assert detail.json()["sha256"] == hashlib.sha256(b"one").hexdigest()
+        assert reader.get(f"{BASE}/firmware/v2.0.0/").status_code == 404
+        assert reader.get(f"{BASE}/firmware/no-such-version/").status_code == 404
+        assert v2.version == "v1.2.0"
+
+    def test_upload_and_delete_firmware_require_firmware_scope(self, site, tmp_path, settings):
+        settings.MEDIA_ROOT = tmp_path
+        existing = FirmwareFactory(version="v1.0.0", binary=SimpleUploadedFile("v1.bin", b"x"))
+
+        for scope in (ApiToken.Scope.READ, ApiToken.Scope.READ_WRITE):
+            client = client_for(issue(site, scope=scope))
+            up = client.post(
+                f"{BASE}/firmware/",
+                {"version": "v1.1.0", "file": SimpleUploadedFile("fw.bin", b"\x01\x02")},
+            )
+            assert up.status_code == 403
+            # Wrong content-type must still return 403 before body parsing
+            up_json = client.post(
+                f"{BASE}/firmware/",
+                {"version": "v1.1.0"},
+                content_type="application/json",
+            )
+            assert up_json.status_code == 403
+            delete = client.delete(f"{BASE}/firmware/{existing.version}/")
+            assert delete.status_code == 403
+
+        assert not Firmware.objects.filter(version="v1.1.0").exists()
+        existing.refresh_from_db()
+        assert not existing.is_deleted
+
+    def test_upload_validation_and_end_to_end_start(
+        self, site, endpoint, fota_types, tmp_path, settings, django_capture_on_commit_callbacks
+    ):
+        settings.MEDIA_ROOT = tmp_path
+        settings.FIRMWARE_BASE_URL = "https://fw.example.test"
+        client = client_for(issue(site, scope=ApiToken.Scope.READ_WRITE_FIRMWARE))
+
+        # Validation errors map to 400
+        for bad_version in (" ", "v1 0", "release/1.0", "a\\b", ".", ".."):
+            assert (
+                client.post(
+                    f"{BASE}/firmware/",
+                    {"version": bad_version, "file": SimpleUploadedFile("a.bin", b"abc")},
+                ).status_code
+                == 400
+            )
+        assert (
+            client.post(
+                f"{BASE}/firmware/",
+                {"version": "v1.0.0", "file": SimpleUploadedFile("empty.bin", b"")},
+            ).status_code
+            == 400
+        )
+        oversized = SimpleUploadedFile("big.bin", b"x" * (services.FIRMWARE_MAX_SIZE + 1))
+        assert (
+            client.post(f"{BASE}/firmware/", {"version": "v1.0.0", "file": oversized}).status_code
+            == 400
+        )
+        assert client.post(f"{BASE}/firmware/", {"version": "v1.0.0"}).status_code == 400
+
+        # Successful upload
+        payload = b"\xde\xad\xbe\xef" * 16
+        response = client.post(
+            f"{BASE}/firmware/",
+            {"version": "v1.0.1", "file": SimpleUploadedFile("app_update.bin", payload)},
+        )
+        assert response.status_code == 201
+        body = response.json()
+        assert body["version"] == "v1.0.1"
+        assert body["size_bytes"] == len(payload)
+        assert body["sha256"] == hashlib.sha256(payload).hexdigest()
+        assert body["package_uri"].startswith("https://fw.example.test/binaries/")
+
+        # Duplicate version is rejected with 400
+        dup = client.post(
+            f"{BASE}/firmware/",
+            {"version": "v1.0.1", "file": SimpleUploadedFile("dup.bin", payload)},
+        )
+        assert dup.status_code == 400
+        assert "version" in dup.json()
+
+        # Uploaded image can immediately start an update and schedules dispatch on commit
+        with (
+            mock.patch("sensordata.tasks.process_pending_operations.delay") as mock_delay,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            started = client.post(
+                f"{BASE}/endpoints/{endpoint.endpoint}/updates/",
+                {"version": "v1.0.1"},
+                content_type="application/json",
+            )
+        assert started.status_code == 202
+        mock_delay.assert_called_once_with(endpoint.endpoint)
+        update = started.json()
+        assert update["version"] == "v1.0.1"
+        assert update["status"] == "pending"
+        assert update["state"] == 0
+        assert update["result"] == 0
+        assert update["actor"].startswith("token:fnx_")
+        assert update["send_uri_operation_id"] is not None
+
+        # Deleting a firmware image with an active update returns 400
+        in_use = client.delete(f"{BASE}/firmware/v1.0.1/")
+        assert in_use.status_code == 400
+
+        # Cancel the update, then delete the image cleanly
+        cancelled = client.post(
+            f"{BASE}/endpoints/{endpoint.endpoint}/updates/{update['id']}/cancel/"
+        )
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "cancelled"
+
+        deleted = client.delete(f"{BASE}/firmware/v1.0.1/")
+        assert deleted.status_code == 204
+        assert client.get(f"{BASE}/firmware/v1.0.1/").status_code == 404
+        reupload = client.post(
+            f"{BASE}/firmware/",
+            {"version": "v1.0.1", "file": SimpleUploadedFile("re.bin", payload)},
+        )
+        assert reupload.status_code == 400
+        assert "deleted" in str(reupload.json()["version"]).lower()
+        assert client.delete(f"{BASE}/firmware/no-such-version/").status_code == 404
+
+    def test_start_cancel_poll_permissions_and_errors(
+        self, site, endpoint, fota_types, tmp_path, settings, no_dispatch
+    ):
+        settings.MEDIA_ROOT = tmp_path
+        ResourceFactory(
+            endpoint=endpoint, resource_type=fota_types["fw_version"], str_value="v1.0.0"
+        )
+        fw = FirmwareFactory(version="v1.1.0", binary=SimpleUploadedFile("fw.bin", b"img"))
+        deleted_fw = FirmwareFactory(
+            version="v0.9.0", binary=SimpleUploadedFile("old.bin", b"old"), is_deleted=True
+        )
+        other_ep = EndpointFactory(site=SiteFactory())
+
+        reader = client_for(issue(site, scope=ApiToken.Scope.READ))
+        writer = client_for(issue(site, scope=ApiToken.Scope.READ_WRITE))
+        updates_url = f"{BASE}/endpoints/{endpoint.endpoint}/updates/"
+
+        # Read token gets 403 on start (even with empty body), 200 on list
+        assert (
+            reader.post(
+                updates_url, {"version": fw.version}, content_type="application/json"
+            ).status_code
+            == 403
+        )
+        assert reader.post(updates_url, {}, content_type="application/json").status_code == 403
+        assert reader.get(updates_url).status_code == 200
+
+        # Query params are rejected on POST
+        assert (
+            writer.post(
+                f"{updates_url}?status=active",
+                {"version": fw.version},
+                content_type="application/json",
+            ).status_code
+            == 400
+        )
+
+        # Cross-site endpoint returns 404
+        assert (
+            writer.post(
+                f"{BASE}/endpoints/{other_ep.endpoint}/updates/",
+                {"version": fw.version},
+                content_type="application/json",
+            ).status_code
+            == 404
+        )
+        assert writer.get(f"{BASE}/endpoints/{other_ep.endpoint}/updates/").status_code == 404
+
+        # Unknown and deleted firmware return 400
+        for bad_version in ("v9.9.9", deleted_fw.version):
+            resp = writer.post(
+                updates_url, {"version": bad_version}, content_type="application/json"
+            )
+            assert resp.status_code == 400
+            assert "firmware" in resp.json()
+
+        # Start update
+        started = writer.post(updates_url, {"version": fw.version}, content_type="application/json")
+        assert started.status_code == 202
+        upd = started.json()
+        assert upd["from_version"] == "v1.0.0"
+        assert upd["status"] == "pending"
+
+        # Busy endpoint returns 400
+        busy = writer.post(updates_url, {"version": fw.version}, content_type="application/json")
+        assert busy.status_code == 400
+        assert "endpoint" in busy.json()
+
+        # Read token can poll list & detail, gets 403 on cancel
+        listed = reader.get(updates_url).json()["results"]
+        assert [row["id"] for row in listed] == [upd["id"]]
+        assert reader.get(updates_url, {"status": "active"}).json()["results"][0]["id"] == upd["id"]
+        assert (
+            reader.get(updates_url, {"status": "pending"}).json()["results"][0]["id"] == upd["id"]
+        )
+        assert reader.get(updates_url, {"status": "failed"}).json()["results"] == []
+        assert reader.get(updates_url, {"status": "bogus"}).status_code == 400
+        assert reader.get(f"{updates_url}{upd['id']}/").json()["version"] == fw.version
+        assert reader.get(f"{updates_url}999999/").status_code == 404
+        assert reader.post(f"{updates_url}{upd['id']}/cancel/").status_code == 403
+
+        # Writer cancels active update; cancelling again returns 400; foreign/missing returns 404
+        cancelled = writer.post(f"{updates_url}{upd['id']}/cancel/")
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "cancelled"
+        assert (
+            EndpointOperation.objects.get(pk=upd["send_uri_operation_id"]).status
+            == EndpointOperation.Status.CANCELLED
+        )
+        assert writer.post(f"{updates_url}{upd['id']}/cancel/").status_code == 400
+        assert writer.post(f"{updates_url}999999/cancel/").status_code == 404
+        # Overflowing bigint IDs must return 404, not 500
+        huge_id = "9" * 30
+        assert reader.get(f"{updates_url}{huge_id}/").status_code == 404
+        assert writer.post(f"{updates_url}{huge_id}/cancel/").status_code == 404
+        assert (
+            reader.get(f"{BASE}/endpoints/{endpoint.endpoint}/operations/{huge_id}/").status_code
+            == 404
+        )
+        # Same-site sibling endpoint must not see or cancel another endpoint's update
+        sibling = EndpointFactory(site=site)
+        assert (
+            reader.get(f"{BASE}/endpoints/{sibling.endpoint}/updates/{upd['id']}/").status_code
+            == 404
+        )
+        assert (
+            writer.post(
+                f"{BASE}/endpoints/{sibling.endpoint}/updates/{upd['id']}/cancel/"
+            ).status_code
+            == 404
+        )
+        assert (
+            writer.post(
+                f"{BASE}/endpoints/{other_ep.endpoint}/updates/{upd['id']}/cancel/"
+            ).status_code
+            == 404
+        )
+        assert FirmwareUpdate.objects.get(pk=upd["id"]).status == FirmwareUpdate.Status.CANCELLED
+
+    def test_updates_pagination_cross_site_delete_block_missing_file_and_audit(
+        self,
+        site,
+        endpoint,
+        fota_types,
+        tmp_path,
+        settings,
+        no_dispatch,
+        django_capture_on_commit_callbacks,
+    ):
+        settings.MEDIA_ROOT = tmp_path
+        other_site = SiteFactory()
+        other_ep = EndpointFactory(site=other_site)
+        fw_admin = client_for(issue(site, scope=ApiToken.Scope.READ_WRITE_FIRMWARE))
+        other_writer = client_for(issue(other_site, scope=ApiToken.Scope.READ_WRITE))
+
+        with (
+            mock.patch("core.audit.log_audit") as audit_log,
+            mock.patch("sensordata.fota.log_audit") as fota_audit,
+        ):
+            up = fw_admin.post(
+                f"{BASE}/firmware/",
+                {"version": "v2.0.0", "file": SimpleUploadedFile("v2.bin", b"bin2")},
+            )
+            assert up.status_code == 201
+            assert audit_log.call_args.args[0] == "firmware.uploaded"
+            assert audit_log.call_args.kwargs["actor"].startswith("token:fnx_")
+
+            # Start two sequential updates on endpoint to test pagination (newest first)
+            with django_capture_on_commit_callbacks(execute=True):
+                u1 = fw_admin.post(
+                    f"{BASE}/endpoints/{endpoint.endpoint}/updates/",
+                    {"version": "v2.0.0"},
+                    content_type="application/json",
+                ).json()
+            assert any(
+                call.args[0] == "fota.started" and call.kwargs["actor"].startswith("token:fnx_")
+                for call in fota_audit.call_args_list
+            )
+            with django_capture_on_commit_callbacks(execute=True):
+                fw_admin.post(f"{BASE}/endpoints/{endpoint.endpoint}/updates/{u1['id']}/cancel/")
+            assert any(
+                call.args[0] == "fota.cancelled" and call.kwargs["actor"].startswith("token:fnx_")
+                for call in fota_audit.call_args_list
+            )
+            u2 = fw_admin.post(
+                f"{BASE}/endpoints/{endpoint.endpoint}/updates/",
+                {"version": "v2.0.0"},
+                content_type="application/json",
+            ).json()
+
+            # Cursor pagination with limit=1
+            page1 = fw_admin.get(
+                f"{BASE}/endpoints/{endpoint.endpoint}/updates/", {"limit": "1"}
+            ).json()
+            assert [row["id"] for row in page1["results"]] == [u2["id"]]
+            assert page1["next"] is not None
+            page2 = fw_admin.get(page1["next"]).json()
+            assert [row["id"] for row in page2["results"]] == [u1["id"]]
+            assert page2["next"] is None
+
+            # Cancel u2, start active update on ANOTHER site -> DELETE must still return 400
+            fw_admin.post(f"{BASE}/endpoints/{endpoint.endpoint}/updates/{u2['id']}/cancel/")
+            other_u = other_writer.post(
+                f"{BASE}/endpoints/{other_ep.endpoint}/updates/",
+                {"version": "v2.0.0"},
+                content_type="application/json",
+            )
+            assert other_u.status_code == 202
+            assert fw_admin.delete(f"{BASE}/firmware/v2.0.0/").status_code == 400
+
+            # Missing binary file on disk degrades gracefully (size_bytes=None, sha256=None)
+            fw = Firmware.objects.get(version="v2.0.0")
+            fw.binary.storage.delete(fw.binary.name)
+            detail = fw_admin.get(f"{BASE}/firmware/v2.0.0/").json()
+            assert detail["size_bytes"] is None
+            assert detail["sha256"] is None
+
+
 # --- Ingest of reachability fields ---
 
 
@@ -700,6 +1088,17 @@ class TestCommands:
 
         call_command("revoke_api_token", token.prefix, stdout=StringIO())
         assert client_for(raw).get(f"{BASE}/endpoints/").status_code == 401
+
+        fw_out = StringIO()
+        call_command(
+            "create_api_token",
+            site=site.name,
+            name="ci-fw",
+            scope="read+write+firmware",
+            stdout=fw_out,
+        )
+        fw_raw = fw_out.getvalue().strip()
+        assert client_for(fw_raw).get(f"{BASE}/me/").json()["scope"] == "read+write+firmware"
 
 
 class TestAuditFormatting:

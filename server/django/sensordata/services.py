@@ -70,12 +70,22 @@ __all__ = ["ImageInUse", "InvalidRequest", "NotFound", "PermissionDenied", "Serv
 QUEUE_MODE_AWAKE = timedelta(seconds=93)
 # Leshan removes an expired registration shortly after its lifetime.
 REGISTRATION_GRACE = timedelta(seconds=60)
+BIGINT_MAX = (1 << 63) - 1
+
+
+def _valid_pk(value: int | str) -> int | None:
+    try:
+        parsed = int(value)
+    except TypeError, ValueError:
+        return None
+    return parsed if 0 < parsed <= BIGINT_MAX else None
 
 
 class Capability(StrEnum):
     READ = "read"
     OPERATE = "operate"
     ADMIN = "admin"
+    MANAGE_FIRMWARE = "manage_firmware"
 
 
 class Reachability(StrEnum):
@@ -693,7 +703,8 @@ def list_operations(
 
 
 def get_operation(principal: Principal, name: str, operation_id: int) -> EndpointOperation:
-    operation = list_operations(principal, name).filter(pk=operation_id).first()
+    pk = _valid_pk(operation_id)
+    operation = list_operations(principal, name).filter(pk=pk).first() if pk is not None else None
     if operation is None:
         raise NotFound(f"Operation {operation_id} not found.")
     return operation
@@ -802,6 +813,14 @@ def list_firmware(principal: Principal) -> list[Firmware]:
     return list_images(principal)
 
 
+def get_firmware(principal: Principal, version: str) -> Firmware:
+    """Return an available (non-deleted) firmware image by version."""
+    firmware = Firmware.objects.filter(version=version, is_deleted=False).first()
+    if firmware is None:
+        raise NotFound(f"Firmware image {version!r} not found.")
+    return firmware
+
+
 def list_images(principal: Principal, *, deleted: bool = False) -> list[Firmware]:
     """Firmware images, newest version first; deleted ones too if deleted is True.
 
@@ -824,15 +843,44 @@ def _from_version() -> Subquery:
     return Subquery(installed.values("str_value")[:1])
 
 
-def list_updates(principal: Principal, name: str) -> QuerySet[FirmwareUpdate]:
+UPDATES_ORDER = Ordering(
+    "updates:newest",
+    (
+        SortKey("timestamp_created", descending=True),
+        SortKey("id", descending=True),
+    ),
+)
+
+
+def list_updates(
+    principal: Principal, name: str, *, status: str | None = None
+) -> QuerySet[FirmwareUpdate]:
     """Return the firmware updates of an endpoint, newest first, annotated with from_version."""
     endpoint = get_endpoint(principal, name)
-    return (
+    qs = (
         FirmwareUpdate.objects.filter(endpoint=endpoint)
         .annotate(from_version=_from_version())
-        .select_related("firmware", "created_by", "cancelled_by")
+        .select_related("endpoint", "firmware", "created_by", "cancelled_by", "send_uri_operation")
         .order_by("-timestamp_created", "-id")
     )
+    if status:
+        normalized = status.lower()
+        if normalized in UPDATE_STATUS_GROUPS:
+            qs = qs.filter(status__in=UPDATE_STATUS_GROUPS[normalized])
+        elif normalized.upper() in FirmwareUpdate.Status.values:
+            qs = qs.filter(status=normalized.upper())
+        else:
+            raise InvalidRequest({"status": f"Unknown status {status!r}."})
+    return qs
+
+
+def get_update(principal: Principal, name: str, update_id: int) -> FirmwareUpdate:
+    """Return one firmware update of an endpoint, annotated with from_version."""
+    pk = _valid_pk(update_id)
+    update = list_updates(principal, name).filter(pk=pk).first() if pk is not None else None
+    if update is None:
+        raise NotFound(f"Firmware update {update_id} not found.")
+    return update
 
 
 # Status groups of the update filters.
@@ -949,7 +997,10 @@ def start_update(principal: Principal, name: str, version: str) -> FirmwareUpdat
 def cancel_update(principal: Principal, name: str, update_id: int) -> FirmwareUpdate:
     """Cancel the active firmware update update_id of an endpoint."""
     endpoint = get_endpoint(principal, name, Capability.OPERATE)
-    update = FirmwareUpdate.objects.filter(endpoint=endpoint, pk=update_id).first()
+    pk = _valid_pk(update_id)
+    update = (
+        FirmwareUpdate.objects.filter(endpoint=endpoint, pk=pk).first() if pk is not None else None
+    )
     if update is None:
         raise NotFound(f"Firmware update {update_id} not found.")
     if not update.is_active:
@@ -971,9 +1022,13 @@ FIRMWARE_MAX_SIZE = 1024 * 1024
 
 
 def _manage_firmware(principal: Principal) -> None:
-    """Firmware images are global: only superusers upload, delete, and restore them."""
-    if principal.user is None or not principal.user.is_superuser:
-        raise PermissionDenied("Only superusers manage firmware images.")
+    """Firmware images are global: only superusers or firmware-scoped tokens manage them."""
+    if principal.user is not None:
+        if not principal.user.is_superuser:
+            raise PermissionDenied("Only superusers manage firmware images.")
+        return
+    if Capability.MANAGE_FIRMWARE not in principal.capabilities:
+        raise PermissionDenied("Token lacks firmware management scope.")
 
 
 def _image(version: str) -> Firmware:
@@ -996,10 +1051,17 @@ def upload_firmware(principal: Principal, version: str, binary) -> Firmware:
         errors["version"] = "Enter the version."
     elif any(char.isspace() for char in version):
         errors["version"] = "The version cannot contain whitespace."
+    elif "/" in version or "\\" in version or version in (".", ".."):
+        errors["version"] = "The version cannot contain slashes or be '.' or '..'."
     elif len(version) > Firmware._meta.get_field("version").max_length:
         errors["version"] = "The version is too long."
-    elif Firmware.objects.filter(version=version).exists():
-        errors["version"] = f"Version {version!r} already exists."
+    else:
+        existing = Firmware.objects.filter(version=version).first()
+        if existing is not None:
+            if existing.is_deleted:
+                errors["version"] = f"Version {version!r} already exists as a deleted image."
+            else:
+                errors["version"] = f"Version {version!r} already exists."
     if binary is None:
         errors["file"] = "Choose an image file."
     elif not binary.size:
@@ -1008,10 +1070,13 @@ def upload_firmware(principal: Principal, version: str, binary) -> Firmware:
         errors["file"] = "The file size must be under 1 MB."
     if errors:
         raise InvalidRequest(errors)
+    firmware = Firmware(version=version, binary=binary)
     try:
         with transaction.atomic():
-            firmware = Firmware.objects.create(version=version, binary=binary)
+            firmware.save()
     except IntegrityError as exc:
+        if firmware.binary and firmware.binary.name:
+            firmware.binary.storage.delete(firmware.binary.name)
         raise InvalidRequest({"version": f"Version {version!r} already exists."}) from exc
     audit.firmware_uploaded(firmware, actor=principal.actor)
     return firmware

@@ -30,6 +30,8 @@ class FirmwareUploadForm(forms.Form):
         version = self.cleaned_data["version"].strip()
         if any(char.isspace() for char in version):
             raise forms.ValidationError(_("The version cannot contain spaces."))
+        if "/" in version or "\\" in version or version in (".", ".."):
+            raise forms.ValidationError(_("The version cannot contain slashes or be '.' or '..'."))
         existing = Firmware.objects.filter(version=version).first()
         if existing is not None and existing.is_deleted:
             raise forms.ValidationError(
@@ -86,6 +88,10 @@ class TokenForm(forms.Form):
         required=False,
         initial=DEFAULT_TOKEN_EXPIRY,
     )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["scope"].choices = ApiToken.allowed_scopes(user)
 
     def clean_expires(self):
         value = self.cleaned_data["expires"]

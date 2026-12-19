@@ -12,6 +12,7 @@ from django.utils.dateparse import parse_datetime
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import exceptions, status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.settings import api_settings
 from rest_framework.views import APIView
@@ -19,15 +20,19 @@ from rest_framework.views import APIView
 from sensordata import services
 from sensordata.pagination import Listing
 
-from .authentication import ApiTokenAuthentication, HasApiToken
+from .authentication import ApiTokenAuthentication, HasApiToken, require_capability
 from .models import ApiToken
 from .pagination import CursorPagination
 from .serializers import (
     EndpointSerializer,
     EventSerializer,
     ExecuteRequestSerializer,
+    FirmwareSerializer,
+    FirmwareUpdateSerializer,
+    FirmwareUploadRequestSerializer,
     OperationSerializer,
     ResourceValueSerializer,
+    StartUpdateRequestSerializer,
     TokenInfoSerializer,
     WriteRequestSerializer,
 )
@@ -93,6 +98,7 @@ class V1IndexView(APIView):
                 "schema": _link(request, "api:schema"),
                 "me": _link(request, "api:me"),
                 "endpoints": _link(request, "api:endpoint-list"),
+                "firmware": _link(request, "api:firmware-list"),
             }
         )
 
@@ -120,9 +126,11 @@ class ApiView(APIView):
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
-        allowed = set(self.allowed_query_params)
-        if self.pagination_class is not None:
-            allowed.update(("limit", "cursor"))
+        allowed: set[str] = set()
+        if request.method in ("GET", "HEAD"):
+            allowed.update(self.allowed_query_params)
+            if self.pagination_class is not None:
+                allowed.update(("limit", "cursor"))
         if api_settings.URL_FORMAT_OVERRIDE:
             allowed.add(api_settings.URL_FORMAT_OVERRIDE)
         unknown = sorted(set(request.query_params) - allowed)
@@ -305,3 +313,127 @@ class OperationDetailView(ApiView):
     def get(self, request, name, operation_id):
         operation = services.get_operation(self.principal, name, operation_id)
         return Response(OperationSerializer(operation).data)
+
+
+class FirmwareListView(ApiView):
+    permission_classes = [HasApiToken, require_capability(services.Capability.MANAGE_FIRMWARE)]
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(
+        operation_id="firmware_list",
+        description="Available (non-deleted) firmware images, newest version first.",
+        responses=FirmwareSerializer(many=True),
+    )
+    def get(self, request):
+        images = services.list_firmware(self.principal)
+        return Response(FirmwareSerializer(images, many=True).data)
+
+    @extend_schema(
+        operation_id="firmware_upload",
+        description=(
+            "Upload a global firmware image (multipart/form-data: version, file; at most 1 MB). "
+            "Needs scope read+write+firmware."
+        ),
+        request={"multipart/form-data": FirmwareUploadRequestSerializer},
+        responses={201: FirmwareSerializer},
+    )
+    def post(self, request):
+        version = str(request.data.get("version") or "")
+        binary = request.FILES.get("file")
+        firmware = services.upload_firmware(self.principal, version, binary)
+        return Response(FirmwareSerializer(firmware).data, status=status.HTTP_201_CREATED)
+
+
+class FirmwareDetailView(ApiView):
+    permission_classes = [HasApiToken, require_capability(services.Capability.MANAGE_FIRMWARE)]
+
+    @extend_schema(
+        operation_id="firmware_retrieve",
+        description="One available (non-deleted) firmware image.",
+        responses=FirmwareSerializer,
+    )
+    def get(self, request, version):
+        firmware = services.get_firmware(self.principal, version)
+        return Response(FirmwareSerializer(firmware).data)
+
+    @extend_schema(
+        operation_id="firmware_delete",
+        description=(
+            "Soft-delete a global firmware image; rejected with 400 while active updates use it. "
+            "Needs scope read+write+firmware."
+        ),
+        responses={204: None},
+    )
+    def delete(self, request, version):
+        services.delete_firmware(self.principal, version)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class UpdateListView(ApiView):
+    permission_classes = [HasApiToken, require_capability(services.Capability.OPERATE)]
+    pagination_class = CursorPagination
+    allowed_query_params = frozenset({"status"})
+
+    @extend_schema(
+        operation_id="endpoints_updates_list",
+        description="Firmware updates of the endpoint, newest first.",
+        parameters=[
+            OpenApiParameter(
+                "status",
+                str,
+                description=(
+                    "Filter by group (active, succeeded, failed, cancelled) "
+                    "or state (pending, uri_sent, downloading, downloaded, updating)."
+                ),
+            )
+        ],
+        responses=FirmwareUpdateSerializer(many=True),
+    )
+    def get(self, request, name):
+        updates = services.list_updates(
+            self.principal, name, status=request.query_params.get("status")
+        )
+        return self.paginate(Listing(updates, services.UPDATES_ORDER), FirmwareUpdateSerializer)
+
+    @extend_schema(
+        operation_id="endpoints_updates_create",
+        description=(
+            "Start a firmware update on the endpoint and queue the LwM2M 5/0/1 Package URI write. "
+            "Needs scope read+write."
+        ),
+        request=StartUpdateRequestSerializer,
+        responses={202: FirmwareUpdateSerializer},
+    )
+    def post(self, request, name):
+        body = StartUpdateRequestSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        update = services.start_update(self.principal, name, body.validated_data["version"])
+        update = services.get_update(self.principal, name, update.pk)
+        return Response(FirmwareUpdateSerializer(update).data, status=status.HTTP_202_ACCEPTED)
+
+
+class UpdateDetailView(ApiView):
+    @extend_schema(
+        operation_id="endpoints_updates_retrieve",
+        description="One firmware update of the endpoint.",
+        responses=FirmwareUpdateSerializer,
+    )
+    def get(self, request, name, update_id):
+        update = services.get_update(self.principal, name, update_id)
+        return Response(FirmwareUpdateSerializer(update).data)
+
+
+class UpdateCancelView(ApiView):
+    permission_classes = [HasApiToken, require_capability(services.Capability.OPERATE)]
+
+    @extend_schema(
+        operation_id="endpoints_updates_cancel",
+        description="Cancel an active firmware update and abort its pending operations. "
+        "Needs scope read+write.",
+        request=None,
+        responses={200: FirmwareUpdateSerializer},
+    )
+    def post(self, request, name, update_id):
+        update = services.cancel_update(self.principal, name, update_id)
+        update = services.get_update(self.principal, name, update.pk)
+        return Response(FirmwareUpdateSerializer(update).data)

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q, QuerySet
 from django.utils import timezone
@@ -141,6 +142,8 @@ def tokens(sites) -> list[TokenRow]:
 
 def create_token(site: Site, user, *, name: str, scope: str, days: int | None):
     """Create a token and return it with the raw key, which is shown only once."""
+    if scope in ApiToken.SUPERUSER_ONLY_SCOPES and not getattr(user, "is_superuser", False):
+        raise PermissionDenied("Only superusers can grant the firmware management scope.")
     token = ApiToken(site=site, name=name, scope=scope, created_by=user)
     if days:
         token.expires_at = timezone.now() + timedelta(days=days)

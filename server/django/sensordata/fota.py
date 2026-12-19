@@ -167,10 +167,21 @@ def start_firmware_update(
     duplicate_log = f"Rejected duplicate FOTA start for {endpoint.endpoint}"
     try:
         with transaction.atomic():
+            locked_fw = Firmware.objects.select_for_update().get(pk=firmware.pk)
+            if locked_fw.is_deleted:
+                msg = "Cannot start an update with a deleted firmware."
+                _audit_start_rejected(
+                    endpoint,
+                    locked_fw,
+                    "deleted_firmware",
+                    f"Rejected FOTA start for {endpoint}: {msg}",
+                )
+                raise ValidationError(msg)
+
             if FirmwareUpdate.objects.filter(
                 endpoint=endpoint, status__in=FirmwareUpdate.ACTIVE_STATUSES
             ).exists():
-                _audit_start_rejected(endpoint, firmware, "active_update_exists", duplicate_log)
+                _audit_start_rejected(endpoint, locked_fw, "active_update_exists", duplicate_log)
                 raise ValidationError(duplicate_msg)
 
             uri_rt = ResourceType.objects.get(object_id=5, resource_id=1)
@@ -183,7 +194,7 @@ def start_firmware_update(
             )
             fw_update = FirmwareUpdate.objects.create(
                 endpoint=endpoint,
-                firmware=firmware,
+                firmware=locked_fw,
                 status=FirmwareUpdate.Status.PENDING,
                 send_uri_operation=send_op,
                 created_by=actor.user,
