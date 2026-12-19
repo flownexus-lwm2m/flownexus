@@ -97,6 +97,16 @@ server {
     location ~* \.woff2$ {
         expires 1y;
     }
+{% if flownexus_docs_host %}
+
+    location = /docs {
+        return 301 https://{{ flownexus_docs_host }}/;
+    }
+
+    location ~ ^/docs/(.*)$ {
+        return 301 https://{{ flownexus_docs_host }}/$1$is_args$args;
+    }
+{% endif %}
 
     gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml application/xml;

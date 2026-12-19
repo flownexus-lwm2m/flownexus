@@ -204,6 +204,7 @@ run_case() {
     echo robots > "$www/docs/robots.txt"
     echo sitemap > "$www/docs/sitemap.xml"
     echo llms > "$www/docs/llms.txt"
+    echo llms-full > "$www/docs/llms-full.txt"
 
     "$runtime" rm -f "$container" > /dev/null 2>&1 || true
     # Copy instead of bind mounts, so a remote container daemon works too.
@@ -293,6 +294,9 @@ expect "https://example.test:$https_port/" example.test "$https_port" 200
 expect "https://example.test:$https_port/robots.txt" example.test "$https_port" 200
 expect "https://example.test:$https_port/sitemap.xml" example.test "$https_port" 200
 expect "https://example.test:$https_port/llms.txt" example.test "$https_port" 200
+expect_redirect "https://example.test:$https_port/docs" example.test "$https_port" 301 "https://docs.example.test/"
+expect_redirect "https://example.test:$https_port/docs/" example.test "$https_port" 301 "https://docs.example.test/"
+expect_redirect "https://example.test:$https_port/docs/guide?ref=landing" example.test "$https_port" 301 "https://docs.example.test/guide?ref=landing"
 expect_redirect "https://www.example.test:$https_port/" www.example.test "$https_port" 301 "https://example.test/"
 expect_redirect "https://www.example.test:$https_port/docs?ref=www" www.example.test "$https_port" 301 "https://example.test/docs?ref=www"
 expect_redirect "http://www.example.test:$http_port/docs?ref=www" www.example.test "$http_port" 301 "https://example.test/docs?ref=www"
@@ -303,6 +307,7 @@ expect_type "https://docs.example.test:$https_port/guide.md" docs.example.test "
 expect "https://docs.example.test:$https_port/robots.txt" docs.example.test "$https_port" 200
 expect "https://docs.example.test:$https_port/sitemap.xml" docs.example.test "$https_port" 200
 expect "https://docs.example.test:$https_port/llms.txt" docs.example.test "$https_port" 200
+expect "https://docs.example.test:$https_port/llms-full.txt" docs.example.test "$https_port" 200
 expect "https://dashboard.example.test:$https_port/admin/login/" dashboard.example.test "$https_port" 502
 check_strict_csp dashboard.example.test
 check_ingest_blocked dashboard.example.test
