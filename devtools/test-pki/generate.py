@@ -74,7 +74,9 @@ def main() -> None:
     _device(devices / "untrusted-ca", rogue, root, DEVICES[0])
     untrusted_server = devices / "untrusted-server"
     shutil.copytree(devices / DEVICES[0], untrusted_server)
-    pki.write_file(untrusted_server / "ca-root.pem", pki.cert_pem(rogue_root.cert), private=False)
+    pki.write_file(
+        untrusted_server / "ca-root.pem", pki.cert_pem(rogue_root.cert), private=False, force=True
+    )
 
 
 if __name__ == "__main__":

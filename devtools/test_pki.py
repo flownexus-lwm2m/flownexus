@@ -309,3 +309,70 @@ def test_write_without_hard_links(tmp_path, monkeypatch):
     assert not list(tmp_path.glob(".*.tmp"))
     with pytest.raises(pki.PkiError, match="refusing"):
         pki.write_file(out, b"x", private=True)
+
+
+def test_write_without_modes(tmp_path, monkeypatch, capsys):
+    """vfat/exfat: neither hard links nor chmod."""
+    import errno
+    import os
+
+    def refuse(*_):
+        raise OSError(errno.EPERM, "not supported")
+
+    monkeypatch.setattr(os, "link", refuse)
+    monkeypatch.setattr(os, "chmod", refuse)
+    monkeypatch.setattr(os, "stat", lambda *_: type("St", (), {"st_mode": 0o100755})())
+    pki._set_mode(tmp_path, 0o700)
+    assert "accessible with mode 0755" in capsys.readouterr().err
+    monkeypatch.undo()
+
+    monkeypatch.setattr(os, "link", refuse)
+    monkeypatch.setattr(os, "chmod", refuse)
+    out = pki.write_file(pki.make_private_dir(tmp_path / "usb") / "k.pem", b"data", private=True)
+    assert out.read_bytes() == b"data"
+
+
+def test_failed_copy_leaves_no_partial_file(tmp_path, monkeypatch):
+    import os
+
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    src.write_bytes(b"data")
+
+    def fail(_):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fsync", fail)
+    with pytest.raises(OSError, match="disk full"):
+        pki._copy_exclusive(src, dst, 0o600)
+    assert not dst.exists()
+
+
+def test_export_rejects_inconsistent_credentials(tmp_path):
+    ca_dir, out = tmp_path / "ca", tmp_path / "out"
+    pki.write_ca(ca_dir, "x")
+    server = pki.write_server(ca_dir, "leshan", "lwm2m.example.org")
+    key = (server / "leshan.key").read_bytes()
+    pki.write_file(server / "leshan.key", pki.key_pem(pki.generate_key()), private=True, force=True)
+    with pytest.raises(pki.PkiError, match="does not match"):
+        pki.export_server_bundle(ca_dir, out)
+    pki.write_file(server / "leshan.key", key, private=True, force=True)
+    pki.write_ca(ca_dir, "x", force=True)
+    with pytest.raises(pki.PkiError, match="does not chain"):
+        pki.export_server_bundle(ca_dir, out)
+    assert not out.exists()
+
+
+def test_generate_test_pki(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(pki.__file__).parent / "test-pki/generate.py"
+    spec = importlib.util.spec_from_file_location("generate_test_pki", path)
+    generate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generate)
+    monkeypatch.setattr(generate, "HERE", tmp_path)
+    generate.main()
+    generate.main()
+    root = (tmp_path / "server/ca-root.pem").read_bytes()
+    assert (tmp_path / "devices/e2e-dtls-1/ca-root.pem").read_bytes() == root
+    assert (tmp_path / "devices/untrusted-server/ca-root.pem").read_bytes() != root

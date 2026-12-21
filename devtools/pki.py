@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
@@ -276,8 +277,24 @@ def make_private_dir(path: Path) -> Path:
     """Create a directory with mode 0700; leave the mode of an existing one alone."""
     if not path.is_dir():
         path.mkdir(mode=0o700, parents=True)
-        path.chmod(0o700)
+        _set_mode(path, 0o700)
     return path
+
+
+def _set_mode(target: Path | int, mode: int) -> None:
+    """Set the mode; vfat/exfat refuse this, so warn if others can access the result."""
+    try:
+        os.chmod(target, mode)
+    except OSError as exc:
+        if exc.errno not in (errno.EPERM, errno.ENOTSUP):
+            raise
+        actual = stat.S_IMODE(os.stat(target).st_mode)
+        if actual & 0o077 & ~mode:
+            print(
+                f"warning: the file system does not support mode {mode:04o}; "
+                f"private files are accessible with mode {actual:04o}",
+                file=sys.stderr,
+            )
 
 
 def _check_writable(paths: list[Path], force: bool) -> None:
@@ -295,8 +312,8 @@ def write_file(path: Path, data: bytes, *, private: bool, force: bool = False) -
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
-        os.fchmod(fd, mode)
         with os.fdopen(fd, "wb") as fh:
+            _set_mode(fd, mode)
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
@@ -319,10 +336,14 @@ def write_file(path: Path, data: bytes, *, private: bool, force: bool = False) -
 
 def _copy_exclusive(src: Path, dst: Path, mode: int) -> None:
     fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(src.read_bytes())
-        fh.flush()
-        os.fsync(fh.fileno())
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(src.read_bytes())
+            fh.flush()
+            os.fsync(fh.fileno())
+    except BaseException:
+        dst.unlink(missing_ok=True)
+        raise
 
 
 def load_key(path: Path) -> ec.EllipticCurvePrivateKey:
@@ -418,6 +439,22 @@ def write_device(ca_dir: Path, endpoint: str, out_dir: Path, force: bool = False
     return out_dir
 
 
+def _check_server_credentials(ca_dir: Path, role: str) -> None:
+    server = ca_dir / SERVER_DIR
+    chain_path = server / f"{role}-chain.pem"
+    chain = x509.load_pem_x509_certificates(chain_path.read_bytes())
+    if load_key(server / f"{role}.key").public_key() != chain[0].public_key():
+        raise PkiError(f"{role}.key does not match {chain_path}")
+    issuers = [*chain[1:], load_cert(ca_dir / ROOT_CERT)]
+    try:
+        for cert, issuer in zip(chain, issuers, strict=True):
+            cert.verify_directly_issued_by(issuer)
+    except (InvalidSignature, TypeError, ValueError) as exc:
+        raise PkiError(
+            f"{chain_path} does not chain to {ROOT_CERT} (run issue-server again)"
+        ) from exc
+
+
 def export_server_bundle(ca_dir: Path, out_dir: Path, force: bool = False) -> list[Path]:
     """Copy public CA certificates and server credentials, never CA private keys."""
     names = [ROOT_CERT, INTERMEDIATE_CERT]
@@ -426,6 +463,7 @@ def export_server_bundle(ca_dir: Path, out_dir: Path, force: bool = False) -> li
     if not roles:
         raise PkiError(f"{server}: no server credentials (run issue-server first)")
     for role in roles:
+        _check_server_credentials(ca_dir, role)
         names += [f"{SERVER_DIR}/{role}.key", f"{SERVER_DIR}/{role}-chain.pem"]
     _check_writable([out_dir / Path(n).name for n in names], force)
     make_private_dir(out_dir)
