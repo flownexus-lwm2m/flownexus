@@ -125,7 +125,7 @@ test-leshan:
 # Run all tests that need only the source checkout and a container runtime
 test-unit: test-django test-leshan
 	PYTHONPATH=.:server/django uv run --extra test --group mock pytest \
-		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release \
+		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release devtools.test_pki \
 		devtools.fleet_sim.test_fleet_sim -n 0
 
 # Extract marked UI strings into server/django/locale and compile the catalogs

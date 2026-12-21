@@ -41,6 +41,7 @@ dependencies = [
 [project.optional-dependencies]
 # Test dependencies - not needed in production
 test = [
+    "cryptography>=44",  # devtools/pki.py
     "factory-boy>=3.3.1,<4.0",
     "pytest-django>=4.11.1,<5.0",
     "pytest>=8.3.4,<10.0",

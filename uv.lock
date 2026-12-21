@@ -671,6 +671,7 @@ dependencies = [
 
 [package.optional-dependencies]
 test = [
+    { name = "cryptography" },
     { name = "factory-boy" },
     { name = "pytest" },
     { name = "pytest-django" },
@@ -707,6 +708,7 @@ mock = [
 [package.metadata]
 requires-dist = [
     { name = "celery", extras = ["redis"], specifier = ">=5.6.2,<6.0" },
+    { name = "cryptography", marker = "extra == 'test'", specifier = ">=44" },
     { name = "django", specifier = ">=6.0.1,<7.0" },
     { name = "djangorestframework", specifier = ">=3.16.1,<4.0" },
     { name = "drf-spectacular", specifier = ">=0.29.0" },
