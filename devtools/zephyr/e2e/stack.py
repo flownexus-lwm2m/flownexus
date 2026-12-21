@@ -34,6 +34,7 @@ class LocalStack:
         *,
         firmware_base_url: str | None = None,
         coap_bind_host: str = "127.0.0.1",
+        queue_mode_awake_seconds: int | None = None,
     ) -> None:
         self.config = config
         self.supervisor = ProcessSupervisor(config.artifact_dir)
@@ -52,6 +53,7 @@ class LocalStack:
         self.media_path = config.artifact_dir / "media"
         self._firmware_base_url = firmware_base_url
         self._coap_bind_host = coap_bind_host
+        self._queue_mode_awake_seconds = queue_mode_awake_seconds
         self.leshan_token = os.environ.get(
             "FLOWNEXUS_LESHAN_TOKEN", ""
         ).strip() or secrets.token_hex(24)
@@ -105,7 +107,13 @@ class LocalStack:
                 "PYTHONUNBUFFERED": "1",
             }
         )
+        if self._queue_mode_awake_seconds is not None:
+            env["FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS"] = str(self._queue_mode_awake_seconds)
         return env
+
+    def run_django_python(self, code: str, env: dict[str, str] | None = None) -> str:
+        """Execute a Python snippet inside Django manage.py shell."""
+        return self._run_management("shell", "-c", code, env=env)
 
     def _run_management(self, *arguments: str, env: dict[str, str] | None = None) -> str:
         """Run a Django management command and return its stdout."""
@@ -346,26 +354,35 @@ class LocalStack:
 
     def _start_leshan(self, image: str, data_sender_port: int) -> None:
         add_host, host_alias = self._host_gateway()
-        leshan = self.supervisor.start(
-            "leshan",
+        leshan_cmd = [
+            self._runtime,
+            "run",
+            "--rm",
+            "--name",
+            self._leshan_container,
+            "--add-host",
+            add_host,
+            "-e",
+            f"DATA_SENDER_URI=http://{host_alias}:{data_sender_port}",
+            "-e",
+            f"FLOWNEXUS_LESHAN_TOKEN={self.leshan_token}",
+        ]
+        if self._queue_mode_awake_seconds is not None:
+            leshan_cmd.extend(
+                ["-e", f"FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS={self._queue_mode_awake_seconds}"]
+            )
+        leshan_cmd.extend(
             [
-                self._runtime,
-                "run",
-                "--rm",
-                "--name",
-                self._leshan_container,
-                "--add-host",
-                add_host,
-                "-e",
-                f"DATA_SENDER_URI=http://{host_alias}:{data_sender_port}",
-                "-e",
-                f"FLOWNEXUS_LESHAN_TOKEN={self.leshan_token}",
                 "-p",
                 f"127.0.0.1:{self.config.leshan_http_port}:8080",
                 "-p",
                 f"{self._coap_bind_host}:{self.config.leshan_coap_port}:5683/udp",
                 image,
-            ],
+            ]
+        )
+        leshan = self.supervisor.start(
+            "leshan",
+            leshan_cmd,
             cwd=self.config.root,
             env=self._env(),
         )

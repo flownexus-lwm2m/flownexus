@@ -40,6 +40,7 @@ static void rd_client_event(struct lwm2m_ctx *client, enum lwm2m_rd_client_event
 				LOG_ERR("Failed to confirm MCUboot image (%d)", ret);
 			} else {
 				LOG_INF("MCUboot image confirmed");
+				fota_report_confirmed();
 			}
 		}
 #endif

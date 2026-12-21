@@ -48,6 +48,10 @@ def _binary(root: Path) -> Path:
     return root / "devtools/zephyr/client/build/zephyr/zephyr.exe"
 
 
+def _queue_binary(root: Path) -> Path:
+    return root / "devtools/zephyr/client/build-queue/zephyr/zephyr.exe"
+
+
 class FirmwareFaultProxy:
     """In-process HTTP proxy in front of Django /binaries/ for fault injection."""
 
@@ -159,6 +163,17 @@ class E2EContext:
             interval=self.config.poll_interval,
             description="client restart",
         )
+
+    def start_manual_downloading(self, version: str, payload: bytes) -> dict:
+        """Start a manual-mode FOTA update and advance it to DOWNLOADING."""
+        self.wait_registered(True)
+        self.device.shell.command(ShellContract.fota_mode("manual"))
+        update = self.api.create_firmware_update(version, payload)
+        uri = f"{self.stack.firmware_base_url}{update['firmware']['binary']}"
+        self.device.logs.wait_for(re.escape(f"write 5/0/1={uri}"), timeout=self.config.timeout)
+        self.device.shell.command(ShellContract.fota_report(1, 0))
+        self.wait_firmware_update(update["id"], "status DOWNLOADING", status="DOWNLOADING")
+        return update
 
     @contextmanager
     def fota_auto(self, *, proxy_mode: str = "pass", pause: bool = False) -> Iterator[None]:
@@ -313,16 +328,169 @@ def test_fota_through_firmware_object(e2e_context: E2EContext) -> None:
     )
     e2e_context.wait_firmware_update(update["id"], "status UPDATING", status="UPDATING")
 
-    # Simulated reboot into the new image: Django reads /3 after re-registration.
+    # Simulated reboot into the new image: Django reads /3 after re-registration -> VERIFYING.
     e2e_context.device.shell.command(ShellContract.write_string("/3/0/3", version))
     e2e_context.device.shell.command(ShellContract.stop())
     e2e_context.device.logs.wait_for(r"Disconnected", timeout=e2e_context.config.timeout)
     e2e_context.restart_client()
 
+    e2e_context.wait_firmware_update(update["id"], "status VERIFYING", status="VERIFYING")
+
+    # Device confirms MCUboot image and reports 5/0/3=0, 5/0/5=1 -> SUCCEEDED.
+    e2e_context.device.shell.command(ShellContract.fota_report(0, 1))
     finished = e2e_context.wait_firmware_update(update["id"], "FOTA success", status="SUCCEEDED")
     assert finished["firmware"]["version"] == version
     new_operations = e2e_context.api.operations()[ops_before:]
     assert [row["status"] for row in new_operations] == ["confirmed", "confirmed"]
+
+
+def test_fota_lost_downloaded_send_reconciles_on_update(e2e_context: E2EContext) -> None:
+    """F2: a lost 5/0/3=2 Send is recovered via GET /5 on the next registration update."""
+
+    version = e2e_context.version("2.7.0")
+    update = e2e_context.start_manual_downloading(version, b"fota-f2-payload")
+
+    # Set 5/0/3=2 locally without sending it, simulating a dropped LwM2M Send.
+    e2e_context.device.shell.command(ShellContract.write_uint("/5/0/3", 2, bits=8))
+    e2e_context.device.shell.command(ShellContract.update())
+
+    e2e_context.device.logs.wait_for(
+        re.escape("execute 5/0/2 (update)"), timeout=e2e_context.config.timeout
+    )
+    e2e_context.wait_firmware_update(update["id"], "F2 reconciled UPDATING", status="UPDATING")
+
+    # F4: updating /3/0/3 locally and sending a registration update retries GET /3 -> VERIFYING.
+    e2e_context.device.shell.command(ShellContract.write_string("/3/0/3", version))
+    e2e_context.device.shell.command(ShellContract.update())
+    e2e_context.wait_firmware_update(update["id"], "F4 retried /3 -> VERIFYING", status="VERIFYING")
+
+    # Confirm with 5/0/5=1 so the endpoint is clean for subsequent scenarios.
+    e2e_context.device.shell.command(ShellContract.fota_report(0, 1))
+    e2e_context.wait_firmware_update(update["id"], "F2/F4 SUCCEEDED", status="SUCCEEDED")
+
+
+def test_fota_revert_during_verifying_marks_failed(e2e_context: E2EContext) -> None:
+    """F5: reverting 3/0/3 before 5/0/5=1 confirmation marks a VERIFYING update FAILED."""
+
+    version = e2e_context.version("2.8.0")
+    update = e2e_context.start_manual_downloading(version, b"fota-f5-revert")
+    e2e_context.device.shell.command(ShellContract.fota_state(2))
+    e2e_context.device.logs.wait_for(
+        re.escape("execute 5/0/2 (update)"), timeout=e2e_context.config.timeout
+    )
+    e2e_context.wait_firmware_update(update["id"], "status UPDATING", status="UPDATING")
+
+    # First boot on new version -> VERIFYING (not yet confirmed).
+    e2e_context.device.shell.command(ShellContract.write_string("/3/0/3", version))
+    e2e_context.device.shell.command(ShellContract.stop())
+    e2e_context.device.logs.wait_for(r"Disconnected", timeout=e2e_context.config.timeout)
+    e2e_context.restart_client()
+    e2e_context.wait_firmware_update(update["id"], "status VERIFYING", status="VERIFYING")
+
+    # Simulated MCUboot revert back to old version before confirmation -> FAILED.
+    e2e_context.device.shell.command(ShellContract.write_string("/3/0/3", "1.0.0"))
+    e2e_context.device.shell.command(ShellContract.stop())
+    e2e_context.device.logs.wait_for(r"Disconnected", timeout=e2e_context.config.timeout)
+    e2e_context.restart_client()
+
+    failed = e2e_context.wait_firmware_update(update["id"], "reverted FAILED", status="FAILED")
+    assert "reverted" in failed["failure_reason"].lower()
+
+
+def test_fota_deadline_expiry_reconciles_then_fails(e2e_context: E2EContext) -> None:
+    """F1: an expired DOWNLOADING update fails after a final /5 read against a paused device."""
+
+    version = e2e_context.version("2.9.0")
+    update = e2e_context.start_manual_downloading(version, b"fota-f1-deadline")
+
+    e2e_context.device.shell.command(ShellContract.pause())
+    try:
+        e2e_context.stack.run_django_python(
+            f"from datetime import timedelta; from django.utils import timezone; "
+            f"from sensordata.models import FirmwareUpdate; "
+            f"from sensordata.tasks import sweep_fota_deadlines; "
+            f"FirmwareUpdate.objects.filter(pk={update['id']}).update("
+            f"timestamp_updated=timezone.now() - timedelta(hours=2)); "
+            f"assert sweep_fota_deadlines() == 1"
+        )
+    finally:
+        e2e_context.device.shell.command(ShellContract.resume(), check=False)
+
+    failed = e2e_context.wait_firmware_update(update["id"], "deadline FAILED", status="FAILED")
+    assert "timed out" in failed["failure_reason"].lower()
+
+
+def test_queue_mode_send_dispatches_queued_operation(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """F3 + F7: sleeping Queue Mode client gets 503 (queued) and receives op on LwM2M Send."""
+
+    if os.getenv("FLOWNEXUS_RUN_E2E") != "1":
+        pytest.skip("set FLOWNEXUS_RUN_E2E=1 to run local service E2E scenarios")
+    root = Path(__file__).resolve().parents[3]
+    binary = _queue_binary(root)
+    if not binary.is_file():
+        pytest.skip(f"Missing Queue Mode native_sim binary (run make build-native_sim): {binary}")
+
+    env_root = os.getenv("FLOWNEXUS_E2E_ARTIFACT_ROOT")
+    artifact_root = Path(env_root) if env_root else tmp_path_factory.mktemp("e2e-queue")
+    config = RunConfig.create(root, artifact_root)
+    write_run_metadata(config)
+    supervisor = ProcessSupervisor(config.artifact_dir)
+    stack = LocalStack(config, queue_mode_awake_seconds=2)
+    device = None
+    try:
+        stack.start()
+        api_token = stack.provision_api(config.endpoint)
+        device = start_zephyr(supervisor, config, binary=binary, name="zephyr-queue")
+        server = f"coap://127.0.0.1:{config.leshan_coap_port}"
+        device.shell.command(ShellContract.start(config.endpoint, server))
+        api = DjangoApi(stack.django_url, config.endpoint, api_token)
+
+        poll_until(
+            api.endpoint_data,
+            lambda value: value.get("registered") is True and "Q" in value.get("binding_mode", ""),
+            timeout=config.timeout,
+            description="Queue Mode registration",
+        )
+        # Wait until the configured 2 s awake window elapses so Leshan and Django mark it sleeping.
+        poll_until(
+            api.endpoint_data,
+            lambda value: value.get("reachability") == "sleeping",
+            timeout=config.timeout,
+            interval=0.5,
+            description="Queue Mode sleeping reachability (F7)",
+        )
+
+        # Queue a write while sleeping: wait until Celery tries Leshan, gets 503, and defers
+        # without burning retry attempts (last_attempt_at set, attempts == 0, status == 'queued').
+        operation = api.write("/3/0/14", "+03:00")
+        poll_until(
+            lambda: api.operation(operation["id"]),
+            lambda row: (
+                row.get("status") == "queued"
+                and row.get("last_attempt_at") is not None
+                and row.get("attempts") == 0
+            ),
+            timeout=config.timeout,
+            description="operation deferred as queued after Leshan 503 while sleeping",
+        )
+
+        # Waking with a plain LwM2M Send (no registration update) must dispatch the queued op (F3).
+        device.shell.command(ShellContract.send("/3303/0/5700"))
+        device.logs.wait_for(re.escape("write 3/0/14=+03:00"), timeout=config.timeout)
+        confirmed = poll_until(
+            lambda: api.operation(operation["id"]),
+            lambda row: row.get("status") == "confirmed",
+            timeout=config.timeout,
+            description="queued operation confirmed after LwM2M Send (F3)",
+        )
+        assert confirmed["status"] == "confirmed"
+    finally:
+        if device is not None:
+            device.shell.close()
+        supervisor.stop_all()
+        stack.stop()
 
 
 def test_fota_auto_real_http_download_and_apply(e2e_context: E2EContext) -> None:

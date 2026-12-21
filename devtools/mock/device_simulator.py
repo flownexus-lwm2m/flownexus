@@ -19,7 +19,7 @@ import requests
 logger = logging.getLogger(__name__)
 
 
-def device_object(endpoint):
+def device_object(endpoint, version="v0.0.1"):
     """Device object (3) as Leshan returns it for a read of /3."""
 
     def resource(rid, value):
@@ -30,7 +30,7 @@ def device_object(endpoint):
         resource(0, "Acme Corp"),
         resource(1, "Mock Device"),
         resource(2, imei),
-        resource(3, "v0.0.1"),
+        resource(3, version),
     ]
     return {
         "kind": "obj",
@@ -39,17 +39,49 @@ def device_object(endpoint):
     }
 
 
+def firmware_object(state=0, result=0):
+    """Firmware Update object (5) as Leshan returns it for a read of /5."""
+    return {
+        "kind": "obj",
+        "id": 5,
+        "instances": [
+            {
+                "kind": "instance",
+                "id": 0,
+                "resources": [
+                    {"kind": "singleResource", "id": 3, "type": "INTEGER", "value": state},
+                    {"kind": "singleResource", "id": 5, "type": "INTEGER", "value": result},
+                ],
+            }
+        ],
+    }
+
+
 class MockLeshanHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        # Handle /api/clients/{ep}/3 (Django reads the Device object after registration)
+        # Handle /api/clients/{ep}/3 and /5 (Django reads Device and Firmware objects)
         path_parts = urlparse(self.path).path.strip("/").split("/")
-        if len(path_parts) == 4 and path_parts[:2] == ["api", "clients"] and path_parts[3] == "3":
-            body = {"status": "CONTENT", "code": "2.05", "content": device_object(path_parts[2])}
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(body).encode())
-            return
+        if len(path_parts) == 4 and path_parts[:2] == ["api", "clients"]:
+            mock_backend = getattr(self.server, "mock_backend", None)
+            ep = path_parts[2]
+            info = mock_backend.fota_states.get(ep, {}) if mock_backend is not None else {}
+            if path_parts[3] == "3":
+                version = info.get("installed_version", "v0.0.1")
+                body = {"status": "CONTENT", "code": "2.05", "content": device_object(ep, version)}
+            elif path_parts[3] == "5":
+                body = {
+                    "status": "CONTENT",
+                    "code": "2.05",
+                    "content": firmware_object(info.get("state", 0), info.get("result", 0)),
+                }
+            else:
+                body = None
+            if body is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+                return
         self.send_response(404)
         self.end_headers()
 
@@ -221,6 +253,7 @@ class MockBackend:
             logger.error(f"Error sending telemetry for {urn}: {e}")
 
     def report_fota_state(self, endpoint, state):
+        self.fota_states.setdefault(endpoint, {})["state"] = state
         payload = {
             "ep": endpoint,
             "obj_id": 5,
@@ -267,7 +300,7 @@ class MockBackend:
                         version = version[: -len(ext)]
 
                 print(f"Mock device '{endpoint}' parsed version '{version}' from file")
-                self.fota_states[endpoint] = {"version": version}
+                self.fota_states.setdefault(endpoint, {})["version"] = version
             else:
                 logger.error(f"Download failed: {resp.status_code}")
                 # We could report a failure result here (5/0/5)
@@ -285,26 +318,51 @@ class MockBackend:
         self.report_fota_state(endpoint, 3)  # UPDATING
         time.sleep(11)
 
-        # Simulate reboot and report new version
-
+        # Simulate reboot, re-registration (triggers GET /3 -> VERIFYING), and 5/0/5=1 confirm
         version = self.fota_states.get(endpoint, {}).get("version", "v1.0.0-mock")
+        info = self.fota_states.setdefault(endpoint, {})
+        info["installed_version"] = version
+        info["state"] = 0
+        info["result"] = 0
         print(f"Mock device '{endpoint}' rebooting and reporting version: {version}")
-        payload = {
+        reg_payload = {
             "ep": endpoint,
-            "obj_id": 3,
-            "val": {
-                "kind": "singleResource",
-                "id": 3,
-                "type": "STRING",
-                "value": version,
-            },
+            "event": "registered",
+            "time": datetime.now(UTC).isoformat(),
         }
-        url = f"{self.target_url}/resource/single"
         try:
-            self._session.post(url, json=payload, timeout=5)
-            logger.info(f"Reported new version {version} for {endpoint}")
+            self._session.post(f"{self.target_url}/registration", json=reg_payload, timeout=5)
+            time.sleep(1)
+            info["result"] = 1
+            confirm_payload = {
+                "ep": endpoint,
+                "val": [
+                    {
+                        "null": {
+                            "nodes": {
+                                "/5/0/3": {
+                                    "kind": "singleResource",
+                                    "id": 3,
+                                    "type": "INTEGER",
+                                    "value": "0",
+                                },
+                                "/5/0/5": {
+                                    "kind": "singleResource",
+                                    "id": 5,
+                                    "type": "INTEGER",
+                                    "value": "1",
+                                },
+                            }
+                        }
+                    }
+                ],
+            }
+            self._session.post(
+                f"{self.target_url}/resource/timestamped", json=confirm_payload, timeout=5
+            )
+            logger.info(f"Reported new version {version} and 5/0/5=1 for {endpoint}")
         except Exception as e:
-            logger.error(f"Error reporting new version: {e}")
+            logger.error(f"Error reporting FOTA completion: {e}")
 
     def start(self):
         if not self.run:

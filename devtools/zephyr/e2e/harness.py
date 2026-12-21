@@ -430,6 +430,10 @@ class ShellContract:
         return f"lwm2m write {path} -s{bits} {value}"
 
     @staticmethod
+    def write_uint(path: str, value: int, bits: int = 8) -> str:
+        return f"lwm2m write {path} -u{bits} {value}"
+
+    @staticmethod
     def send(*paths: str) -> str:
         return f"lwm2m send {' '.join(paths)}"
 

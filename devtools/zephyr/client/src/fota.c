@@ -96,6 +96,25 @@ int fota_report_state_result(uint8_t state, uint8_t result)
 	return ret < 0 ? ret : report(true);
 }
 
+static void confirmed_work_handler(struct k_work *work)
+{
+	int ret;
+
+	ARG_UNUSED(work);
+
+	ret = fota_report_state_result(STATE_IDLE, RESULT_SUCCESS);
+	if (ret < 0) {
+		LOG_WRN("Failed to report FOTA confirmation (%d)", ret);
+	}
+}
+
+static K_WORK_DEFINE(confirmed_work, confirmed_work_handler);
+
+void fota_report_confirmed(void)
+{
+	k_work_submit(&confirmed_work);
+}
+
 void fota_set_auto_mode(bool enabled)
 {
 	fota.auto_mode = enabled;
@@ -408,7 +427,12 @@ static int package_uri_cb(uint16_t obj_inst_id, uint16_t res_id, uint16_t res_in
 			  size_t offset)
 {
 	LOG_INF("write 5/0/1=%.*s", data_len, (char *)data);
-	if (!fota.auto_mode || data_len == 0) {
+	if (data_len == 0) {
+		return 0;
+	}
+	/* Clear any previous RESULT_SUCCESS before starting a new update. */
+	(void)lwm2m_set_u8(&LWM2M_OBJ(LWM2M_OBJECT_FIRMWARE_ID, 0, 5), RESULT_DEFAULT);
+	if (!fota.auto_mode) {
 		return 0;
 	}
 	if (data_len >= sizeof(fota.pending_uri)) {
