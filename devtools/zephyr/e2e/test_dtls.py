@@ -210,7 +210,7 @@ def test_unverifiable_dtls_server_is_refused(dtls: DtlsContext, prefix: str) -> 
         server = f"{prefix}:{dtls.config.leshan_coaps_port}"
         device.shell.command(ShellContract.start(ENDPOINT, server), check=False)
         device.logs.wait_for(r"DTLS server URI needs coaps://", timeout=dtls.config.timeout)
-        assert "Start LWM2M Client" not in "\n".join(_drain(device.logs))
+        assert "start lwm2m client" not in "\n".join(_drain(device.logs)).lower()
     finally:
         device.shell.close()
         device.process.stop()
