@@ -20,6 +20,7 @@ from .actors import Actor
 from .fota import start_firmware_update
 from .ingest import (
     IngestError,
+    TransportDowngradeError,
     ingest_composite,
     ingest_single,
     ingest_timestamped,
@@ -91,6 +92,14 @@ class IngestView(APIView):
             serializer.is_valid(raise_exception=True)
             with transaction.atomic():
                 self.ingest(serializer.validated_data)
+        except TransportDowngradeError as exc:
+            audit.transport_downgrade_blocked(
+                exc.ep, recorded=exc.recorded, endpoint_view=self.endpoint_view
+            )
+            return Response(
+                {"detail": str(exc), "code": "transport_downgrade"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         except (ValidationError, IngestError) as exc:
             detail = exc.detail if isinstance(exc, ValidationError) else [str(exc)]
             log.warning(
@@ -118,6 +127,7 @@ class PostRegistrationEventView(IngestView):
             data["time"],
             lifetime=data.get("lifetime"),
             binding_mode=data.get("binding_mode"),
+            transport_security=data.get("transport_security"),
         )
 
 
@@ -149,7 +159,7 @@ class PostTimestampedResourceView(IngestView):
     log_message = "Invalid timestamped resource payload"
 
     def ingest(self, data):
-        ingest_timestamped(data["ep"], data["val"])
+        ingest_timestamped(data["ep"], data["val"], transport_security=data["transport_security"])
 
 
 class EndpointListView(APIView):

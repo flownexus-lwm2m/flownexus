@@ -515,3 +515,36 @@ def test_hostile_values_are_escaped(client, endpoint, media):
         client.post(UPLOAD, {"version": HOSTILE, "file": binary()}),
     ):
         assert HOSTILE not in html(response)
+
+
+class TestImageDownload:
+    def test_fleet_viewer_downloads_the_image(self, client, site):
+        login(client, Role.VIEWER, site)
+        image = FirmwareFactory(version="9.9.9")
+        response = client.get(reverse("fleet:firmware-download", args=[image.pk]))
+        assert response.status_code == 200
+        assert b"".join(response.streaming_content) == b"binary content"
+        assert "attachment" in response["Content-Disposition"]
+
+    def test_anonymous_is_redirected_to_login(self, client):
+        image = FirmwareFactory()
+        response = client.get(reverse("fleet:firmware-download", args=[image.pk]))
+        assert response.status_code == 302
+        assert "login" in response["Location"]
+
+    def test_member_without_fleet_access_is_forbidden(self, client, site):
+        membership = SiteMembershipFactory(site=site, fleet_access=False)
+        client.force_login(membership.user)
+        image = FirmwareFactory()
+        assert client.get(reverse("fleet:firmware-download", args=[image.pk])).status_code == 403
+
+    def test_missing_file_is_404(self, client, site):
+        login(client, Role.VIEWER, site)
+        image = FirmwareFactory()
+        image.binary.delete(save=False)
+        assert client.get(reverse("fleet:firmware-download", args=[image.pk])).status_code == 404
+
+    def test_images_link_to_the_download(self, client, site):
+        login(client, Role.VIEWER, site)
+        image = FirmwareFactory()
+        assert reverse("fleet:firmware-download", args=[image.pk]) in html(client.get(IMAGES))

@@ -25,7 +25,7 @@ class TestIngestScenarios:
     def _post_timestamped(self, leshan_client, payload: dict):
         return leshan_client.post(
             reverse("post-timestamped-resource"),
-            payload,
+            {**payload, "transport_security": "plaintext"},
             content_type="application/json",
         )
 

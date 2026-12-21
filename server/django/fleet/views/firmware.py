@@ -14,11 +14,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count
-from django.shortcuts import redirect, render
+from django.http import FileResponse, Http404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -26,7 +28,7 @@ from django.utils.translation import gettext_lazy, ngettext
 from django.views.decorators.http import require_POST
 
 from sensordata import services
-from sensordata.models import FirmwareUpdate
+from sensordata.models import Firmware, FirmwareUpdate
 from sensordata.services import Principal
 from ui.listing import query_url
 from ui.views import ALL_SITES_KEY
@@ -178,6 +180,19 @@ def _images(request, upload: FirmwareUploadForm | None = None, status: int = 200
 @fleet_access_required
 def firmware(request):
     return _images(request)
+
+
+@fleet_access_required
+def firmware_download(request, pk: int):
+    """Serve an image to fleet users; devices download from the firmware host instead."""
+    image = get_object_or_404(Firmware, pk=pk)
+    if not image.binary:
+        raise Http404
+    try:
+        handle = image.binary.open("rb")
+    except OSError as err:
+        raise Http404 from err
+    return FileResponse(handle, as_attachment=True, filename=Path(image.binary.name).name)
 
 
 @fleet_access_required

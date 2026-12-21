@@ -233,3 +233,16 @@ def connect_auth_audit_signals() -> None:
     user_logged_in.connect(_on_user_logged_in, dispatch_uid="flownexus.audit.login_succeeded")
     user_login_failed.connect(_on_user_login_failed, dispatch_uid="flownexus.audit.login_failed")
     user_logged_out.connect(_on_user_logged_out, dispatch_uid="flownexus.audit.logout")
+
+
+def transport_downgrade_blocked(device_id: str, *, recorded: str, endpoint_view: str) -> None:
+    log_audit(
+        "security.transport_downgrade_blocked",
+        f"Rejected plaintext {endpoint_view} of {device_id}: the endpoint uses DTLS",
+        outcome="failure",
+        actor="leshan",
+        device_id=device_id,
+        transport_security="plaintext",
+        recorded_transport_security=recorded,
+        endpoint_view=endpoint_view,
+    )

@@ -41,6 +41,25 @@ class IngestError(ValueError):
     """A payload that passed wire validation but cannot be stored."""
 
 
+class TransportDowngradeError(IngestError):
+    """Plaintext traffic for an endpoint that has used DTLS (possible endpoint hijack)."""
+
+    def __init__(self, ep: str, recorded: str):
+        super().__init__(f"Endpoint {ep} uses DTLS; plaintext traffic is rejected.")
+        self.ep = ep
+        self.recorded = recorded
+
+
+def check_transport(endpoint: Endpoint | None, transport_security: str | None) -> None:
+    """Reject plaintext traffic once an endpoint has used DTLS; never downgrades the record."""
+    if (
+        endpoint is not None
+        and transport_security == Endpoint.TransportSecurity.PLAINTEXT
+        and endpoint.transport_security == Endpoint.TransportSecurity.DTLS_X509
+    ):
+        raise TransportDowngradeError(endpoint.endpoint, endpoint.transport_security)
+
+
 class Source(StrEnum):
     DEVICE = "device"
     REGISTRATION_READ = "registration_read"
@@ -159,8 +178,18 @@ def ingest_composite(
     return ingest(ep, groups, source=source)
 
 
-def ingest_timestamped(ep: str, val: list[dict], *, source: Source = Source.DEVICE) -> Endpoint:
+def ingest_timestamped(
+    ep: str,
+    val: list[dict],
+    *,
+    source: Source = Source.DEVICE,
+    transport_security: str | None = None,
+) -> Endpoint:
     """Store timestamped nodes; nodes of a multi-node or multi-entry payload share one Event."""
+    if transport_security is not None:
+        check_transport(
+            Endpoint.objects.select_for_update().filter(endpoint=ep).first(), transport_security
+        )
     now = timezone.now()
     loose = ReadingGroup(None)
     shared: ReadingGroup | None = None
@@ -188,7 +217,11 @@ def ingest_timestamped(ep: str, val: list[dict], *, source: Source = Source.DEVI
                         resource_instance_id=resource_instance_id,
                     )
                 )
-    return ingest(ep, [g for g in (loose, shared) if g is not None], source=source)
+    endpoint = ingest(ep, [g for g in (loose, shared) if g is not None], source=source)
+    if transport_security is not None and endpoint.transport_security != transport_security:
+        endpoint.transport_security = transport_security
+        endpoint.save(update_fields=["transport_security"])
+    return endpoint
 
 
 def ingest(ep: str, groups: list[ReadingGroup], *, source: Source = Source.DEVICE) -> Endpoint:
@@ -377,6 +410,7 @@ def record_registration_event(
     *,
     lifetime: int | None = None,
     binding_mode: str | None = None,
+    transport_security: str | None = None,
 ) -> Endpoint:
     """Store a registration, registration update or deregistration seen by Leshan."""
     with transaction.atomic():
@@ -388,6 +422,7 @@ def record_registration_event(
             except IntegrityError:
                 pass
             endpoint = Endpoint.objects.select_for_update().get(endpoint=ep)
+        check_transport(endpoint, transport_security)
 
         ep_log = log.bind(device_id=endpoint.endpoint, registration_event=event)
         res_type = ResourceType.objects.get(object_id=10240, resource_id=EVENT_RESOURCE_IDS[event])
@@ -432,7 +467,11 @@ def record_registration_event(
         if endpoint.registered:
             endpoint.last_seen_at = max(filter(None, (endpoint.last_seen_at, time)))
             update_fields.append("last_seen_at")
-            for name, value in (("lifetime", lifetime), ("binding_mode", binding_mode)):
+            for name, value in (
+                ("lifetime", lifetime),
+                ("binding_mode", binding_mode),
+                ("transport_security", transport_security),
+            ):
                 if value is not None:
                     setattr(endpoint, name, value)
                     update_fields.append(name)

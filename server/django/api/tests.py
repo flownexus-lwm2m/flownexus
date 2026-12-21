@@ -1046,6 +1046,7 @@ class TestRegistrationIngest:
                 "ep": "urn:imei:1",
                 "event": "registered",
                 "time": now.isoformat(),
+                "transport_security": "plaintext",
                 "lifetime": 300,
                 "binding_mode": "UQ",
             }
@@ -1055,7 +1056,12 @@ class TestRegistrationIngest:
             assert endpoint.last_seen_at == now
 
             later = now + timedelta(seconds=5)
-            body = {"ep": "urn:imei:1", "event": "updated", "time": later.isoformat()}
+            body = {
+                "ep": "urn:imei:1",
+                "event": "updated",
+                "time": later.isoformat(),
+                "transport_security": "plaintext",
+            }
             assert self.post(body).status_code == 201
         endpoint.refresh_from_db()
         assert (endpoint.lifetime, endpoint.binding_mode) == (300, "UQ")

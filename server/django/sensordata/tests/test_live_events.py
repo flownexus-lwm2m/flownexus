@@ -360,7 +360,12 @@ class TestPublishHooks:
     ):
         site = SiteFactory()
         endpoint = EndpointFactory(endpoint="urn:imei:live-reg", registered=False, site=site)
-        payload = {"ep": endpoint.endpoint, "event": "registered", "time": "2026-01-01T00:00:00Z"}
+        payload = {
+            "ep": endpoint.endpoint,
+            "event": "registered",
+            "time": "2026-01-01T00:00:00Z",
+            "transport_security": "plaintext",
+        }
         with (
             patch("sensordata.ingest.read_device_object.delay"),
             patch("sensordata.ingest.process_pending_operations.delay"),
@@ -383,6 +388,7 @@ class TestPublishHooks:
         node = {"kind": "singleResource", "id": 5700, "type": "FLOAT", "value": "21.5"}
         payload = {
             "ep": endpoint.endpoint,
+            "transport_security": "plaintext",
             "val": [
                 {"2026-01-01T00:00:00Z": {"nodes": {"/3303/0/5700": node}}},
                 {"2026-01-01T00:01:00Z": {"nodes": {"/3303/0/5700": node}}},

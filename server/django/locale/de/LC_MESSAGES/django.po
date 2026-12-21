@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 08:44+0000\n"
+"POT-Creation-Date: 2026-12-21 19:08+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -28,6 +28,22 @@ msgid "%(count)d day"
 msgid_plural "%(count)d days"
 msgstr[0] "%(count)d Tag"
 msgstr[1] "%(count)d Tage"
+
+msgid "Plaintext CoAP is enabled."
+msgstr "Klartext-CoAP ist aktiviert."
+
+msgid ""
+"Devices can register without DTLS on port 5683. Disable it once all devices "
+"use DTLS."
+msgstr ""
+"Geräte können sich ohne DTLS auf Port 5683 registrieren. Deaktiviere es, "
+"sobald alle Geräte DTLS nutzen."
+
+msgid "The firmware host does not require client certificates."
+msgstr "Der Firmware-Host verlangt keine Client-Zertifikate."
+
+msgid "Anyone who knows an image URL can download the image."
+msgstr "Jeder, der die URL eines Images kennt, kann das Image herunterladen."
 
 msgid "Package URI sent"
 msgstr "Package URI gesendet"
@@ -688,6 +704,12 @@ msgstr "Nicht registriert oder keine Lifetime gemeldet"
 msgid "Binding"
 msgstr "Binding"
 
+msgid "Transport"
+msgstr "Transport"
+
+msgid "Not recorded since the last registration"
+msgstr "Seit der letzten Registration nicht erfasst"
+
 msgid "Last seen"
 msgstr "Zuletzt gesehen"
 
@@ -918,6 +940,13 @@ msgstr[1] "%(count)s Bytes"
 
 msgid "The image file is missing"
 msgstr "Die Image-Datei fehlt"
+
+msgid "Download image"
+msgstr "Image herunterladen"
+
+#, python-format
+msgid "Download image %(version)s"
+msgstr "Image %(version)s herunterladen"
 
 #, python-format
 msgid "Start update to %(version)s"
@@ -1663,6 +1692,19 @@ msgstr "Endpoint-Übersicht"
 
 msgid "Connection state"
 msgstr "Verbindungsstatus"
+
+msgid "Connected over DTLS with an X.509 client certificate"
+msgstr "Über DTLS mit einem X.509-Client-Zertifikat verbunden"
+
+msgid "DTLS"
+msgstr "DTLS"
+
+msgid "Connected over plaintext CoAP without encryption or authentication"
+msgstr ""
+"Über Klartext-CoAP ohne Verschlüsselung und Authentifizierung verbunden"
+
+msgid "Plaintext"
+msgstr "Klartext"
 
 msgid "Completed"
 msgstr "Abgeschlossen"

@@ -63,7 +63,12 @@ class TestIngestTokenAuth:
 
     def test_valid_token_creates_registration(self, leshan_client):
         call_command("sync_lwm2m_models")
-        payload = {"ep": "urn:imei:sec-reg", "event": "registered", "time": "2026-01-01T00:00:00Z"}
+        payload = {
+            "ep": "urn:imei:sec-reg",
+            "event": "registered",
+            "time": "2026-01-01T00:00:00Z",
+            "transport_security": "plaintext",
+        }
         with patch("sensordata.tasks.read_device_object.delay"):
             resp = leshan_client.post(
                 reverse("post-registration-event"), payload, content_type="application/json"

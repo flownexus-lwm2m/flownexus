@@ -37,7 +37,7 @@ class TestMultiResourceIngest:
         )
 
     def send(self, leshan_client, ts, nodes, ep="dev-1"):
-        payload = {"ep": ep, "val": [{ts: {"nodes": nodes}}]}
+        payload = {"ep": ep, "transport_security": "plaintext", "val": [{ts: {"nodes": nodes}}]}
         return leshan_client.post(
             reverse("post-timestamped-resource"), payload, content_type="application/json"
         )

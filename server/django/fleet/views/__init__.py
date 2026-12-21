@@ -11,6 +11,7 @@ from .endpoints import endpoints, endpoints_export
 from .firmware import (
     firmware,
     firmware_delete,
+    firmware_download,
     firmware_restore,
     firmware_rollouts,
     firmware_updates,
@@ -44,6 +45,7 @@ __all__ = [
     "endpoints_move",
     "firmware",
     "firmware_delete",
+    "firmware_download",
     "firmware_restore",
     "firmware_rollouts",
     "firmware_updates",

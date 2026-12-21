@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 08:44+0000\n"
+"POT-Creation-Date: 2026-12-21 19:08+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -27,6 +27,22 @@ msgstr "读写与 Firmware"
 msgid "%(count)d day"
 msgid_plural "%(count)d days"
 msgstr[0] "%(count)d 天"
+
+msgid "Plaintext CoAP is enabled."
+msgstr "已启用明文 CoAP。"
+
+msgid ""
+"Devices can register without DTLS on port 5683. Disable it once all devices "
+"use DTLS."
+msgstr ""
+"设备可以在端口 5683 上不使用 DTLS 进行注册。所有设备都使用 DTLS 后请将其禁"
+"用。"
+
+msgid "The firmware host does not require client certificates."
+msgstr "固件主机不要求客户端证书。"
+
+msgid "Anyone who knows an image URL can download the image."
+msgstr "任何知道 Image URL 的人都可以下载该 Image。"
 
 msgid "Package URI sent"
 msgstr "Package URI 已发送"
@@ -658,6 +674,12 @@ msgstr "未注册，或未报告 Lifetime"
 msgid "Binding"
 msgstr "Binding"
 
+msgid "Transport"
+msgstr "传输"
+
+msgid "Not recorded since the last registration"
+msgstr "自上次 Registration 以来未记录"
+
 msgid "Last seen"
 msgstr "最后活动时间"
 
@@ -869,6 +891,13 @@ msgstr[0] "%(count)s 字节"
 
 msgid "The image file is missing"
 msgstr "Image 文件缺失"
+
+msgid "Download image"
+msgstr "下载 Image"
+
+#, python-format
+msgid "Download image %(version)s"
+msgstr "下载 Image %(version)s"
 
 #, python-format
 msgid "Start update to %(version)s"
@@ -1552,6 +1581,18 @@ msgstr "Endpoint 摘要"
 
 msgid "Connection state"
 msgstr "连接状态"
+
+msgid "Connected over DTLS with an X.509 client certificate"
+msgstr "通过 DTLS 和 X.509 客户端证书连接"
+
+msgid "DTLS"
+msgstr "DTLS"
+
+msgid "Connected over plaintext CoAP without encryption or authentication"
+msgstr "通过明文 CoAP 连接，无加密和认证"
+
+msgid "Plaintext"
+msgstr "明文"
 
 msgid "Completed"
 msgstr "已完成"

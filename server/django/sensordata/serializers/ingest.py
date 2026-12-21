@@ -8,7 +8,11 @@
 from rest_framework import serializers
 
 from ..ingest import EVENT_RESOURCE_IDS
-from ..models import ResourceType
+from ..models import Endpoint, ResourceType
+
+TRANSPORT_HELP = (
+    "dtls_x509: DTLS with an X.509 client certificate (5684/udp); plaintext: CoAP (5683/udp)"
+)
 
 
 class ResourceDataSerializer(serializers.Serializer):
@@ -48,6 +52,18 @@ class RegistrationEventSerializer(serializers.Serializer):
         required=False,
         help_text="LwM2M binding letters; Q marks queue mode, also for LwM2M 1.1 clients",
     )
+    transport_security = serializers.ChoiceField(
+        choices=Endpoint.TransportSecurity.choices,
+        required=False,
+        help_text=f"{TRANSPORT_HELP}. Required for registered and updated.",
+    )
+
+    def validate(self, attrs):
+        if attrs["event"] != "unregistered" and "transport_security" not in attrs:
+            raise serializers.ValidationError(
+                {"transport_security": "This field is required for registered and updated."}
+            )
+        return attrs
 
 
 class SingleResourceSerializer(serializers.Serializer):
@@ -104,6 +120,9 @@ class NodeSerializer(serializers.Serializer):
 
 class TimestampedResourceSerializer(serializers.Serializer):
     ep = serializers.CharField(max_length=255, help_text="Unique LwM2M Endpoint")
+    transport_security = serializers.ChoiceField(
+        choices=Endpoint.TransportSecurity.choices, help_text=TRANSPORT_HELP
+    )
     val = serializers.ListField(
         child=serializers.DictField(
             child=NodeSerializer(),

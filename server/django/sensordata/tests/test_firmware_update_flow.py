@@ -109,6 +109,7 @@ class TestFirmwareUpdateFlow:
             reverse("post-timestamped-resource"),
             {
                 "ep": endpoint.endpoint,
+                "transport_security": "plaintext",
                 "val": [
                     {
                         "null": {

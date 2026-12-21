@@ -39,6 +39,17 @@ def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
     return value
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = (os.getenv(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("true", "1", "yes"):
+        return True
+    if raw in ("false", "0", "no"):
+        return False
+    raise ImproperlyConfigured(f"{name} must be true or false, got {raw!r}.")
+
+
 SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
     "django-insecure-ttm_sr56l7mv#4smgm*+tffm*$q%!qqp@#q7*_*y38^^#9%@7*",
@@ -271,6 +282,9 @@ MEDIA_ROOT = os.getenv("MEDIA_ROOT", BASE_DIR / "media" / "binaries")
 # Base URL prepended to MEDIA_URL for LwM2M 5/0/1 Package URI (and prod UI links).
 # Empty string falls back to relative /binaries/<file> for legacy device firmware.
 FIRMWARE_BASE_URL = os.getenv("FIRMWARE_BASE_URL", "").rstrip("/")
+# Mirror the Leshan and firmware host configuration for the fleet UI warnings.
+ALLOW_PLAINTEXT_COAP = _env_bool("FLOWNEXUS_ALLOW_PLAINTEXT_COAP", False)
+FW_REQUIRE_MTLS = _env_bool("FLOWNEXUS_FW_REQUIRE_MTLS", True)
 
 # Database (TimescaleDB / PostgreSQL)
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases

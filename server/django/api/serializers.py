@@ -52,6 +52,10 @@ class EndpointSerializer(serializers.Serializer):
     firmware_version = serializers.CharField(
         help_text="Latest reported firmware version (3/0/3); empty if none"
     )
+    transport_security = serializers.CharField(
+        help_text="dtls_x509 (DTLS with an X.509 client certificate), plaintext, or empty if "
+        "unknown; once dtls_x509, plaintext traffic of the endpoint is rejected"
+    )
 
     def get_reachability(self, endpoint) -> str:
         return services.reachability(endpoint, now=self.context.get("now")).value

@@ -160,6 +160,7 @@ class TestTimescaleCompressedChunksAndAggregates:
             ts_iso = cached_ts.isoformat().replace("+00:00", "Z")
             payload = {
                 "ep": ep.endpoint,
+                "transport_security": "plaintext",
                 "val": [
                     {
                         ts_iso: {
@@ -182,6 +183,7 @@ class TestTimescaleCompressedChunksAndAggregates:
             # Duplicate retry with a different value at the same timestamp: first value wins
             dup_payload = {
                 "ep": ep.endpoint,
+                "transport_security": "plaintext",
                 "val": [
                     {
                         ts_iso: {

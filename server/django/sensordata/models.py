@@ -182,6 +182,10 @@ class UserProfile(models.Model):
 class Endpoint(models.Model):
     """Represents a specific device in the IoT ecosystem."""
 
+    class TransportSecurity(models.TextChoices):
+        DTLS_X509 = "dtls_x509", "DTLS (X.509)"
+        PLAINTEXT = "plaintext", "Plaintext"
+
     endpoint = models.CharField(max_length=255, unique=True)
     registered = models.BooleanField(default=False)
     last_registration_event_at = models.DateTimeField(null=True, blank=True)
@@ -197,6 +201,15 @@ class Endpoint(models.Model):
     )
     last_seen_at = models.DateTimeField(
         null=True, blank=True, help_text="Last registration or data received from the endpoint"
+    )
+    transport_security = models.CharField(
+        max_length=16,
+        choices=TransportSecurity.choices,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Transport of the newest registration or Send; empty if unknown. "
+        "Once dtls_x509, plaintext traffic of the endpoint is rejected.",
     )
     site = models.ForeignKey(Site, on_delete=models.PROTECT, related_name="endpoints")
     firmware_version = models.TextField(

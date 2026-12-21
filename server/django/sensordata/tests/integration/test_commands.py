@@ -140,7 +140,12 @@ class TestMockRegistrationHandling:
         settings.CELERY_TASK_EAGER_PROPAGATES = True
         call_command("sync_lwm2m_models")
 
-        payload = {"ep": "urn:imei:123", "event": "registered", "time": "2026-01-01T00:00:00Z"}
+        payload = {
+            "ep": "urn:imei:123",
+            "event": "registered",
+            "time": "2026-01-01T00:00:00Z",
+            "transport_security": "plaintext",
+        }
 
         with patch("sensordata.tasks.read_device_object.delay"):
             response = leshan_client.post(

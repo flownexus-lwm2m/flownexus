@@ -71,7 +71,7 @@ class TestFotaStateMachine:
     def _post_timestamped(self, leshan_client, ep: str, nodes: dict):
         return leshan_client.post(
             reverse("post-timestamped-resource"),
-            {"ep": ep, "val": [{"null": {"nodes": nodes}}]},
+            {"ep": ep, "transport_security": "plaintext", "val": [{"null": {"nodes": nodes}}]},
             content_type="application/json",
         )
 

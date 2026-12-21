@@ -677,3 +677,29 @@ def test_endpoint_query_is_lenient():
     assert endpoint_query({"q": " a ", "fw": "__none", "sort": "-fw"}) == EndpointQuery(
         q="a", fw="__none", sort="-fw"
     )
+
+
+class TestTransportSecurity:
+    def test_badges_in_list_and_detail(self, client, resource_types):
+        site = SiteFactory()
+        login(client, site=site)
+        EndpointFactory(endpoint="secure", site=site, transport_security="dtls_x509")
+        EndpointFactory(endpoint="legacy", site=site, transport_security="plaintext")
+        page = client.get(LIST).content.decode()
+        assert ">DTLS</span>" in page and ">Plaintext</span>" in page
+        assert ">DTLS</span>" in client.get(detail("secure")).content.decode()
+
+    @pytest.mark.parametrize(
+        ("plaintext", "mtls", "expected"),
+        [
+            (False, True, []),
+            (True, True, ["Plaintext CoAP is enabled."]),
+            (False, False, ["The firmware host does not require client certificates."]),
+        ],
+    )
+    def test_security_banner(self, client, settings, plaintext, mtls, expected):
+        settings.ALLOW_PLAINTEXT_COAP = plaintext
+        settings.FW_REQUIRE_MTLS = mtls
+        login(client)
+        warnings = client.get(LIST).context["security_warnings"]
+        assert [w["title"] for w in warnings] == expected

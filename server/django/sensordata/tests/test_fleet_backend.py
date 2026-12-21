@@ -102,6 +102,7 @@ def _timestamped(leshan_client, endpoint: str, ts: str, path: str, data_type: st
     rid = int(path.rsplit("/", 1)[1])
     payload = {
         "ep": endpoint,
+        "transport_security": "plaintext",
         "val": [
             {
                 ts: {
@@ -149,7 +150,12 @@ class TestLatestResource:
     def test_registration_event_is_recorded(self, leshan_client):
         response = leshan_client.post(
             reverse("post-registration-event"),
-            {"ep": "ep-1", "event": "registered", "time": "2026-01-01T12:00:00Z"},
+            {
+                "ep": "ep-1",
+                "event": "registered",
+                "time": "2026-01-01T12:00:00Z",
+                "transport_security": "plaintext",
+            },
             content_type="application/json",
         )
         assert response.status_code == 201

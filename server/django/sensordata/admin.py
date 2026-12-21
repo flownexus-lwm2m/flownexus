@@ -13,6 +13,7 @@ from django.db.models import Count
 from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 
 from core import audit
 from core.audit import firmware_audit_metadata
@@ -134,9 +135,10 @@ class FirmwareAdmin(admin.ModelAdmin):
     def file_name(self, obj):
         return Path(obj.binary.name).name
 
-    @admin.display(description="Relative DL-Link")
+    @admin.display(description="Download")
     def file_link(self, obj):
-        return obj.binary.url
+        url = reverse("fleet:firmware-download", args=[obj.pk])
+        return format_html('<a href="{}">{}</a>', url, Path(obj.binary.name).name)
 
     # Override the get_form method to make the binary field read-only when
     # editing an existing record

@@ -107,6 +107,7 @@ def build_env(pg_port: int):
     env["POSTGRES_USER"] = "flownexus"
     env["POSTGRES_PASSWORD"] = "flownexus"
     env["LESHAN_URI"] = "http://localhost:8081"
+    env.setdefault("FLOWNEXUS_ALLOW_PLAINTEXT_COAP", "true")
     env.setdefault("FLOWNEXUS_LESHAN_TOKEN", "dev-leshan-token")
     env["PYTHONPATH"] = str(ROOT_DIR / "server/django")
     env["PYTHONUNBUFFERED"] = "1"

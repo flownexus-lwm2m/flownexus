@@ -67,6 +67,10 @@ flownexus_log_level: "INFO"
 flownexus_queue_mode_awake_seconds: 93
 # True: send relative /binaries/... 5/0/1 Package URIs for legacy firmware
 flownexus_firmware_relative_uri: false
+# Also serve plaintext CoAP on 5683/udp (legacy devices); DTLS on 5684/udp is always on
+flownexus_allow_plaintext_coap: false
+# Require device client certificates on flownexus_fw_host
+flownexus_fw_require_mtls: true
 # Read-only visitor login as this user; empty disables it
 flownexus_demo_user: ""
 # Host directory of custom OMA XML object models, mounted read-only into Leshan

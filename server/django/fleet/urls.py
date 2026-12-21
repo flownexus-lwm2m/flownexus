@@ -25,6 +25,7 @@ urlpatterns = [
     re_path(rf"^endpoints/{NAME}/(?P<tab>{TAB_PATTERN})/$", views.endpoint, name="endpoint-tab"),
     path("firmware/", views.firmware, name="firmware"),
     path("firmware/upload/", views.firmware_upload, name="firmware-upload"),
+    path("firmware/<int:pk>/download/", views.firmware_download, name="firmware-download"),
     path("firmware/delete/", views.firmware_delete, name="firmware-delete"),
     path("firmware/restore/", views.firmware_restore, name="firmware-restore"),
     path("firmware/updates/", views.firmware_updates, name="firmware-updates"),

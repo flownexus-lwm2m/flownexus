@@ -64,7 +64,13 @@ CoAP on port ``5683`` (see :ref:`sec-device`). If Django answers a
 plaintext ``registered`` or ``updated`` event with HTTP ``403`` and
 ``"code": "transport_downgrade"``, Leshan removes the registration from its
 store without an ``unregistered`` event and logs
-``security.registration_evicted``. A ``403`` without this code, such as a
+``security.registration_evicted``. Django stores ``transport_security`` on the
+endpoint and answers a plaintext ``registered``, ``updated``, or Send of an
+endpoint recorded as ``dtls_x509`` with this ``403``, logs the audit event
+``security.transport_downgrade_blocked``, and stores nothing. A plaintext
+endpoint is upgraded to ``dtls_x509`` on its first DTLS registration or Send,
+never back. Django rejects ``registered``, ``updated``, and Send requests
+without ``transport_security`` with ``400``. A ``403`` without this code, such as a
 token mismatch, leaves the registration in place. The device's next Update
 fails with ``4.04``, and it registers again.
 Golden file:
@@ -118,7 +124,9 @@ with the body ``{"ep": <endpoint>, "transport_security": <transport>, "val":
 as in registration events. For Queue Mode endpoints, Leshan marks the registration awake
 (``PresenceServiceImpl.setAwake``) before forwarding the Send so Django's
 post-ingest Queue Mode hook can dispatch queued operations while the device is
-still reachable. ``val`` has one entry per timestamp. The key is an ISO 8601
+still reachable. Each Send also refreshes the registration in Leshan (address
+and lifetime, for DTLS Connection ID sessions behind NAT) without an
+``updated`` event to Django. ``val`` has one entry per timestamp. The key is an ISO 8601
 timestamp, or ``"null"`` if the device sent no timestamp; Django then uses the
 time of reception. Each node uses the Leshan JSON form of an LwM2M node
 (``kind``, ``id``, ``type``, ``value``, ``values``, ``instances``,

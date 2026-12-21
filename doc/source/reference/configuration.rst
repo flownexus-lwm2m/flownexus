@@ -95,6 +95,15 @@ Django and Celery
      - Base URL prepended to ``MEDIA_URL`` for ``5/0/1`` Package URIs. Ansible
        sets ``https://<FLOWNEXUS_FW_HOST>`` unless
        ``FLOWNEXUS_FIRMWARE_RELATIVE_URI=true`` (see :ref:`lwm2m-fota-uri`).
+   * - ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP``
+     - ``false``
+     - Set to Leshan's value. ``true`` shows a warning banner in the fleet UI.
+       It does not change ingest: Django always rejects plaintext traffic of an
+       endpoint recorded as DTLS.
+   * - ``FLOWNEXUS_FW_REQUIRE_MTLS``
+     - ``true``
+     - Set to ``false`` when ``flownexus_fw_host`` does not require client
+       certificates; the fleet UI then shows a warning banner.
    * - ``LESHAN_URI``
      - ``http://0.0.0.0:8080``
      - Base URL of the Leshan command API.

@@ -197,6 +197,7 @@ class MockBackend:
             "ep": urn,
             "event": "registered",
             "time": datetime.now(UTC).isoformat(),
+            "transport_security": "dtls_x509",
         }
 
         try:
@@ -225,6 +226,7 @@ class MockBackend:
 
         payload = {
             "ep": urn,
+            "transport_security": "dtls_x509",
             "val": [
                 {
                     "null": {
@@ -329,6 +331,7 @@ class MockBackend:
             "ep": endpoint,
             "event": "registered",
             "time": datetime.now(UTC).isoformat(),
+            "transport_security": "dtls_x509",
         }
         try:
             self._session.post(f"{self.target_url}/registration", json=reg_payload, timeout=5)
@@ -336,6 +339,7 @@ class MockBackend:
             info["result"] = 1
             confirm_payload = {
                 "ep": endpoint,
+                "transport_security": "dtls_x509",
                 "val": [
                     {
                         "null": {
