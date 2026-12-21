@@ -18,6 +18,7 @@ import org.eclipse.leshan.core.request.BindingMode;
 import org.eclipse.leshan.core.request.SendRequest;
 import org.eclipse.leshan.server.registration.Registration;
 import org.eclipse.leshan.server.registration.RegistrationListener;
+import org.eclipse.leshan.server.registration.RegistrationStore;
 import org.eclipse.leshan.server.registration.RegistrationUpdate;
 import org.eclipse.leshan.server.send.SendListener;
 
@@ -28,16 +29,44 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import lwm2m.security.EndpointAuthorizer;
+
 /** Forwards registration events and LwM2M Send data to Django. */
 public class IngestForwarder implements RegistrationListener, SendListener {
     private static final Logger log = LoggerFactory.getLogger(IngestForwarder.class);
 
+    private static final int FORBIDDEN = 403;
+
     private final IngestClient ingest;
     private final ObjectMapper mapper;
+    private final RegistrationStore registrations;
 
     public IngestForwarder(IngestClient ingest, ObjectMapper mapper) {
+        this(ingest, mapper, null);
+    }
+
+    /** With a store, a plaintext registration that Django forbids is removed again. */
+    public IngestForwarder(IngestClient ingest, ObjectMapper mapper, RegistrationStore registrations) {
         this.ingest = ingest;
         this.mapper = mapper;
+        this.registrations = registrations;
+    }
+
+    /** Django refuses a plaintext registration of an endpoint it has recorded as DTLS. */
+    private void postRegistration(ObjectNode node, Registration registration) {
+        String endpoint = registration.getEndpoint();
+        boolean plaintext = EndpointAuthorizer.PLAINTEXT.equals(EndpointAuthorizer.transportSecurity(registration));
+        ingest.post(IngestClient.REGISTRATION, node, endpoint, status -> {
+            if (status != FORBIDDEN || !plaintext || registrations == null) {
+                return;
+            }
+            if (registrations.removeRegistration(registration.getId()) != null) {
+                log.atWarn()
+                        .addKeyValue("event", "security.registration_evicted")
+                        .addKeyValue("device_id", endpoint)
+                        .log("Removed plaintext registration of {}: endpoint requires DTLS", endpoint);
+            }
+        });
     }
 
     private ObjectNode registrationEvent(String endpoint, String event, Instant time) {
@@ -76,7 +105,8 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         ObjectNode node = registrationEvent(endpoint, "registered",
                 registration.getRegistrationDate().toInstant());
         putReachability(node, registration);
-        ingest.post(IngestClient.REGISTRATION, node, endpoint);
+        node.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
+        postRegistration(node, registration);
     }
 
     @Override
@@ -88,7 +118,8 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                 .log("Device registration updated: {}", endpoint);
         ObjectNode node = registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant());
         putReachability(node, updatedReg);
-        ingest.post(IngestClient.REGISTRATION, node, endpoint);
+        node.put("transport_security", EndpointAuthorizer.transportSecurity(updatedReg));
+        postRegistration(node, updatedReg);
     }
 
     @Override
@@ -134,6 +165,7 @@ public class IngestForwarder implements RegistrationListener, SendListener {
 
         ObjectNode root = mapper.createObjectNode();
         root.put("ep", endpoint);
+        root.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
         root.set("val", values);
         ingest.post(IngestClient.TIMESTAMPED, root, endpoint);
     }

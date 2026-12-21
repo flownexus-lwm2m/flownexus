@@ -21,6 +21,7 @@
           "path": "/flownexus/ingest/resource/timestamped",
           "body": {
             "ep": "<endpoint>",
+            "transport_security": "plaintext",
             "val": [
               {
                 "<timestamp>": {

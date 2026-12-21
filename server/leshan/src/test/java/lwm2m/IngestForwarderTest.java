@@ -59,4 +59,9 @@ class IngestForwarderTest {
         assertEquals("UQ", node.get("binding_mode").asText());
         assertFalse(node.get("binding_mode").asText().endsWith("QQ"));
     }
+
+    @Test
+    void reportsPlaintextTransportForUnsecuredPeer() {
+        assertEquals("plaintext", lwm2m.security.EndpointAuthorizer.transportSecurity(registration().build()));
+    }
 }

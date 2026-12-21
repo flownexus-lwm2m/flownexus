@@ -19,6 +19,8 @@ DEFAULT_TIMESCALEDB_IMAGE = (
     "docker.io/timescale/timescaledb:2.32.3-pg17"
     "@sha256:5e9d87b4a007faff6d15c1c9cef8dfecdb7a178a5dcc5cc01aac942504c97764"
 )
+# Committed test-only PKI (devtools/test-pki), relative to the repository root.
+TEST_PKI_SERVER_DIR = "devtools/test-pki/server"
 VALKEY_IMAGE = (
     "docker.io/valkey/valkey:9.2-alpine"
     "@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
@@ -366,6 +368,10 @@ class LocalStack:
             f"DATA_SENDER_URI=http://{host_alias}:{data_sender_port}",
             "-e",
             f"FLOWNEXUS_LESHAN_TOKEN={self.leshan_token}",
+            "-e",
+            "FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true",
+            "-v",
+            f"{self.config.root / TEST_PKI_SERVER_DIR}:/etc/flownexus/pki:ro,z",
         ]
         if self._queue_mode_awake_seconds is not None:
             leshan_cmd.extend(
@@ -377,6 +383,11 @@ class LocalStack:
                 f"127.0.0.1:{self.config.leshan_http_port}:8080",
                 "-p",
                 f"{self._coap_bind_host}:{self.config.leshan_coap_port}:5683/udp",
+                *(
+                    ["-p", f"{self._coap_bind_host}:{self.config.leshan_coaps_port}:5684/udp"]
+                    if self.config.leshan_coaps_port
+                    else []
+                ),
                 image,
             ]
         )

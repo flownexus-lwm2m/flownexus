@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -74,6 +75,11 @@ public class IngestClient {
     }
 
     public void post(String path, Object body, String deviceId) {
+        post(path, body, deviceId, null);
+    }
+
+    /** Like post; onRejected receives the status of a 4xx answer, which is not retried. */
+    public void post(String path, Object body, String deviceId, IntConsumer onRejected) {
         Trace trace = new Trace(RequestId.generate(), deviceId, path);
         String data;
         try {
@@ -92,7 +98,7 @@ public class IngestClient {
                 .POST(HttpRequest.BodyPublishers.ofString(data))
                 .build();
         trace.at(log.atDebug(), "ingest.sending").log("POST to {}", request.uri());
-        send(request, trace, 1);
+        send(request, trace, 1, onRejected);
     }
 
     /** Correlation fields shared by every log line of one ingest request, across retries. */
@@ -105,7 +111,7 @@ public class IngestClient {
         }
     }
 
-    private void send(HttpRequest request, Trace trace, int attempt) {
+    private void send(HttpRequest request, Trace trace, int attempt, IntConsumer onRejected) {
         long startNs = System.nanoTime();
         client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                 .whenComplete((response, error) -> {
@@ -123,6 +129,9 @@ public class IngestClient {
                                 .addKeyValue("status_code", statusCode)
                                 .addKeyValue("duration_ms", durationMs)
                                 .log("{} rejected with {}: {}", request.uri(), statusCode, response.body());
+                        if (onRejected != null) {
+                            onRejected.accept(statusCode);
+                        }
                         return;
                     }
                     String reason = error != null ? error.toString() : "HTTP " + statusCode;
@@ -151,7 +160,7 @@ public class IngestClient {
                             .log("Request to {} failed ({}), retry in {} ms", request.uri(), reason, delay);
                     retries.schedule(() -> {
                         pendingRetries.decrementAndGet();
-                        send(request, trace, attempt + 1);
+                        send(request, trace, attempt + 1, onRejected);
                     }, delay, TimeUnit.MILLISECONDS);
                 });
     }

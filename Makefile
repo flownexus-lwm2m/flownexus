@@ -119,6 +119,7 @@ test-leshan:
 	$(CONTAINER_RUNTIME) run --rm \
 		-v $(CURDIR)/server/leshan:/src:ro,Z \
 		-v $(CURDIR)/contract/lwm2m-models:/contract/lwm2m-models:ro,Z \
+		-v $(CURDIR)/devtools/test-pki:/devtools/test-pki:ro,Z \
 		-v $(MAVEN_CACHE):/root/.m2 \
 		$(MAVEN_IMAGE) sh -c 'cp -r /src /tmp/leshan && cd /tmp/leshan && mvn -B test'
 

@@ -16,7 +16,8 @@
             "event": "registered",
             "time": "<timestamp>",
             "lifetime": 30,
-            "binding_mode": "U"
+            "binding_mode": "U",
+            "transport_security": "plaintext"
           }
         }
       ]
@@ -34,7 +35,8 @@
             "event": "updated",
             "time": "<timestamp>",
             "lifetime": 30,
-            "binding_mode": "U"
+            "binding_mode": "U",
+            "transport_security": "plaintext"
           }
         }
       ]

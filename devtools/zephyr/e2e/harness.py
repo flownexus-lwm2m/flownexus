@@ -67,6 +67,7 @@ class RunConfig:
     leshan_coap_port: int
     valkey_port: int
     postgres_port: int
+    leshan_coaps_port: int = 0
     timeout: float = 90.0
     poll_interval: float = 0.25
     retain_artifacts: bool = True
@@ -84,6 +85,7 @@ class RunConfig:
             leshan_coap_port=free_udp_port(),
             valkey_port=free_tcp_port(),
             postgres_port=free_tcp_port(),
+            leshan_coaps_port=free_udp_port(),
         )
 
 
@@ -604,6 +606,7 @@ def write_run_metadata(config: RunConfig) -> None:
                     "django": config.django_port,
                     "leshan_http": config.leshan_http_port,
                     "leshan_coap": config.leshan_coap_port,
+                    "leshan_coaps": config.leshan_coaps_port,
                     "valkey": config.valkey_port,
                     "postgres": config.postgres_port,
                 },

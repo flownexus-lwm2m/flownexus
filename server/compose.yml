@@ -240,16 +240,20 @@ services:
         REVISION: ${APP_VERSION:-dev}
     volumes:
       - ${LWM2M_MODELS_HOST_PATH:-./lwm2m-models}:/etc/flownexus/lwm2m-models:ro,z
+      # Test-only PKI by default; never use it outside local development
+      - ${FLOWNEXUS_PKI_HOST_PATH:-../devtools/test-pki/server}:/etc/flownexus/pki:ro,z
     # CRITICAL: UDP port bound directly to host (0.0.0.0) - bypasses nginx
     # This is required for LwM2M CoAP communication
     ports:
-      - "0.0.0.0:5683:5683/udp"      # LwM2M CoAP UDP
+      - "0.0.0.0:5684:5684/udp"      # LwM2M CoAP over DTLS
+      - "0.0.0.0:5683:5683/udp"      # LwM2M plaintext CoAP (local development)
       - "127.0.0.1:8080:8080"         # Leshan REST API (internal only)
     networks:
       - flownexus-network
     environment:
       - DATA_SENDER_URI=http://django:8000
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
+      - FLOWNEXUS_ALLOW_PLAINTEXT_COAP=${FLOWNEXUS_ALLOW_PLAINTEXT_COAP:-true}
       - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
       - FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS=${FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS:-93}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}

@@ -64,6 +64,7 @@
                 <configuration>
                     <systemPropertyVariables>
                         <flownexus.lwm2m.models.dir>${project.basedir}/../../contract/lwm2m-models</flownexus.lwm2m.models.dir>
+                        <flownexus.test.pki.dir>${project.basedir}/../../devtools/test-pki</flownexus.test.pki.dir>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

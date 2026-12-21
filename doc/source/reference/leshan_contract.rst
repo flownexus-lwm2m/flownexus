@@ -57,7 +57,13 @@ with the body ``{"ep": <endpoint>, "event": <event>, "time": <ISO 8601>}``.
 ``Q`` when the client uses queue mode, also for an LwM2M 1.1 client that
 signals it with the ``Q`` parameter. Both fields are optional; Django stores
 them on the endpoint and derives the reachability of the
-:ref:`ref-public-api` from them. Golden file:
+:ref:`ref-public-api` from them. ``registered`` and ``updated`` also carry
+``"transport_security"``: ``"dtls_x509"`` for a registration over DTLS with
+an X.509 client certificate on port ``5684``, ``"plaintext"`` for plaintext
+CoAP on port ``5683`` (see :ref:`sec-device`). If Django answers a
+plaintext ``registered`` or ``updated`` event with HTTP ``403``, Leshan
+removes the registration again and logs ``security.registration_evicted``.
+Golden file:
 ``contract/leshan/ingest/registration_lifecycle.json``.
 
 .. list-table:: Registration Event Handling
@@ -103,8 +109,9 @@ LwM2M Send
 ..........
 
 Leshan posts each LwM2M Send to ``/flownexus/ingest/resource/timestamped``
-with the body ``{"ep": <endpoint>, "val": [{<timestamp>: {"nodes": {<path>:
-<node>}}}]}``. For Queue Mode endpoints, Leshan marks the registration awake
+with the body ``{"ep": <endpoint>, "transport_security": <transport>, "val":
+[{<timestamp>: {"nodes": {<path>: <node>}}}]}``, with ``transport_security``
+as in registration events. For Queue Mode endpoints, Leshan marks the registration awake
 (``PresenceServiceImpl.setAwake``) before forwarding the Send so Django's
 post-ingest Queue Mode hook can dispatch queued operations while the device is
 still reachable. ``val`` has one entry per timestamp. The key is an ISO 8601

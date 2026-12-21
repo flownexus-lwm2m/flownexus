@@ -39,6 +39,7 @@ if [ -z "$runtime" ]; then
     fi
 fi
 
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 django_image="${DJANGO_IMAGE:-localhost/flownexus-django:latest}"
 valkey_image="${VALKEY_IMAGE:-localhost/flownexus-valkey:latest}"
 leshan_image="${LESHAN_IMAGE:-localhost/flownexus-leshan:latest}"
@@ -125,6 +126,7 @@ done
 "$runtime" run -d --name "$leshan" --network "$network" \
     -e DATA_SENDER_URI="http://$django:8000" \
     -e FLOWNEXUS_LESHAN_TOKEN="$leshan_token" \
+    -v "$repo_root/devtools/test-pki/server:/etc/flownexus/pki:ro,z" \
     "$leshan_image" > /dev/null
 django_run() {
     name="$1"
@@ -190,6 +192,7 @@ printf '%s\n' "Checking container healthcheck commands..."
     "SELECT extname FROM pg_extension WHERE extname='timescaledb'" | grep -qx timescaledb
 "$runtime" exec "$valkey" valkey-cli ping | grep -q PONG
 "$runtime" exec "$leshan" curl -fsS http://127.0.0.1:8080/health > /dev/null
+"$runtime" logs "$leshan" 2>&1 | grep '"event":"leshan.started"' | grep -q '"plaintext_coap":false'
 "$runtime" exec "$django" /django/django_start.sh healthcheck
 "$runtime" exec "$celery" /django/django_start.sh worker-healthcheck > /dev/null
 

@@ -8,6 +8,8 @@ COPY server/leshan/pom.xml .
 RUN mvn -B -q dependency:go-offline
 # The tests load the built-in models from ../../contract/lwm2m-models
 COPY contract/lwm2m-models /contract/lwm2m-models
+# The DTLS tests use the committed test-only PKI from ../../devtools/test-pki
+COPY devtools/test-pki /devtools/test-pki
 COPY server/leshan/src ./src
 RUN mvn -B package
 
@@ -24,5 +26,5 @@ RUN apt-get update \
 COPY --from=build /build/target/leshan-svr.jar /app/leshan-svr.jar
 COPY contract/lwm2m-models /app/lwm2m-models
 USER leshan
-EXPOSE 5683/udp 8080
+EXPOSE 5684/udp 5683/udp 8080
 ENTRYPOINT ["java", "-jar", "/app/leshan-svr.jar"]

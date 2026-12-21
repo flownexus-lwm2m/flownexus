@@ -17,12 +17,14 @@ devtools/zephyr/client/build*
 devtools/zephyr/twister-out*
 
 # The Leshan and Django images build from the repository root and copy only
-# pyproject.toml, uv.lock, server/django, server/leshan and contract
+# pyproject.toml, uv.lock, server/django, server/leshan and contract, plus the
+# test-only PKI for the Leshan unit tests
 .git
 .agents
 .ansible
 deploy
 devtools
+!devtools/test-pki
 doc
 flownexus_meta
 utils
