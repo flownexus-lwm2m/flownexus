@@ -189,8 +189,10 @@ private key. It never generates, copies, or deletes these files, so they persist
 across deployments. Restart ``flownexus-leshan`` and reload nginx after
 replacing a certificate.
 
-The playbook also reissues the Let's Encrypt certificate if its host names
-differ from the configured hosts, which drops host names added by hand.
+The playbook also reissues the Let's Encrypt certificate if a configured host is
+missing, or to remove a firmware host that requires client certificates. Host
+names added by hand stay on the certificate, so their DNS records must still
+point to this server.
 
 Leshan publishes the LwM2M ports on IPv4 only; devices must reach the LwM2M
 host over IPv4.
