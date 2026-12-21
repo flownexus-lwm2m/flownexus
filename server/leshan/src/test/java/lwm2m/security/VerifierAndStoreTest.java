@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.security.cert.X509Certificate;
 import java.util.Arrays;
 
 import org.eclipse.californium.scandium.dtls.CertificateMessage;
@@ -39,6 +40,13 @@ class VerifierAndStoreTest {
     @Test
     void acceptsDeploymentDevice() throws Exception {
         assertNull(verify("e2e-dtls-1"));
+    }
+
+    @Test
+    void refusesEmptyTrustStore() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ClientCertificateVerifier(new X509Certificate[0]));
+        assertThrows(IllegalArgumentException.class, () -> new ClientCertificateVerifier(null));
     }
 
     @Test

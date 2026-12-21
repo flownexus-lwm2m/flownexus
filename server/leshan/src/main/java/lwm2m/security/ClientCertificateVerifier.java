@@ -39,7 +39,15 @@ public class ClientCertificateVerifier extends StaticCertificateVerifier {
     static final String CLIENT_AUTH = "1.3.6.1.5.5.7.3.2";
 
     public ClientCertificateVerifier(X509Certificate[] trustAnchors) {
-        super(trustAnchors, null, List.of(CertificateType.X_509));
+        super(requireAnchors(trustAnchors), null, List.of(CertificateType.X_509));
+    }
+
+    /** Scandium trusts every certificate if the array is empty. */
+    private static X509Certificate[] requireAnchors(X509Certificate[] trustAnchors) {
+        if (trustAnchors == null || trustAnchors.length == 0) {
+            throw new IllegalArgumentException("at least one trust anchor is required");
+        }
+        return trustAnchors;
     }
 
     @Override
@@ -74,6 +82,9 @@ public class ClientCertificateVerifier extends StaticCertificateVerifier {
             List<String> eku = leaf.getExtendedKeyUsage();
             if (eku == null || !eku.contains(CLIENT_AUTH)) {
                 return "client certificate lacks clientAuth EKU";
+            }
+            if (leaf.getBasicConstraints() >= 0) {
+                return "client certificate is a CA certificate";
             }
             // Leshan extracts the CN with a regex; a CN-only subject leaves no room for ambiguity.
             List<Rdn> rdns = new LdapName(leaf.getSubjectX500Principal().getName(X500Principal.RFC2253)).getRdns();

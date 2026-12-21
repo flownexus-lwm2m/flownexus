@@ -78,8 +78,11 @@ public final class PemCredentials {
             throw new GeneralSecurityException(role + ".key does not match the leaf of " + role + "-chain.pem");
         }
         List<String> eku = leafEku(leaf);
-        if (eku != null && !eku.contains(SERVER_AUTH)) {
+        if (eku == null || !eku.contains(SERVER_AUTH)) {
             throw new GeneralSecurityException(role + "-chain.pem leaf lacks the serverAuth EKU");
+        }
+        if (leaf.getBasicConstraints() >= 0) {
+            throw new GeneralSecurityException(role + "-chain.pem leaf is a CA certificate");
         }
         try {
             validateChain(chain, roots);

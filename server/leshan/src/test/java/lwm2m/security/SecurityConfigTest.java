@@ -69,6 +69,17 @@ class SecurityConfigTest {
     }
 
     @Test
+    void rejectsServerLeafWithoutServerAuth(@TempDir Path dir) throws Exception {
+        Path device = PKI.resolve("devices/no-client-auth");
+        Files.copy(device.resolve("device.key"), dir.resolve("leshan.key"));
+        Files.copy(device.resolve("device-chain.pem"), dir.resolve("leshan-chain.pem"));
+        Files.copy(PKI.resolve("server/ca-root.pem"), dir.resolve("ca-root.pem"));
+        GeneralSecurityException e = assertThrows(GeneralSecurityException.class,
+                () -> PemCredentials.loadServer(dir, "leshan"));
+        assertTrue(e.getMessage().contains("serverAuth"));
+    }
+
+    @Test
     void rejectsMissingFiles(@TempDir Path dir) {
         assertThrows(NoSuchFileException.class, () -> PemCredentials.loadServer(dir, "leshan"));
     }
