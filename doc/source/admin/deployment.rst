@@ -187,6 +187,16 @@ not private. It never generates, copies, or deletes these files, so they persist
 across deployments. Restart ``flownexus-leshan`` and reload nginx after
 replacing a certificate.
 
+Leshan publishes the LwM2M ports on IPv4 only; devices must reach the LwM2M
+host over IPv4.
+
+**Upgrading an existing deployment:** releases with DTLS disable plaintext CoAP
+and require client certificates on the firmware host by default. Upload the
+server bundle before the first such release. Until every device registers over
+DTLS with a deployment certificate, set ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true``
+and ``FLOWNEXUS_FW_REQUIRE_MTLS=false`` (see :ref:`sec-device-migration`),
+then remove both variables.
+
 .. _admin-manual-deploy:
 
 Manual Deployment and Validation

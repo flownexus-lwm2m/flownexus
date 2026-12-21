@@ -335,7 +335,13 @@ Secrets can be repository secrets or ``production`` environment secrets.
      - variable
      - Set to ``false`` to serve the firmware host without client
        certificates and with the Let's Encrypt certificate
-       (``flownexus_fw_require_mtls``). Default: ``true``.
+       (``flownexus_fw_require_mtls``). Any other value keeps mTLS.
+       Default: ``true``.
+   * - ``FLOWNEXUS_PKI_ROOT_CA``
+     - variable
+     - PEM of the public deployment Root CA certificate (``ca-root.pem``,
+       not a key). The release check verifies the mTLS firmware host against
+       it; without it, the check skips server verification with a warning.
    * - ``FLOWNEXUS_FIRMWARE_RELATIVE_URI``
      - variable
      - Set to ``true`` to leave ``FIRMWARE_BASE_URL`` empty and send relative

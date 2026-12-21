@@ -23,15 +23,18 @@
   changed_when: false
   check_mode: false
 
-- name: Find hosts the certificate does not cover
+- name: Compare the certificate host names with the TLS hosts
+  vars:
+    nginx_tls_covered: "{{ nginx_tls_san.stdout | default('') | regex_findall('DNS:([^,\\s]+)') }}"
   ansible.builtin.set_fact:
-    nginx_tls_missing: >-
-      {{ flownexus_tls_hosts | difference(nginx_tls_san.stdout | default('')
-         | regex_findall('DNS:([^,\s]+)')) }}
+    nginx_tls_missing: "{{ flownexus_tls_hosts | difference(nginx_tls_covered) }}"
+    nginx_tls_extra: "{{ nginx_tls_covered | difference(flownexus_tls_hosts) }}"
 
 # The nginx authenticator needs DNS for all hosts pointing to this server.
-- name: Issue or expand the TLS certificate
-  when: nginx_tls_missing | length > 0
+# Hosts dropped from the list (an mTLS firmware host) are removed, so their
+# DNS no longer has to point here for renewals.
+- name: Issue, expand, or shrink the TLS certificate
+  when: nginx_tls_missing | length > 0 or nginx_tls_extra | length > 0
   become: true
   ansible.builtin.command:
     argv:

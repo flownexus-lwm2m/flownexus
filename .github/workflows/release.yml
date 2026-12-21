@@ -282,6 +282,7 @@ jobs:
       - name: Check the public endpoints
         env:
           FW_REQUIRE_MTLS: ${{ vars.FLOWNEXUS_FW_REQUIRE_MTLS != 'false' }}
+          PKI_ROOT_CA: ${{ vars.FLOWNEXUS_PKI_ROOT_CA }}
         run: |
           check() {
             code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors "$1")
@@ -290,9 +291,18 @@ jobs:
           }
           check "https://${DASHBOARD_HOST}/admin/login/" 200
           if [ "$FW_REQUIRE_MTLS" = true ]; then
-            # The private CA is not in the runner's trust store; this checks that
-            # nginx refuses a request without a client certificate.
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --insecure --retry 5 --retry-all-errors "https://${FW_HOST}/")
+            # nginx must refuse a request without a client certificate. The
+            # public Root CA certificate, if set, also verifies the server.
+            if [ -n "$PKI_ROOT_CA" ]; then
+              ca="${RUNNER_TEMP}/pki-root-ca.pem"
+              printf '%s\n' "$PKI_ROOT_CA" > "$ca"
+              trust="--cacert $ca"
+            else
+              echo "::warning::Set FLOWNEXUS_PKI_ROOT_CA to verify the firmware host certificate"
+              trust="--insecure"
+            fi
+            # shellcheck disable=SC2086
+            code=$(curl -sS -o /dev/null -w '%{http_code}' $trust --retry 5 --retry-all-errors "https://${FW_HOST}/")
             echo "https://${FW_HOST}/ without client certificate -> ${code}"
             [ "$code" = 400 ]
           else

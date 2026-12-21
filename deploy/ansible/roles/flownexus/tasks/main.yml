@@ -25,6 +25,7 @@
 # The PKI is created offline with devtools/pki.py and uploaded by the operator;
 # checked here, before nginx and Leshan use it. Ansible never writes keys.
 - name: Check the deployment PKI
+  become: true
   ansible.builtin.stat:
     path: "{{ flownexus_pki_dir }}/{{ item }}"
   loop: >-
@@ -33,6 +34,7 @@
   register: flownexus_pki_files_stat
 
 - name: Check the deployment PKI directory
+  become: true
   ansible.builtin.stat:
     path: "{{ flownexus_pki_dir }}"
   register: flownexus_pki_dir_stat

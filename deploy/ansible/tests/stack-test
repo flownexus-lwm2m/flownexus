@@ -151,7 +151,7 @@ printf '%s\n' "== check the deployment PKI assertions"
 pki="$work/pki"
 check_pki() {
     (cd "$here/.." && uv run --only-group deploy ansible-playbook -i localhost, \
-        -e "flownexus_pki_dir=$pki" -e "flownexus_user=$(id -un)" \
+        -e "flownexus_pki_dir=$pki" -e "flownexus_user=$(id -un)" -e ansible_become=false \
         -e flownexus_dashboard_host=dashboard.example.test -e flownexus_fw_host=fw.example.test \
         -e flownexus_image_prefix=unused -e flownexus_image_tag=unused \
         -e flownexus_db_password=test-only "$@" tests/check-pki.yml \

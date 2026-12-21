@@ -57,14 +57,16 @@ The dedicated firmware host (``flownexus_fw_host``) restricts HTTPS downloads
 to devices holding a valid certificate from the deployment device PKI:
 
 - **Client certificate verification:** nginx enables mutual TLS (mTLS)
-  (``ssl_verify_client on``) against the deployment Root CA (and Intermediate
-  CA chain). Clients without a valid device certificate fail the TLS handshake
-  and cannot probe or fetch files under ``/binaries/``.
+  (``ssl_verify_client on``, ``ssl_verify_depth 2``) against the deployment
+  Root CA. Devices send their certificate chain (device certificate and
+  Intermediate CA). nginx answers requests without a valid device certificate
+  with HTTP ``400``, so such clients cannot probe or fetch files under
+  ``/binaries/``.
 - **Private server certificate and single credential set:**
   ``flownexus_fw_host`` presents an ECDSA P-256 server certificate signed by
   the same deployment Intermediate CA as Leshan. Devices reuse a single
   credential set (for example one ``sec_tag`` on a Nordic nRF9160 modem
-  containing the Root CA, device certificate, and private key) for both
+  containing the Root CA, device certificate chain, and private key) for both
   Lightweight M2M (LwM2M) Datagram Transport Layer Security (DTLS) and HTTPS
   Firmware Over-the-Air (FOTA) downloads, with no dependency on public CA root
   rotations.
