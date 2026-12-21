@@ -31,7 +31,8 @@ Django's internal HTTP interfaces (see :doc:`/reference/leshan_contract`):
 
 - Contains no application-specific logic; all state, persistence, and workflow
   rules live in Django.
-- Listens on fixed ports ``5683/udp`` (CoAP) and ``8080/tcp`` (command API).
+- Listens on fixed ports ``5684/udp`` (CoAP over DTLS), ``5683/udp`` (plaintext
+  CoAP, only if enabled), and ``8080/tcp`` (command API).
   ``GET /health`` returns HTTP ``200`` when Jetty runs without reading the
   registration store.
 - Raises Californium's ``MAX_RESOURCE_BODY_SIZE`` from 8 KB to 20480 bytes

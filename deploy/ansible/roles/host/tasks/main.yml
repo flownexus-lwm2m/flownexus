@@ -160,7 +160,14 @@
         - { port: "{{ ansible_port | default(22) | string }}", proto: tcp }
         - { port: "80", proto: tcp }
         - { port: "443", proto: tcp }
-        - { port: "5683", proto: udp }
+        - { port: "5684", proto: udp }
+
+    - name: Allow or remove plaintext LwM2M
+      community.general.ufw:
+        rule: allow
+        port: "5683"
+        proto: udp
+        delete: "{{ not (flownexus_allow_plaintext_coap | bool) }}"
 
     - name: Enable the firewall
       community.general.ufw:

@@ -4,9 +4,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-# Render the nginx site for a customer setup (dashboard and firmware only) and
-# for a setup with all four sites, then check each one in an nginx container
-# with a self-signed certificate.
+# Render the nginx site for a customer setup (dashboard and firmware only), for
+# a setup with all four sites, and for an mTLS firmware host, then check each
+# one in an nginx container with a self-signed certificate and the test-only
+# PKI of devtools/test-pki.
 
 set -eu
 
@@ -16,6 +17,7 @@ if [ -z "$runtime" ]; then
 fi
 nginx_image="${NGINX_IMAGE:-docker.io/library/nginx:1.26}"
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+test_pki="$here/../../../devtools/test-pki"
 work=$(mktemp -d)
 container="flownexus-nginx-test-$$"
 https_port="${NGINX_TEST_HTTPS_PORT:-18443}"
@@ -189,6 +191,9 @@ run_case() {
     rm -rf "$root"
     mkdir -p "$cert" "$www/binaries" "$www/static/ui" "$www/landing" "$www/docs/guide" "$root/etc/nginx/conf.d"
     cp "$conf" "$root/etc/nginx/conf.d/default.conf"
+    mkdir -p "$root/etc/nginx/test-pki"
+    cp "$test_pki/server/ca-root.pem" "$test_pki/server/fw.key" "$test_pki/server/fw-chain.pem" "$root/etc/nginx/test-pki/"
+    chmod 644 "$root/etc/nginx/test-pki/fw.key"
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=flownexus-test" \
         -addext "subjectAltName=$san" -keyout "$cert/privkey.pem" \
         -out "$cert/fullchain.pem" 2> /dev/null
@@ -262,9 +267,30 @@ check_observability_proxy() {
     expect_obs POST /ops/select/%2e%2e/insert/jsonline 403
 }
 
+# $1: device set of devtools/test-pki or "none", $2: expected status
+expect_fw_mtls() {
+    set="$1"
+    want="$2"
+    url="https://flownexus-fw:$https_port/binaries/test.bin"
+    if [ "$set" = none ]; then
+        cert_args=""
+    else
+        cert_args="--cert $test_pki/devices/$set/device-chain.pem --key $test_pki/devices/$set/device.key"
+    fi
+    # shellcheck disable=SC2086
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$test_pki/server/ca-root.pem" $cert_args \
+        --resolve "flownexus-fw:$https_port:127.0.0.1" "$url" || true)
+    if [ "$code" != "$want" ]; then
+        printf 'FAIL mTLS %s: got %s, expected %s\n' "$set" "$code" "$want" >&2
+        exit 1
+    fi
+    printf 'ok   mTLS %s -> %s\n' "$set" "$code"
+}
+
 run_case customer \
     flownexus_dashboard_host=dashboard.customer.test \
-    flownexus_fw_host=updates.customer.test
+    flownexus_fw_host=updates.customer.test \
+    flownexus_fw_require_mtls=false
 grep -q 'server_name dashboard.customer.test;' "$work/customer.conf"
 grep -q 'client_max_body_size 2m;' "$work/customer.conf"
 if grep -q 'root /var/www/flownexus/landing\|root /var/www/flownexus/docs' "$work/customer.conf"; then
@@ -290,7 +316,8 @@ run_case all-sites \
     flownexus_fw_host=fw.example.test \
     flownexus_landing_host=example.test \
     '{"flownexus_landing_aliases":["www.example.test"]}' \
-    flownexus_docs_host=docs.example.test
+    flownexus_docs_host=docs.example.test \
+    flownexus_fw_require_mtls=false
 expect "https://example.test:$https_port/" example.test "$https_port" 200
 expect "https://example.test:$https_port/robots.txt" example.test "$https_port" 200
 expect "https://example.test:$https_port/sitemap.xml" example.test "$https_port" 200
@@ -317,5 +344,26 @@ check_api_rate_limit dashboard.example.test
 expect "https://fw.example.test:$https_port/binaries/test.bin" fw.example.test "$https_port" 200
 expect "http://docs.example.test:$http_port/" docs.example.test "$http_port" 301
 check_observability_proxy
+
+run_case fw-mtls \
+    flownexus_dashboard_host=dashboard.mtls.test \
+    flownexus_fw_host=flownexus-fw \
+    flownexus_pki_dir=/etc/nginx/test-pki
+fw_block=$(sed -n '/server_name flownexus-fw;/,/^}/p' "$work/fw-mtls.conf")
+for directive in 'ssl_verify_client on;' 'ssl_verify_depth 2;' 'ssl_buffer_size 1370;' 'gzip off;' \
+    'ssl_client_certificate /etc/nginx/test-pki/ca-root.pem;' 'ssl_certificate     /etc/nginx/test-pki/fw-chain.pem;'; do
+    if ! printf '%s\n' "$fw_block" | grep -qF "$directive"; then
+        printf 'FAIL fw-mtls: missing %s\n' "$directive" >&2
+        exit 1
+    fi
+done
+if printf '%s\n' "$fw_block" | grep -qF 'http2 on;'; then
+    printf '%s\n' "FAIL fw-mtls: HTTP/2 enabled on the firmware host" >&2
+    exit 1
+fi
+expect_fw_mtls e2e-dtls-1 200
+expect_fw_mtls none 400
+expect_fw_mtls untrusted-ca 400
+expect "https://dashboard.mtls.test:$https_port/admin/login/" dashboard.mtls.test "$https_port" 502
 
 printf '%s\n' "nginx tests passed"

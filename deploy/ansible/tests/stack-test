@@ -89,6 +89,13 @@ assert_contains "$rendered/flownexus-timescaledb.container" "MemoryMax=512M"
 assert_contains "$rendered/flownexus-leshan.container" 'Environment="JAVA_TOOL_OPTIONS=-Xms64m -Xmx192m"'
 assert_contains "$rendered/flownexus-leshan.container" "MemoryMax=320M"
 assert_contains "$rendered/flownexus-leshan.container" "SuccessExitStatus=143"
+assert_contains "$rendered/flownexus-leshan.container" "PublishPort=0.0.0.0:5684:5684/udp"
+assert_absent "$rendered/flownexus-leshan.container" "5683"
+assert_contains "$rendered/flownexus-leshan.container" "UserNS=keep-id:uid=10001,gid=10001"
+assert_contains "$rendered/flownexus-leshan.container" "Volume=/home/flownexus/.config/flownexus/pki:/etc/flownexus/pki:ro,z"
+assert_contains "$rendered/flownexus-leshan.container" "Environment=FLOWNEXUS_ALLOW_PLAINTEXT_COAP=false"
+assert_contains "$rendered/django.env" "FLOWNEXUS_ALLOW_PLAINTEXT_COAP=false"
+assert_contains "$rendered/django.env" "FLOWNEXUS_FW_REQUIRE_MTLS=true"
 assert_contains "$rendered/flownexus-django.container" "MemoryMax=384M"
 assert_contains "$rendered/flownexus-celery.container" "MemoryMax=256M"
 assert_contains "$rendered/flownexus-celery-beat.container" "MemoryMax=160M"
@@ -124,6 +131,58 @@ assert_contains "$models/flownexus-leshan.container" "Environment=FLOWNEXUS_LWM2
 for unit in leshan django celery celery-beat; do
     assert_contains "$models/flownexus-${unit}.container" "$models_volume"
 done
+
+printf '%s\n' "== render stack templates with plaintext CoAP and without firmware mTLS"
+legacy="$work/rendered-legacy"
+mkdir -p "$legacy"
+(cd "$here/.." && uv run --only-group deploy ansible-playbook -i localhost, \
+    -e "output_dir=$legacy" \
+    -e "flownexus_allow_plaintext_coap=true" \
+    -e "flownexus_fw_require_mtls=false" \
+    tests/render-stack.yml > "$work/render-legacy.log") \
+    || { cat "$work/render-legacy.log" >&2; exit 1; }
+assert_contains "$legacy/flownexus-leshan.container" "PublishPort=0.0.0.0:5684:5684/udp"
+assert_contains "$legacy/flownexus-leshan.container" "PublishPort=0.0.0.0:5683:5683/udp"
+assert_contains "$legacy/flownexus-leshan.container" "Environment=FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true"
+assert_contains "$legacy/django.env" "FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true"
+assert_contains "$legacy/django.env" "FLOWNEXUS_FW_REQUIRE_MTLS=false"
+
+printf '%s\n' "== check the deployment PKI assertions"
+pki="$work/pki"
+check_pki() {
+    (cd "$here/.." && uv run --only-group deploy ansible-playbook -i localhost, \
+        -e "flownexus_pki_dir=$pki" -e "flownexus_user=$(id -un)" \
+        -e flownexus_dashboard_host=dashboard.example.test -e flownexus_fw_host=fw.example.test \
+        -e flownexus_image_prefix=unused -e flownexus_image_tag=unused \
+        -e flownexus_db_password=test-only "$@" tests/check-pki.yml \
+        > "$work/check-pki.log" 2>&1)
+}
+expect_pki() {
+    want="$1"
+    label="$2"
+    shift 2
+    if check_pki "$@"; then got=pass; else got=fail; fi
+    if [ "$got" != "$want" ]; then
+        cat "$work/check-pki.log" >&2
+        printf 'FAIL PKI check %s: got %s, expected %s\n' "$label" "$got" "$want" >&2
+        exit 1
+    fi
+    printf 'ok   PKI check %s -> %s\n' "$label" "$got"
+}
+expect_pki fail "missing directory"
+install -d -m 700 "$pki"
+cp "$here/../../../devtools/test-pki/server/"* "$pki/"
+chmod 600 "$pki"/*.key
+expect_pki pass "complete bundle"
+chmod 644 "$pki/leshan.key"
+expect_pki fail "readable leshan.key"
+chmod 600 "$pki/leshan.key"
+rm "$pki/fw.key"
+expect_pki fail "missing fw.key with mTLS"
+expect_pki pass "missing fw.key without mTLS" -e flownexus_fw_require_mtls=false
+chmod 755 "$pki"
+expect_pki fail "open directory" -e flownexus_fw_require_mtls=false
+grep -q "export-server-bundle" "$work/check-pki.log" || { printf '%s\n' "FAIL PKI check: no hint" >&2; exit 1; }
 
 printf '%s\n' "== run the customer app tasks with a podman shim"
 make_app() {

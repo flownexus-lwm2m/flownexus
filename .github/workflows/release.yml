@@ -219,6 +219,8 @@ jobs:
           TLS_CERT_NAME: ${{ vars.FLOWNEXUS_TLS_CERT_NAME }}
           LETSENCRYPT_EMAIL: ${{ vars.LETSENCRYPT_EMAIL }}
           FW_RELATIVE_URI: ${{ vars.FLOWNEXUS_FIRMWARE_RELATIVE_URI == 'true' }}
+          ALLOW_PLAINTEXT_COAP: ${{ vars.FLOWNEXUS_ALLOW_PLAINTEXT_COAP == 'true' }}
+          FW_REQUIRE_MTLS: ${{ vars.FLOWNEXUS_FW_REQUIRE_MTLS != 'false' }}
           DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY }}
           DEMO_USER: ${{ vars.FLOWNEXUS_DEMO_USER }}
           CUSTOMER_APPS: ${{ vars.FLOWNEXUS_CUSTOMER_APPS }}
@@ -247,11 +249,15 @@ jobs:
             --arg landing "${GITHUB_WORKSPACE}/utils/landing_page" \
             --arg docs "${GITHUB_WORKSPACE}/doc/build/html" \
             --argjson fw_relative_uri "$FW_RELATIVE_URI" \
+            --argjson allow_plaintext_coap "$ALLOW_PLAINTEXT_COAP" \
+            --argjson fw_require_mtls "$FW_REQUIRE_MTLS" \
             --argjson customer_apps "${CUSTOMER_APPS:-[]}" \
             '{
               flownexus_dashboard_host: $dashboard,
               flownexus_fw_host: $fw,
               flownexus_firmware_relative_uri: $fw_relative_uri,
+              flownexus_allow_plaintext_coap: $allow_plaintext_coap,
+              flownexus_fw_require_mtls: $fw_require_mtls,
               flownexus_landing_host: $landing_host,
               flownexus_landing_aliases: ($landing_aliases | [splits("[,\\s]+") | select(length > 0)]),
               flownexus_docs_host: $docs_host,
@@ -274,6 +280,8 @@ jobs:
             -i "${RUNNER_TEMP}/inventory.yml" -e "@${vars}" --diff site.yml
 
       - name: Check the public endpoints
+        env:
+          FW_REQUIRE_MTLS: ${{ vars.FLOWNEXUS_FW_REQUIRE_MTLS != 'false' }}
         run: |
           check() {
             code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors "$1")
@@ -281,8 +289,16 @@ jobs:
             [ "$code" = "$2" ]
           }
           check "https://${DASHBOARD_HOST}/admin/login/" 200
-          # The firmware host serves files only; TLS must still verify.
-          check "https://${FW_HOST}/" 404
+          if [ "$FW_REQUIRE_MTLS" = true ]; then
+            # The private CA is not in the runner's trust store; this checks that
+            # nginx refuses a request without a client certificate.
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --insecure --retry 5 --retry-all-errors "https://${FW_HOST}/")
+            echo "https://${FW_HOST}/ without client certificate -> ${code}"
+            [ "$code" = 400 ]
+          else
+            # The firmware host serves files only; TLS must still verify.
+            check "https://${FW_HOST}/" 404
+          fi
           if [ -n "$LANDING_HOST" ]; then
             check "https://${LANDING_HOST}/" 200
             for alias in $(printf '%s\n' "$LANDING_ALIASES" | tr ',' ' '); do

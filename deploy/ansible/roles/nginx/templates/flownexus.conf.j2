@@ -6,7 +6,7 @@
 {{ ansible_managed | comment }}
 # Serves:
 #   {{ flownexus_dashboard_host }} - Django dashboard (reverse proxy to uvicorn)
-#   {{ flownexus_fw_host }} - Firmware binaries (IoT-safe TLS, no HTTP/2)
+#   {{ flownexus_fw_host }} - Firmware binaries (IoT-safe TLS, no HTTP/2{{ ', mTLS' if flownexus_fw_require_mtls | bool else '' }})
 {% if flownexus_landing_host %}
 #   {{ flownexus_landing_host }} - Landing page (static HTML)
 {% endif %}
@@ -17,7 +17,7 @@
 #   {{ flownexus_docs_host }} - Documentation (Sphinx HTML)
 {% endif %}
 #
-# nginx handles HTTP/HTTPS only; LwM2M CoAP (5683/udp) goes directly to Leshan.
+# nginx handles HTTP/HTTPS only; LwM2M (5684/udp DTLS, optional 5683/udp) goes directly to Leshan.
 
 map $status $flownexus_log_level {
     ~^5     ERROR;
@@ -214,6 +214,14 @@ server {
     ssl_certificate     {{ flownexus_fw_ssl_certificate }};
     ssl_certificate_key {{ flownexus_fw_ssl_certificate_key }};
     ssl_buffer_size 1370;
+{% if flownexus_fw_require_mtls | bool %}
+
+    # Only devices with a certificate of the deployment PKI may download (mTLS).
+    ssl_client_certificate {{ flownexus_pki_dir }}/ca-root.pem;
+    ssl_verify_client on;
+    ssl_verify_depth 2;
+{% endif %}
+    gzip off;
 
     root {{ flownexus_web_root }};
 

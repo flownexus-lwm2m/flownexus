@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runs the deployment PKI check of the flownexus role; used by tests/stack-test.
+
+- name: Check the deployment PKI
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/flownexus/defaults/main.yml
+  tasks:
+    - name: Run the flownexus role checks
+      ansible.builtin.import_tasks: ../roles/flownexus/tasks/main.yml

@@ -26,7 +26,7 @@
 - name: Find hosts the certificate does not cover
   ansible.builtin.set_fact:
     nginx_tls_missing: >-
-      {{ flownexus_hosts | difference(nginx_tls_san.stdout | default('')
+      {{ flownexus_tls_hosts | difference(nginx_tls_san.stdout | default('')
          | regex_findall('DNS:([^,\s]+)')) }}
 
 # The nginx authenticator needs DNS for all hosts pointing to this server.
@@ -43,7 +43,7 @@
       - --expand
       - "{{ '--email=' ~ flownexus_letsencrypt_email if flownexus_letsencrypt_email else '--register-unsafely-without-email' }}"
       - --cert-name={{ flownexus_tls_cert_name }}
-      - --domains={{ flownexus_hosts | join(',') }}
+      - --domains={{ flownexus_tls_hosts | join(',') }}
   changed_when: true
 
 - name: Create the certbot deploy hook directory

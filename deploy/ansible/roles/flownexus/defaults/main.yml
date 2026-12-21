@@ -27,6 +27,10 @@ flownexus_hosts: >-
        | select | list)
       + flownexus_landing_redirect_hosts) | unique | list }}
 
+# Hosts on the Let's Encrypt certificate; an mTLS firmware host uses the deployment PKI
+flownexus_tls_hosts: >-
+  {{ flownexus_hosts | difference([flownexus_fw_host] if flownexus_fw_require_mtls | bool else []) }}
+
 # Images pulled per release, and the quadlet units in start order
 flownexus_services: [django, valkey, leshan]
 flownexus_units: [timescaledb, valkey, leshan, django, celery, celery-beat]
@@ -45,15 +49,21 @@ flownexus_backup_calendar: "*-*-* 03:00:00"
 flownexus_logs_ops_dir: "{{ flownexus_home }}/logs/ops"
 flownexus_logs_audit_dir: "{{ flownexus_home }}/logs/audit"
 flownexus_config_dir: "{{ flownexus_home }}/.config/flownexus"
+# Server bundle of devtools/pki.py export-server-bundle; kept across deployments
+flownexus_pki_dir: "{{ flownexus_config_dir }}/pki"
 flownexus_state_dir: "{{ flownexus_home }}/.local/state/flownexus"
 
 # TLS: one Let's Encrypt certificate for all enabled hosts
 flownexus_tls_cert_name: "{{ flownexus_dashboard_host }}"
 flownexus_tls_cert_dir: "/etc/letsencrypt/live/{{ flownexus_tls_cert_name }}"
 flownexus_letsencrypt_email: ""
-# Override for a firmware host certificate from a private CA
-flownexus_fw_ssl_certificate: "{{ flownexus_tls_cert_dir }}/fullchain.pem"
-flownexus_fw_ssl_certificate_key: "{{ flownexus_tls_cert_dir }}/privkey.pem"
+# Firmware host certificate: from the deployment PKI with mTLS, else Let's Encrypt
+flownexus_fw_ssl_certificate: >-
+  {{ flownexus_pki_dir ~ '/fw-chain.pem' if flownexus_fw_require_mtls | bool
+     else flownexus_tls_cert_dir ~ '/fullchain.pem' }}
+flownexus_fw_ssl_certificate_key: >-
+  {{ flownexus_pki_dir ~ '/fw.key' if flownexus_fw_require_mtls | bool
+     else flownexus_tls_cert_dir ~ '/privkey.pem' }}
 
 flownexus_manage_firewall: true
 # Swapfile size in MiB (0 disables swapfile management)

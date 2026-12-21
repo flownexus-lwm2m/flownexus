@@ -41,7 +41,8 @@ downloads from ``/var/www/flownexus/binaries``). Leaving the optional
 their nginx server blocks and skips building documentation during release.
 
 Lightweight M2M (LwM2M) Constrained Application Protocol (CoAP) traffic
-(``5683/udp``) goes directly to the Leshan container and bypasses nginx.
+(``5684/udp`` DTLS, optional plaintext ``5683/udp``) goes directly to the
+Leshan container and bypasses nginx.
 
 IoT-Safe Firmware TLS Record Sizing
 ...................................
@@ -56,6 +57,12 @@ sizing up to 16 KB cause the modem to abort downloads with ``NRF_EMSGSIZE``
 (errno 122). HTTP/2 and gzip compression are also disabled on the firmware
 virtual host because HTTP/2 framing can push record sizes over modem limits and
 firmware binaries are not compressible.
+
+By default (``FLOWNEXUS_FW_REQUIRE_MTLS``), the firmware host serves
+``fw-chain.pem`` of the deployment PKI and accepts only clients with a
+certificate signed by the deployment Root CA (``ssl_verify_client on``).
+Requests without one fail with HTTP ``400``. Let's Encrypt then does not
+cover the firmware host, and no DNS name check by certbot applies to it.
 
 See :ref:`lwm2m-fota-uri` for ``FIRMWARE_BASE_URL`` and
 ``FLOWNEXUS_FIRMWARE_RELATIVE_URI``.
@@ -107,7 +114,7 @@ Initial Server Setup
 --------------------
 
 The playbook installs host packages, ``ufw`` firewall rules, directories,
-nginx, Vector, and the Let's Encrypt certificate. A new server requires four
+nginx, Vector, and the Let's Encrypt certificate. A new server requires five
 manual steps:
 
 1. Install Debian 13 and create DNS A records (and AAAA records, if the host
@@ -140,7 +147,8 @@ manual steps:
 
    After verifying key-based login as ``flownexus``, disable SSH password
    authentication and root login manually (see :ref:`sec-ssh-hardening`).
-4. Configure the GitHub variables and secrets (:ref:`ref-config-github`), then
+4. Upload the server bundle of the deployment PKI (see :ref:`admin-pki-bundle`).
+5. Configure the GitHub variables and secrets (:ref:`ref-config-github`), then
    cut a release (:ref:`dev-release-flow`) or run the ``Release`` workflow
    manually with a published ``tag``.
 
@@ -152,6 +160,32 @@ services restart.
 After the first deployment, complete the first-boot checklist in
 :ref:`sec-secrets` (change the default ``admin`` password immediately) and
 verify that ``https://<FLOWNEXUS_DASHBOARD_HOST>/`` serves no debug pages.
+
+.. _admin-pki-bundle:
+
+Deployment PKI Server Bundle
+............................
+
+Leshan and the firmware host need the server bundle of the deployment PKI (see
+:ref:`sec-device-pki`). Create the CA and the server certificates offline, on
+the provisioning station, and copy only the bundle to the host:
+
+.. code-block:: console
+
+   local:~$ uv run devtools/pki.py init-ca --dir ~/flownexus-pki/ca --name <deployment>
+   local:~$ uv run devtools/pki.py issue-server --dir ~/flownexus-pki/ca --role leshan --host <FLOWNEXUS_DASHBOARD_HOST>
+   local:~$ uv run devtools/pki.py issue-server --dir ~/flownexus-pki/ca --role fw --host <FLOWNEXUS_FW_HOST>
+   local:~$ uv run devtools/pki.py export-server-bundle --dir ~/flownexus-pki/ca --out bundle
+   local:~$ ssh flownexus@<DEPLOY_HOST> 'install -d -m 700 ~/.config/flownexus/pki'
+   local:~$ scp bundle/* flownexus@<DEPLOY_HOST>:.config/flownexus/pki/
+   local:~$ ssh flownexus@<DEPLOY_HOST> 'chmod 600 ~/.config/flownexus/pki/*.key'
+
+The bundle holds ``ca-root.pem``, ``leshan.key``, ``leshan-chain.pem``,
+``fw.key``, and ``fw-chain.pem``. The playbook stops with an error if a
+file is missing, not owned by ``flownexus``, or a key or the directory is
+not private. It never generates, copies, or deletes these files, so they persist
+across deployments. Restart ``flownexus-leshan`` and reload nginx after
+replacing a certificate.
 
 .. _admin-manual-deploy:
 

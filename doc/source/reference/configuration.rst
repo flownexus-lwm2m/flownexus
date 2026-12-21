@@ -327,6 +327,15 @@ Secrets can be repository secrets or ``production`` environment secrets.
    * - Name
      - Kind
      - Purpose
+   * - ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP``
+     - variable
+     - Set to ``true`` to also serve plaintext CoAP on ``5683/udp``
+       (``flownexus_allow_plaintext_coap``). Default: ``false``.
+   * - ``FLOWNEXUS_FW_REQUIRE_MTLS``
+     - variable
+     - Set to ``false`` to serve the firmware host without client
+       certificates and with the Let's Encrypt certificate
+       (``flownexus_fw_require_mtls``). Default: ``true``.
    * - ``FLOWNEXUS_FIRMWARE_RELATIVE_URI``
      - variable
      - Set to ``true`` to leave ``FIRMWARE_BASE_URL`` empty and send relative
@@ -478,9 +487,21 @@ overrides for manual inventories.
    * - ``flownexus_customer_apps_dir``
      - ``~/.local/state/flownexus/apps``
      - Checkouts, Containerfile, and merged LwM2M models of the customer apps.
+   * - ``flownexus_pki_dir``
+     - ``~/.config/flownexus/pki``
+     - Host-local server bundle of the deployment PKI (see
+       :ref:`admin-pki-bundle`). The playbook checks it and never writes it.
+   * - ``flownexus_allow_plaintext_coap``
+     - ``false``
+     - ``true`` publishes and opens ``5683/udp`` for plaintext CoAP;
+       ``false`` removes the ``ufw`` rule (see :ref:`sec-device-migration`).
+   * - ``flownexus_fw_require_mtls``
+     - ``true``
+     - Firmware host requires a device certificate of the deployment PKI and
+       serves ``fw-chain.pem``; certbot then skips the firmware host.
    * - ``flownexus_fw_ssl_certificate`` / ``_key``
-     - Shared Let's Encrypt files
-     - Override to serve the firmware host with a private CA certificate.
+     - ``fw-chain.pem`` / ``fw.key`` with mTLS, else Let's Encrypt
+     - Override for another firmware host certificate.
 
 Default PostgreSQL Tuning (2 GB Host)
 .....................................
@@ -522,7 +543,9 @@ host ``vector`` systemd service:
   ``~flownexus/.config/flownexus/db.env``.
 - ``flownexus-valkey``: Valkey Celery broker.
 - ``flownexus-leshan``: Lightweight M2M (LwM2M) server, publishes
-  ``5683/udp``.
+  ``5684/udp`` (DTLS) and, with ``flownexus_allow_plaintext_coap``,
+  ``5683/udp``. It mounts ``flownexus_pki_dir`` read-only and maps the
+  host user to the container user (``UserNS=keep-id:uid=10001``).
 - ``flownexus-django``: Web application (``web`` command of the Django image).
 - ``flownexus-celery``: Celery worker (``worker`` command of the Django image).
 - ``flownexus-celery-beat``: Celery beat scheduler (``beat`` command of the

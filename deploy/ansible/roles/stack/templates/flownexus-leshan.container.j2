@@ -13,7 +13,15 @@ ContainerName=flownexus-leshan
 Image={{ stack_images.leshan }}
 LogDriver=journald
 Network=podman-flownexus-network
+PublishPort=0.0.0.0:5684:5684/udp
+{% if flownexus_allow_plaintext_coap | bool %}
 PublishPort=0.0.0.0:5683:5683/udp
+{% endif %}
+# The host user owns the 0600 PKI files; map it to the image's leshan user.
+UserNS=keep-id:uid=10001,gid=10001
+Volume={{ flownexus_pki_dir }}:/etc/flownexus/pki:ro,z
+Environment=FLOWNEXUS_PKI_DIR=/etc/flownexus/pki
+Environment=FLOWNEXUS_ALLOW_PLAINTEXT_COAP={{ flownexus_allow_plaintext_coap | bool | lower }}
 Environment=DATA_SENDER_URI=http://flownexus-django:8000
 Environment=LOG_LEVEL={{ flownexus_log_level }}
 Environment=FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS={{ flownexus_queue_mode_awake_seconds }}

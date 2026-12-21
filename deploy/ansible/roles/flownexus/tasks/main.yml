@@ -21,3 +21,37 @@
     fail_msg: >-
       flownexus_db_password must not be the default development password 'flownexus'
     quiet: true
+
+# The PKI is created offline with devtools/pki.py and uploaded by the operator;
+# checked here, before nginx and Leshan use it. Ansible never writes keys.
+- name: Check the deployment PKI
+  ansible.builtin.stat:
+    path: "{{ flownexus_pki_dir }}/{{ item }}"
+  loop: >-
+    {{ ['ca-root.pem', 'leshan.key', 'leshan-chain.pem']
+       + (['fw.key', 'fw-chain.pem'] if flownexus_fw_require_mtls | bool else []) }}
+  register: flownexus_pki_files_stat
+
+- name: Check the deployment PKI directory
+  ansible.builtin.stat:
+    path: "{{ flownexus_pki_dir }}"
+  register: flownexus_pki_dir_stat
+
+- name: Require the deployment PKI with private permissions
+  ansible.builtin.assert:
+    that:
+      - flownexus_pki_dir_stat.stat.isdir | default(false)
+      - flownexus_pki_dir_stat.stat.mode | default('0777') in ['0700', '0500']
+      - flownexus_pki_dir_stat.stat.pw_name | default('') == flownexus_user
+      - item.stat.isreg | default(false)
+      - item.stat.pw_name | default('') == flownexus_user
+      - not item.item.endswith('.key') or item.stat.mode in ['0600', '0400']
+    fail_msg: >-
+      {{ flownexus_pki_dir }}/{{ item.item }} is missing or not private. Create the server
+      bundle offline with "uv run devtools/pki.py export-server-bundle --dir <ca dir> --out <bundle>",
+      copy it to {{ flownexus_pki_dir }} owned by {{ flownexus_user }} (directory 0700, keys 0600),
+      and deploy again. See doc/source/admin/deployment.rst.
+    quiet: true
+  loop: "{{ flownexus_pki_files_stat.results }}"
+  loop_control:
+    label: "{{ item.item }}"
