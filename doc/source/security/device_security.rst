@@ -270,8 +270,10 @@ keep field operation and provisioning bounded:
   Revoking a lost or compromised device requires a future server-side endpoint
   denylist or revocation check in Django and Leshan.
 - **No automated certificate renewal:** Device certificates do not expire.
-  Replacing a device key or rotating a compromised Intermediate CA requires
-  reprovisioning affected devices.
+  Replacing a device key requires reprovisioning the device. Without
+  revocation, a compromised Intermediate CA stays trusted until the deployment
+  moves to a new Root CA, which requires reprovisioning every device. Use
+  ``devtools/pki.py issue-intermediate`` only for a planned rollover.
 - **No network bootstrap protocol:** Enrollment runs over a trusted bench or
   factory link (for example via ``AT%KEYGEN`` and ``AT%CMNG`` on an nRF9160).
   LwM2M Bootstrap Server and Enrollment over Secure Transport (EST) are

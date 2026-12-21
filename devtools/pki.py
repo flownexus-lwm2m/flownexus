@@ -24,9 +24,11 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import errno
 import ipaddress
 import os
 import re
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -165,10 +167,11 @@ def issue_server(
     issuer: Issuer, host: str, extra_sans: tuple[str, ...] | list[str] = (), days: int = SERVER_DAYS
 ) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
     sans = [_san(h) for h in dict.fromkeys([host, *extra_sans])]
+    common_name = sans[0].value if isinstance(sans[0], x509.DNSName) else host
     key = generate_key()
     not_after = min(_now() + datetime.timedelta(days=days), issuer.cert.not_valid_after_utc)
     cert = _build(
-        _name(host),
+        _name(common_name),
         key.public_key(),
         issuer,
         issuer.key,
@@ -299,7 +302,12 @@ def write_file(path: Path, data: bytes, *, private: bool, force: bool = False) -
             os.fsync(fh.fileno())
         if not force:
             # Without --force, never replace a file created meanwhile.
-            os.link(tmp, path)
+            try:
+                os.link(tmp, path)
+            except OSError as exc:
+                if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EXDEV):
+                    raise
+                _copy_exclusive(tmp, path, mode)  # vfat/exfat: no hard links
             tmp.unlink()
         else:
             os.replace(tmp, path)
@@ -309,8 +317,19 @@ def write_file(path: Path, data: bytes, *, private: bool, force: bool = False) -
     return path
 
 
+def _copy_exclusive(src: Path, dst: Path, mode: int) -> None:
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(src.read_bytes())
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
 def load_key(path: Path) -> ec.EllipticCurvePrivateKey:
-    key = serialization.load_pem_private_key(path.read_bytes(), password=None)
+    try:
+        key = serialization.load_pem_private_key(path.read_bytes(), password=None)
+    except TypeError as exc:
+        raise PkiError(f"{path}: encrypted keys are not supported") from exc
     if not isinstance(key, ec.EllipticCurvePrivateKey):
         raise PkiError(f"{path}: not an EC private key")
     return key
@@ -357,7 +376,12 @@ def write_intermediate(ca_dir: Path, intermediate: Issuer, force: bool = False) 
 
 
 def rotate_intermediate(ca_dir: Path, name: str, force: bool = False) -> Issuer:
-    """Issue a new Intermediate CA from the (temporarily online) Root CA key."""
+    """Issue a new Intermediate CA from the (temporarily online) Root CA key.
+
+    For planned rollover only: the old Intermediate CA stays trusted because
+    there is no revocation. A compromised Intermediate CA needs a new Root CA
+    and reprovisioning of the fleet.
+    """
     intermediate = create_intermediate_ca(name, load_root(ca_dir))
     write_intermediate(ca_dir, intermediate, force)
     return intermediate
@@ -405,6 +429,10 @@ def export_server_bundle(ca_dir: Path, out_dir: Path, force: bool = False) -> li
         names += [f"{SERVER_DIR}/{role}.key", f"{SERVER_DIR}/{role}-chain.pem"]
     _check_writable([out_dir / Path(n).name for n in names], force)
     make_private_dir(out_dir)
+    if stat.S_IMODE(out_dir.stat().st_mode) & 0o077:
+        print(
+            f"warning: {out_dir} is accessible by group or others; use mode 0700", file=sys.stderr
+        )
     return [
         write_file(
             out_dir / Path(name).name, (ca_dir / name).read_bytes(), private=True, force=force
@@ -424,7 +452,9 @@ def _cmd_init_ca(args: argparse.Namespace) -> None:
 
 def _cmd_issue_intermediate(args: argparse.Namespace) -> None:
     rotate_intermediate(args.dir, args.name, args.force)
-    print(f"New Intermediate CA written to {args.dir}; reprovision devices that embed the old one.")
+    print(f"New Intermediate CA written to {args.dir}.")
+    print("The old Intermediate CA stays trusted (planned rollover only). After a compromise,")
+    print("create a new Root CA with init-ca and reprovision every device.")
 
 
 def _cmd_issue_server(args: argparse.Namespace) -> None:
@@ -476,7 +506,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = add(
         "issue-intermediate",
         _cmd_issue_intermediate,
-        "replace the Intermediate CA (needs the Root CA key online)",
+        "planned Intermediate CA rollover (needs the Root CA key online)",
     )
     p.add_argument("--name", required=True, help="deployment name used in CA subjects")
 

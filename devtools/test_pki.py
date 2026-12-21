@@ -294,3 +294,18 @@ def test_cli_reports_os_errors(tmp_path, capsys):
     args = ["sign-csr", "--dir", str(tmp_path / "ca"), "--csr", str(tmp_path / "missing.csr")]
     assert pki.main([*args, "--out", str(tmp_path / "o.pem")]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_write_without_hard_links(tmp_path, monkeypatch):
+    import errno
+    import os
+
+    def no_link(*_):
+        raise OSError(errno.EPERM, "no hard links")
+
+    monkeypatch.setattr(os, "link", no_link)
+    out = pki.write_file(tmp_path / "k.pem", b"data", private=True)
+    assert out.read_bytes() == b"data" and _mode(out) == 0o600
+    assert not list(tmp_path.glob(".*.tmp"))
+    with pytest.raises(pki.PkiError, match="refusing"):
+        pki.write_file(out, b"x", private=True)
