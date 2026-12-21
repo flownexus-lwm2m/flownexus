@@ -109,6 +109,10 @@ code.literal {
     padding: 0.1em 0.35em;
 }
 
+td code.literal {
+    overflow-wrap: anywhere;
+}
+
 .bd-article li::marker {
     color: var(--pst-color-text-muted);
 }

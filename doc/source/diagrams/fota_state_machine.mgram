@@ -9,11 +9,13 @@ state active : Active {
   state downloading col=1 row=0 : DOWNLOADING
   state downloaded col=1 row=1 : DOWNLOADED
   state updating col=1 row=2 : UPDATING
+  state verifying col=0 row=2 : VERIFYING
 
   transition pending -> uri_sent : 5/0/1 confirmed
   transition uri_sent -> downloading : 5/0/3=1
   transition downloading -> downloaded : 5/0/3=2 | (queue 5/0/2)
   transition downloaded -> updating : 5/0/2 confirmed | / 5/0/3=3
+  transition updating -> verifying : 3/0/3 match
 }
 
 state cancelled row=0 : CANCELLED
@@ -21,6 +23,6 @@ state failed row=1 : FAILED
 state succeeded row=2 : SUCCEEDED
 
 transition start -> pending
-transition updating -> succeeded : 5/0/5=1 or | 3/0/3 match
+transition verifying -> succeeded : 5/0/5=1
 transition active -> cancelled : operator cancel
-transition active -> failed : 5/0/5 (2–9), 3/0/3 mismatch, | cmd error, or 5/0/3=0
+transition active -> failed : 5/0/5 (2–9), 3/0/3 mismatch, | revert, deadline, cmd error, or 5/0/3=0

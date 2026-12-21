@@ -83,6 +83,7 @@ Choose the section that matches your role:
    reference/apis
    reference/leshan_contract
    reference/lwm2m_objects
+   reference/firmware_compatibility
    reference/configuration
    reference/glossary
 

@@ -30,4 +30,7 @@ send leshan -> django : POST /registration
 call django -> leshan : GET /3
 send leshan -> dev : Read /3 (2.05)
 reply leshan -> django : 200 (3/0/3 match)
+divider : VERIFYING
+send dev -> leshan : Send 5/0/5=1
+send leshan -> django : POST timestamped
 divider : SUCCEEDED

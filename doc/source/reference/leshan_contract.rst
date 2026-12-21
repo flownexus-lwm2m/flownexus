@@ -70,10 +70,13 @@ them on the endpoint and derives the reachability of the
    * - ``registered``
      - LwM2M Register; registration time
      - Marks the endpoint registered, reads ``/3`` via ``read_device_object``,
-       and dispatches pending operations.
+       reads ``/5`` via ``read_firmware_object`` for active non-``PENDING``
+       FOTA updates, and dispatches pending operations.
    * - ``updated``
      - LwM2M Update; time of the update
-     - Dispatches pending operations.
+     - Reads ``/5`` for active non-``PENDING`` FOTA updates, retries ``/3``
+       while ``UPDATING``, ``VERIFYING``, or ``DOWNLOADED`` with an
+       ``AMBIGUOUS`` execute, and dispatches pending operations.
    * - ``unregistered``
      - LwM2M De-register or expired registration; Leshan time of the event.
        Includes ``"expired": true`` on lifetime expiry and ``"expired": false``
@@ -101,7 +104,10 @@ LwM2M Send
 
 Leshan posts each LwM2M Send to ``/flownexus/ingest/resource/timestamped``
 with the body ``{"ep": <endpoint>, "val": [{<timestamp>: {"nodes": {<path>:
-<node>}}}]}``. ``val`` has one entry per timestamp. The key is an ISO 8601
+<node>}}}]}``. For Queue Mode endpoints, Leshan marks the registration awake
+(``PresenceServiceImpl.setAwake``) before forwarding the Send so Django's
+post-ingest Queue Mode hook can dispatch queued operations while the device is
+still reachable. ``val`` has one entry per timestamp. The key is an ISO 8601
 timestamp, or ``"null"`` if the device sent no timestamp; Django then uses the
 time of reception. Each node uses the Leshan JSON form of an LwM2M node
 (``kind``, ``id``, ``type``, ``value``, ``values``, ``instances``,
@@ -319,7 +325,8 @@ if the operation is still ``SENDING`` (preserving mid-flight cancellations):
    * - HTTP ``404`` or ``503``
      - ``QUEUED``
      - Does not increment ``transmit_counter``; device is unregistered or
-       sleeping and is dispatched on the next registration or update.
+       sleeping and is dispatched on the next registration, registration
+       update, or LwM2M Send (Queue Mode).
    * - HTTP ``504`` or client read timeout on execute (``NONE``) or FOTA
        ``5/0/1`` write
      - ``AMBIGUOUS``

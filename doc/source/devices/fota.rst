@@ -15,7 +15,8 @@ flownexus implements Firmware Over-the-Air (FOTA) updates over Lightweight M2M
 (LwM2M) Object 5 (Firmware Update) using Pull mode over HTTP or HTTPS. The
 server writes the download link to ``5/0/1`` (Package URI), and the device
 fetches the binary over HTTP(S). Constrained Application Protocol (CoAP)
-block-wise firmware downloads are not supported.
+block-wise firmware downloads are not supported. For firmware breaking changes
+and migration notes, see :doc:`../reference/firmware_compatibility`.
 
 .. _lwm2m-fota-uri:
 
@@ -105,11 +106,15 @@ delivery, sent URIs, and final outcomes.
      - Device reported ``5/0/3=2`` and Django queued ``5/0/2`` Execute.
    * - ``UPDATING``
      - Device confirmed ``5/0/2`` or reported ``5/0/3=3``.
+   * - ``VERIFYING``
+     - Device reported the target version in ``3/0/3`` after reboot and waits
+       for confirmation (``5/0/5=1``).
    * - ``SUCCEEDED``
-     - Device confirmed with ``5/0/5=1`` or post-reboot ``3/0/3`` match.
+     - Device reported both the target ``3/0/3`` version and ``5/0/5=1``.
    * - ``FAILED``
      - Device reported ``5/0/5`` error (``2–9``), ``5/0/3=0`` during download,
-       ``3/0/3`` mismatch, or a FOTA command failed.
+       ``3/0/3`` mismatch or revert, a FOTA command failed, or the status
+       deadline expired.
    * - ``CANCELLED``
      - Operator cancelled the update.
 
@@ -128,24 +133,26 @@ Normal Progression
 5. When the device confirms ``5/0/2`` or reports ``5/0/3=3`` (``UPDATING``),
    status advances to ``UPDATING``, and the device applies the image and
    reboots.
-6. flownexus marks the update ``SUCCEEDED`` through either supported completion
-   path:
-
-   - The device reports ``5/0/5=1`` (``SUCCESS``) while status is ``URI_SENT``,
-     ``DOWNLOADED``, or ``UPDATING`` (ignored in ``PENDING`` and
-     ``DOWNLOADING``).
-   - The device re-registers after reboot, the server reads Object 3 (``/3``),
-     and resource ``3/0/3`` (Firmware Version) matches the uploaded firmware
-     version (case-insensitive, treating ``_`` and ``-`` as equivalent). This
-     path covers Zephyr and MCUboot clients that reset Object 5 on reboot.
+6. After reboot, the device registers and the server reads Object 3 (``/3``).
+   When ``3/0/3`` (Firmware Version) matches the uploaded version
+   (case-insensitive, treating ``_`` and ``-`` as equal), status advances to
+   ``VERIFYING``. ``VERIFYING`` is a server orchestration status, not an
+   LwM2M Object 5 state; it allows devices to run self-tests or wait for
+   acknowledged traffic before confirming an MCUboot test-swap image.
+7. Once the device confirms the image and reports ``5/0/5=1`` (``SUCCESS``)
+   via LwM2M ``Send`` or a server ``GET /5`` read, status advances to
+   ``SUCCEEDED``. If ``5/0/5=1`` arrives while status is ``URI_SENT``,
+   ``DOWNLOADED``, or ``UPDATING`` (for example in an in-place update or if
+   ``Send`` races ahead of ``GET /3``), the server records ``5/0/5=1`` and
+   reads ``/3`` before marking ``SUCCEEDED``.
 
 .. _lwm2m-fota-failures:
 
-Failure Handling, Cancellation, and Timeouts
---------------------------------------------
+Failure Handling, Reconciliation, and Deadlines
+-----------------------------------------------
 
-flownexus marks the update ``FAILED`` and records the reason in three
-device-reported failure cases:
+flownexus marks an active update ``FAILED`` and records the reason in these
+cases:
 
 - The device reports ``5/0/5`` in ``2–9`` once ``5/0/1`` is in flight or
   confirmed (including while status is ``PENDING``). While ``5/0/1`` is still
@@ -153,8 +160,11 @@ device-reported failure cases:
   codes from earlier updates do not abort a new update.
 - The device reports ``5/0/3=0`` (``IDLE``) while status is ``DOWNLOADING``, or
   while status is ``DOWNLOADED`` before ``5/0/2`` is sent.
-- The device reports a mismatched ``3/0/3`` version on the post-reboot ``/3``
-  read.
+- The device reports a mismatched ``3/0/3`` version on a ``/3`` read while
+  ``UPDATING`` or reverts to another version while ``VERIFYING``. If a device
+  reports its pre-update version after ``SUCCEEDED``, flownexus logs a
+  ``fota.reverted_after_success`` warning and audit event.
+- A FOTA command fails, or an active status exceeds its inactivity deadline.
 
 When no update is active, the server still records valid Object 5 reports in
 device history.
@@ -162,6 +172,28 @@ device history.
 An operator can cancel an active update at any time. Cancellation sets status
 to ``CANCELLED`` and aborts pending server commands without altering device
 history.
+
+To recover from dropped device reports and sleeping Queue Mode links, flownexus
+combines three server-side safeguards:
+
+- **Registration reconciliation:** On every registration and registration
+  update of a device with an active non-``PENDING`` update, the server reads
+  ``/5`` to catch missed ``5/0/3=2`` or ``5/0/5=1`` reports. While status is
+  ``UPDATING`` or ``VERIFYING``, registration updates also retry ``GET /3``
+  until the version is verified or confirmed.
+- **Queue Mode Send dispatch:** Incoming LwM2M ``Send`` messages from a Queue
+  Mode device trigger dispatch of queued operations (including ``5/0/2``
+  Execute and configuration writes) while the device is awake. Set
+  ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS`` identically in Django and Leshan (see
+  :ref:`ref-config-env`) to match the fleet's receive window.
+- **Inactivity deadlines:** A periodic Celery beat task
+  (``sweep_fota_deadlines``) enforces per-status deadlines without progress:
+  ``15 min`` for ``URI_SENT``, ``1 h`` for ``DOWNLOADING``, ``DOWNLOADED``, and
+  ``UPDATING``, and ``24 h`` for ``VERIFYING`` (``PENDING`` has no deadline).
+  For Queue Mode devices, each deadline is at least ``2 × lifetime`` so
+  long-sleep devices get wake-ups for reconciliation first. At expiry, the
+  server performs a final ``/5`` or ``/3`` read and marks the update ``FAILED``
+  if it does not advance.
 
 Command errors and timeouts during FOTA follow :ref:`ref-command-mapping`:
 offline or sleeping devices keep ``5/0/1`` and ``5/0/2`` queued without burning

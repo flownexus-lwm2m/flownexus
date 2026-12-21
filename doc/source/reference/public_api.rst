@@ -209,7 +209,8 @@ derives it from the registration data that Leshan forwards (see
 - ``offline``: the endpoint is not registered, or its last registration or
   update is older than its lifetime plus 60 s.
 - ``sleeping``: the endpoint uses queue mode (``Q`` in ``binding_mode``)
-  and sent nothing in the last 93 s.
+  and sent nothing within the configured awake window
+  (``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS``, default 93 s).
 - ``online``: all other registered endpoints.
 
 Without lifetime and binding mode (registrations from an older Leshan) the
@@ -223,8 +224,8 @@ Operations
 
 ``write`` and ``execute`` return ``202`` with the queued operation. Django
 sends it at once to a registered endpoint. A sleeping endpoint gets it on its
-next registration or update (see :ref:`ref-leshan-contract`). Poll
-``operations/{id}/`` for ``status``:
+next registration, registration update, or LwM2M Send (see
+:ref:`ref-leshan-contract`). Poll ``operations/{id}/`` for ``status``:
 
 - ``queued``: waits for delivery.
 - ``sending``: Leshan sends it now.

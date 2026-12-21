@@ -124,6 +124,11 @@ Django and Celery
      - ``15``
      - Minimum interval between ``site.<id>.summary`` events. The Overview
        refreshes its aggregates on this topic instead of on every data change.
+   * - ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS``
+     - ``93``
+     - Queue Mode awake window in seconds used for reachability (minimum ``1``).
+       Set the same value on Leshan so sleeping devices return ``503`` instead
+       of timing out.
    * - ``FLOWNEXUS_REACHABILITY_SWEEP_SECONDS``
      - ``30``
      - Interval of the Celery beat reachability sweep. Each sweep checks a
@@ -135,6 +140,27 @@ Django and Celery
        endpoint count per fleet state and per firmware version of every active
        site. The Overview charts *Online rate* and *Firmware versions → Over
        time* read these snapshots; TimescaleDB drops them after 90 days.
+   * - ``FLOWNEXUS_FOTA_DEADLINE_SWEEP_SECONDS``
+     - ``60``
+     - Interval in seconds of the Celery beat FOTA deadline sweep
+       (``sweep_fota_deadlines``).
+   * - ``FLOWNEXUS_FOTA_TIMEOUT_URI_SENT_SECONDS``
+     - ``900``
+     - Base inactivity deadline in seconds for ``URI_SENT``. Queue Mode devices
+       use at least ``2 × lifetime`` for all five ``FLOWNEXUS_FOTA_TIMEOUT_*``
+       deadlines.
+   * - ``FLOWNEXUS_FOTA_TIMEOUT_DOWNLOADING_SECONDS``
+     - ``3600``
+     - Base inactivity deadline in seconds for ``DOWNLOADING``.
+   * - ``FLOWNEXUS_FOTA_TIMEOUT_DOWNLOADED_SECONDS``
+     - ``3600``
+     - Base inactivity deadline in seconds for ``DOWNLOADED``.
+   * - ``FLOWNEXUS_FOTA_TIMEOUT_UPDATING_SECONDS``
+     - ``3600``
+     - Base inactivity deadline in seconds for ``UPDATING``.
+   * - ``FLOWNEXUS_FOTA_TIMEOUT_VERIFYING_SECONDS``
+     - ``86400``
+     - Base inactivity deadline in seconds for ``VERIFYING``.
    * - ``FLOWNEXUS_DEMO_USER``
      - Empty
      - Username of the read-only visitor account. When set, the login page
@@ -176,6 +202,11 @@ Leshan and Development Tooling
    * - ``LOG_LEVEL``
      - ``INFO``
      - Log level for the ``lwm2m`` logger in Leshan.
+   * - ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS``
+     - ``93``
+     - Queue Mode client awake window in seconds configured on Leshan's
+       ``StaticClientAwakeTimeProvider`` (minimum ``1``). Match Django's
+       ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS``.
    * - ``FLOWNEXUS_LWM2M_MODELS_DIR``
      - Empty
      - Directory of custom OMA object model XML files that Leshan loads in
@@ -401,6 +432,10 @@ overrides for manual inventories.
    * - ``flownexus_log_level``
      - ``INFO``
      - ``LOG_LEVEL`` written to ``django.env`` and Leshan.
+   * - ``flownexus_queue_mode_awake_seconds``
+     - ``93``
+     - ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS`` written to ``django.env`` and
+       Leshan.
    * - ``flownexus_lwm2m_models_host_path``
      - Empty
      - Host directory of custom OMA object model XML files. When set, the
@@ -466,7 +501,8 @@ host ``vector`` systemd service:
 - ``flownexus-django``: Web application (``web`` command of the Django image).
 - ``flownexus-celery``: Celery worker (``worker`` command of the Django image).
 - ``flownexus-celery-beat``: Celery beat scheduler (``beat`` command of the
-  Django image), running the reachability sweep.
+  Django image), running the reachability sweep, fleet snapshots, and FOTA
+  deadline sweep.
 - ``flownexus-victorialogs-ops``: Operational log store on ``127.0.0.1:9428``
   (90-day retention, 2 GiB cap).
 - ``flownexus-victorialogs-audit``: Security audit log store on
