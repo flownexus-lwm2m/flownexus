@@ -95,11 +95,13 @@ class DtlsContext:
         self.device.logs.wait_for(re.escape(f"write 3/0/14={value}"), timeout=self.config.timeout)
         assert self.wait_operation(operation["id"], {"confirmed"})["status"] == "confirmed"
 
-    def start_device(self, name: str, pki_set: str, plaintext: bool = False) -> ZephyrDevice:
+    def start_device(self, name: str, pki_set: str | None, plaintext: bool = False) -> ZephyrDevice:
         binary = _plain_binary() if plaintext else _dtls_binary()
+        if not binary.is_file() and plaintext and os.getenv("FLOWNEXUS_ZEPHYR_BINARY"):
+            pytest.fail(f"FLOWNEXUS_ZEPHYR_BINARY does not exist: {binary}")
         if not binary.is_file():
             pytest.skip(f"Missing native_sim binary (run make build-native_sim): {binary}")
-        arguments = () if plaintext else (f"--pki-set={pki_set}",)
+        arguments = () if plaintext or pki_set is None else (f"--pki-set={pki_set}",)
         return start_zephyr(
             self.supervisor, self.config, binary=binary, arguments=arguments, name=name
         )
@@ -190,14 +192,21 @@ def test_plaintext_registration_of_dtls_endpoint_is_rejected(dtls: DtlsContext) 
     dtls.send_and_check(23.25)
 
 
-def test_ip_literal_dtls_server_is_refused(dtls: DtlsContext) -> None:
-    """The engine skips the server certificate check for IP literals, so the app refuses them."""
-    device = dtls.start_device("zephyr-ip-literal", ENDPOINT)
+@pytest.mark.parametrize(
+    "prefix", ["coaps://127.0.0.1", "coaps://user@127.0.0.1", "coap://localhost"]
+)
+def test_unverifiable_dtls_server_is_refused(dtls: DtlsContext, prefix: str) -> None:
+    """The engine skips the server certificate check for IP literals, so the app refuses them.
+
+    It would also register in cleartext with a coap:// URI. No --pki-set: this also covers
+    startup with the default set.
+    """
+    device = dtls.start_device("zephyr-unverifiable", None)
     try:
-        server = f"coaps://127.0.0.1:{dtls.config.leshan_coaps_port}"
+        server = f"{prefix}:{dtls.config.leshan_coaps_port}"
         device.shell.command(ShellContract.start(ENDPOINT, server), check=False)
-        device.logs.wait_for(r"DTLS server URI needs a host name", timeout=dtls.config.timeout)
-        assert "RD Client started" not in "\n".join(_drain(device.logs))
+        device.logs.wait_for(r"DTLS server URI needs coaps://", timeout=dtls.config.timeout)
+        assert "Start LWM2M Client" not in "\n".join(_drain(device.logs))
     finally:
         device.shell.close()
         device.process.stop()

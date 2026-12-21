@@ -15,8 +15,10 @@
 #endif
 #include <zephyr/net/conn_mgr_connectivity.h>
 #include <zephyr/net/conn_mgr_monitor.h>
+#include <zephyr/net/http/parser_url.h>
 #include <zephyr/net/lwm2m.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/net_ip.h>
 #include <zephyr/random/random.h>
 #include <zephyr/sys/util.h>
 
@@ -108,30 +110,36 @@ static void l4_event_handler(struct net_mgmt_event_callback *cb, uint64_t event,
 
 #if defined(CONFIG_LWM2M_DTLS_SUPPORT)
 /* The engine verifies the server certificate only for a host name, not an IP literal. */
-static bool server_uri_has_ip_host(void)
+static bool server_uri_is_verifiable(void)
 {
+	struct http_parser_url url;
+	struct net_sockaddr addr;
 	char uri[256];
 	const char *host;
-	size_t len;
+	size_t host_len;
 
 	if (lwm2m_get_string(&LWM2M_OBJ(0, 0, 0), uri, sizeof(uri)) < 0) {
 		return false;
 	}
-	host = strstr(uri, "://");
-	host = host != NULL ? host + 3 : uri;
-	if (*host == '[') {
-		return true;
+	http_parser_url_init(&url);
+	if (http_parser_parse_url(uri, strlen(uri), 0, &url) != 0 ||
+	    (url.field_set & BIT(UF_HOST)) == 0) {
+		return false;
 	}
-	len = strcspn(host, ":/");
-	return len > 0 && strspn(host, "0123456789.") == len;
+	if (strncmp(uri, "coaps://", strlen("coaps://")) != 0) {
+		return false;
+	}
+	host = &uri[url.field_data[UF_HOST].off];
+	host_len = url.field_data[UF_HOST].len;
+	return !net_ipaddr_parse(host, host_len, &addr);
 }
 #endif
 
 int app_lwm2m_start(const char *endpoint, uint32_t rng_skip)
 {
 #if defined(CONFIG_LWM2M_DTLS_SUPPORT)
-	if (server_uri_has_ip_host()) {
-		LOG_ERR("DTLS server URI needs a host name, not an IP address");
+	if (!server_uri_is_verifiable()) {
+		LOG_ERR("DTLS server URI needs coaps:// and a host name, not an IP address");
 		return -EINVAL;
 	}
 #endif
@@ -217,8 +225,6 @@ int main(void)
 	if (ret < 0) {
 		return ret;
 	}
-#elif defined(CONFIG_LWM2M_DTLS_SUPPORT)
-	client_ctx.tls_tag = CONFIG_LWM2M_APP_TLS_TAG;
 #endif
 
 	if (IS_ENABLED(CONFIG_LWM2M_APP_AUTOSTART)) {

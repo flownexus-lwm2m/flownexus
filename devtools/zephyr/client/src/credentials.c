@@ -98,7 +98,7 @@ static const struct cred_set cred_sets[] = {
 	CRED_SET("untrusted-server", untrusted_server),
 };
 
-static char *pki_set_name = "e2e-dtls-1";
+static char *pki_set_name;
 static const struct cred_set *active_set;
 
 static void add_pki_set_option(void)
@@ -150,6 +150,10 @@ static int load_lwm2m_credentials(struct lwm2m_ctx *ctx)
 
 int app_credentials_init(struct lwm2m_ctx *ctx)
 {
+	/* native_sim resets option variables to NULL when the option is absent */
+	if (pki_set_name == NULL) {
+		pki_set_name = "e2e-dtls-1";
+	}
 	for (size_t i = 0; i < ARRAY_SIZE(cred_sets); i++) {
 		if (strcmp(cred_sets[i].name, pki_set_name) == 0) {
 			active_set = &cred_sets[i];

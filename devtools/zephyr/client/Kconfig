@@ -12,7 +12,7 @@ config LWM2M_APP_ID
 
 config LWM2M_APP_SERVER
 	string "LwM2M server URI"
-	default "coaps://127.0.0.1:5684" if LWM2M_DTLS_SUPPORT
+	default "coaps://localhost:5684" if LWM2M_DTLS_SUPPORT
 	default "coap://127.0.0.1:5683"
 	help
 	  Initial Security object server URI (0/0/0). "flownexus start"

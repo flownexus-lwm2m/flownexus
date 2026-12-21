@@ -31,7 +31,7 @@ DEFAULT_TIMESCALEDB_IMAGE = (
 TEST_PKI_SERVER_DIR = "devtools/test-pki/server"
 DEFAULT_NGINX_IMAGE = (
     "docker.io/library/nginx:1.26"
-    "@sha256:c8042489f41ddaf05b7dfbe1e32d5227f94f1b002aca8e3b7b9c9d0cee6b0fed"
+    "@sha256:41b194461e4bae16f9b25d68b0976ed4735b89ca625c89aad88e1c1c3b7e8860"
 )
 FW_HOST = "localhost"
 VALKEY_IMAGE = (
