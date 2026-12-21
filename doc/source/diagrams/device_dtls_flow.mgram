@@ -1,0 +1,23 @@
+sequence
+size medium
+
+participant rogue : Plaintext Peer | :5683/udp
+participant dev : LwM2M Device | :5684/udp
+participant leshan : Leshan
+participant django : Django
+
+call dev -> leshan : DTLS 1.2 + X.509 + CID
+note over=leshan : verifies Root CA + clientAuth
+reply leshan -> dev : Server cert + CID
+call dev -> leshan : Register ep=<id>
+note over=leshan : CN == ep, else 4.03
+send leshan -> django : registered (dtls_x509)
+reply leshan -> dev : 2.01 Created
+
+delay : Queue Mode sleep (NAT port changes)
+send dev -> leshan : Send / Update | CID, new port
+note over=leshan : resumes by CID, no handshake
+
+divider : dual-port mode (5683/udp open)
+send rogue -> leshan : Plaintext Register | ep=<id>
+note over=leshan,django : rejected live (4.03) or evicted | on Django 403 downgrade check

@@ -365,6 +365,7 @@ class UdpRelay:
     The upstream then sees the client at a new address, as after a NAT rebinding.
     ``content_types`` counts the DTLS record type of each client datagram since
     the last rebind (22: handshake, 23: application data, 25: data with a CID).
+    ``largest_downlink`` is the size of the largest upstream datagram.
     """
 
     def __init__(self, upstream: tuple[str, int]) -> None:
@@ -377,6 +378,7 @@ class UdpRelay:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self.content_types: Counter[int] = Counter()
+        self.largest_downlink = 0
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -423,6 +425,7 @@ class UdpRelay:
                         self._count(data)
                         self._out.sendto(data, self._upstream)
                     elif sock is self._out and self._client is not None:
+                        self.largest_downlink = max(self.largest_downlink, len(data))
                         self._listen.sendto(data, self._client)
 
     def close(self) -> None:

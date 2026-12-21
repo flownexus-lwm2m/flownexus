@@ -108,13 +108,11 @@ Verify these credentials and secret files on a production host (see
   ``~flownexus/.config/flownexus/env`` (mode ``0600``) and does not pass this
   file to Leshan. Override or rotate it through the ``DJANGO_SECRET_KEY``
   deployment secret.
-- **Device PKI server certificates:** Store the Leshan DTLS server key and
-  certificate, the firmware-host TLS key and certificate, and the deployment
-  Root CA public certificate under ``~flownexus/.config/flownexus/pki/``
-  (directory mode ``0700``, private keys mode ``0600``). Keep this directory
-  host-local across deployments like ``leshan.env`` and ``db.env``, never in
-  Git or GitHub repository secrets. Keep the Root CA private key offline (see
-  :ref:`sec-device-pki`).
+- **Device PKI server bundle:** Store the exported server bundle under
+  ``~flownexus/.config/flownexus/pki/`` (directory mode ``0700``, private keys
+  mode ``0600``), host-local across deployments like ``leshan.env`` and
+  ``db.env``, never in Git or GitHub repository secrets. Keep CA private keys
+  off the host (see :ref:`admin-pki-bundle` and :ref:`sec-device-pki`).
 
 .. _sec-ssh-hardening:
 

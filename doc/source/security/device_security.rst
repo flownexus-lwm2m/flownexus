@@ -93,23 +93,21 @@ Key Custody Rules
 
 Separate private key storage by trust role:
 
-- Keep the Root CA private key offline, away from the production server,
+- Keep the Root CA private key offline, away from the production host,
   provisioning host, and CI pipelines.
 - Keep the Intermediate CA private key on the dedicated provisioning station,
-  never on the production server or in GitHub repository secrets. Operators
-  can store both CA keys in a Hardware Security Module (HSM) to retain full
-  control over device enrollment (see :ref:`sec-key-ownership`).
-- Deploy only the Leshan server key, firmware-host server key, server
-  certificate chains, and Root CA public certificate to the production host
-  under ``~flownexus/.config/flownexus/pki/`` (directory mode ``0700``, private
-  keys mode ``0600``; see :ref:`sec-secrets`). Keep this directory host-local
-  across deployments (like ``leshan.env`` and ``db.env``) and never store PKI
-  keys in Git or GitHub repository secrets.
+  never on the production host or in GitHub repository secrets. Operators can
+  store both CA keys in a Hardware Security Module (HSM) to retain full control
+  over device enrollment (see :ref:`sec-key-ownership`).
+- Deploy only the exported server bundle (server keys, certificate chains, and
+  public CA certificates) to the production host (see :ref:`admin-pki-bundle`
+  and :ref:`sec-secrets`), never in Git or GitHub repository secrets.
 - For development or bench testing, keep CA keys in a local directory outside
   the repository (mode ``0700``/``0600``). Unit tests of ``devtools/pki.py``
-  generate ephemeral certificates; Leshan tests, compose, E2E, and the
-  native_sim client use the committed test-only PKI in ``devtools/test-pki/``,
-  which must never be used outside local development and CI.
+  generate ephemeral certificates; Leshan tests, compose, End-to-End (E2E)
+  tests, and the ``native_sim`` client use the committed test-only PKI in
+  ``devtools/test-pki/``, which must never be used outside local development
+  and CI.
 - Keep firmware image signing keys completely separate from this PKI (see
   :ref:`sec-fw-signing`).
 
@@ -119,94 +117,69 @@ DTLS Transport and Identity Binding
 -----------------------------------
 
 Production LwM2M traffic runs over Constrained Application Protocol (CoAP)
-with DTLS 1.2 on port ``5684/udp``:
+with DTLS 1.2 on port ``5684/udp`` using mutual ECDSA P-256 authentication.
 
-- **Mutual X.509 authentication:** Both Leshan and the device present ECDSA
-  P-256 certificate chains signed by the deployment Intermediate CA.
+.. mgram:: ../diagrams/device_dtls_flow.mgram
+   :caption: DTLS 1.2 registration, CN-to-endpoint binding, CID resumption after a NAT port change, and dual-port downgrade rejection
+
+Leshan and Zephyr clients enforce four transport constraints:
+
 - **Cipher suites:** Use ``TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8`` or
-  ``TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256``, supported by Eclipse
-  Californium in Leshan, Mbed TLS, and constrained cellular modems such as the
-  Nordic nRF9160.
+  ``TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`` (both supported by Eclipse
+  Californium in Leshan and Mbed TLS). The Nordic nRF9160 modem supports only
+  the GCM suite.
+- **Datagram size:** Leshan keeps DTLS datagrams below 1 kB to match the
+  nRF9160 modem limit (no IP fragmentation); larger CoAP payloads use
+  block-wise transfer.
 - **DTLS Connection ID (CID):** Enable RFC 9146 Connection ID on Leshan and
-  the Zephyr client. Cellular Long-Term Evolution for Machines (LTE-M) and
-  Narrowband IoT (NB-IoT) Network Address Translation (NAT) gateways frequently
-  reassign device source ports during Queue Mode sleep intervals; CID lets both
-  peers resume the existing DTLS session without a full handshake.
-
-Endpoint Authorization
-......................
-
-Leshan binds each DTLS session to one :term:`Endpoint` identity during
-registration:
-
-1. Leshan verifies the device certificate chain up to the deployment Root CA
-   and requires the ``clientAuth`` Extended Key Usage.
-2. Leshan extracts the leaf certificate Common Name (CN) and compares it
-   verbatim against the LwM2M ``ep`` registration query parameter.
-3. If the chain is untrusted or ``CN`` does not equal ``ep``, Leshan rejects
-   the handshake or returns CoAP ``4.03 Forbidden`` and forwards nothing to
-   Django.
-
-Use a hardware-derived, globally unique endpoint name such as
-``urn:imei:<15-digit-imei>`` so the provisioning station can verify the
-endpoint identity directly against the modem International Mobile Equipment
-Identity (IMEI).
+  the Zephyr client so cellular Long-Term Evolution for Machines (LTE-M) and
+  Narrowband IoT (NB-IoT) devices resume sessions after Network Address
+  Translation (NAT) source-port changes during Queue Mode sleep without a full
+  handshake.
+- **Endpoint binding:** Leshan verifies the device certificate chain to the
+  deployment Root CA, requires the ``clientAuth`` Extended Key Usage, and
+  compares the leaf Common Name (CN) verbatim against the LwM2M ``ep``
+  registration parameter. Untrusted chains or ``CN`` mismatches fail the
+  handshake or return CoAP ``4.03 Forbidden`` and forward nothing to Django.
+  Use a hardware-derived, globally unique endpoint name such as
+  ``urn:imei:<15-digit-imei>`` so the provisioning station can verify it
+  against the modem International Mobile Equipment Identity (IMEI).
 
 .. _sec-device-provisioning:
 
 Device Provisioning and Reference Clients
 -----------------------------------------
 
-Factory or bench provisioning generates the device key pair on-device whenever
-the target System-on-Chip (SoC), cellular modem, or secure element supports
-it, so the private key never exists on the provisioning host.
+Whenever the target System-on-Chip (SoC), cellular modem, or secure element
+supports on-device key generation, generate the ECDSA P-256 key pair inside
+hardware so the private key never exists on the provisioning host:
 
-The generic enrollment contract applies to any Zephyr target:
-
-1. Determine a hardware-derived, globally unique endpoint name (for example
-   ``urn:imei:<15-digit-imei>``).
-2. Generate an ECDSA P-256 key pair on the device and export a PKCS#10
-   Certificate Signing Request (CSR) with ``CN=<endpoint>``.
-3. Verify the CSR subject format on the provisioning station and sign it with
-   the Intermediate CA using the device client profile (``clientAuth``,
-   ``NotAfter=99991231235959Z``).
-4. Install the signed device certificate (and Intermediate CA certificate if
-   required for full-chain presentation) plus the deployment Root CA
-   certificate onto the device.
-5. Boot the Zephyr application configured for ``5684/udp``, verify registration
-   in the fleet UI, and confirm that the device can download a test image over
-   mutual TLS (mTLS).
-
-Because Leshan and the firmware download host both use server certificates
-signed by the same deployment Intermediate CA, devices reuse one credential
-set (Root CA, device certificate, and private key) for both LwM2M DTLS and
-HTTPS Firmware Over-the-Air (FOTA) downloads (see :ref:`sec-fw-mtls`).
+- Form a unique endpoint name (for example ``urn:imei:<15-digit-imei>``) and
+  export a PKCS#10 Certificate Signing Request (CSR) with ``CN=<endpoint>``.
+- Verify the CSR subject on the provisioning station and sign it with the
+  Intermediate CA (``clientAuth``, ``NotAfter=99991231235959Z``).
+- Install the signed device certificate chain (leaf plus Intermediate CA) and
+  the deployment Root CA onto the device. Because Leshan and the firmware
+  download host share the same Intermediate CA, devices reuse this single
+  credential set for both LwM2M DTLS and HTTPS Firmware Over-the-Air (FOTA)
+  downloads (see :ref:`sec-fw-mtls`).
 
 Example: Nordic nRF9160
 .......................
 
-As a hardware example, the `Waterlevel Monitor`_ repository implements
-on-device certificate handling for the Nordic nRF9160 modem (modem firmware
-v1.3.0 or newer for ``AT%KEYGEN``) over a trusted local link to the
-provisioning station:
+The `Waterlevel Monitor`_ repository implements on-device provisioning for the
+Nordic nRF9160 modem (modem firmware v1.3.0 or newer for ``AT%KEYGEN``) over a
+trusted local link:
 
 .. mgram:: ../diagrams/device_provisioning_ceremony.mgram
    :caption: Example bench provisioning ceremony on a Nordic nRF9160 with on-device key generation and CSR signing
 
-1. Read the modem IMEI with ``AT+CGSN`` and form ``urn:imei:<15-digit-imei>``.
-2. Generate the ECDSA P-256 key pair and PKCS#10 CSR inside the modem on a
-   dedicated ``sec_tag``:
-
-   .. code-block:: text
-
-      AT%KEYGEN=<sec_tag>,2,0,"CN=urn:imei:123456789012345"
-
-   The modem stores the private key internally and returns only the CSR.
-3. Sign the CSR with the Intermediate CA and write the device certificate
-   (plus the Intermediate CA if needed) and the deployment Root CA into the
-   same ``sec_tag`` using ``AT%CMNG``.
-4. Configure the Zephyr client with ``CONFIG_MODEM_KEY_MGMT=y`` so the modem
-   offloads both LwM2M DTLS and HTTPS FOTA using that single ``sec_tag``.
+Read the IMEI with ``AT+CGSN``, generate the key pair and CSR on a dedicated
+``sec_tag`` with ``AT%KEYGEN=<sec_tag>,2,0,"CN=urn:imei:<15-digit-imei>"``,
+sign the CSR with the Intermediate CA, and write the device chain and Root CA
+into the same ``sec_tag`` via ``AT%CMNG``. With ``CONFIG_MODEM_KEY_MGMT=y``,
+the modem offloads both LwM2M DTLS and HTTPS FOTA using that single
+``sec_tag``.
 
 Zephyr Client Configuration and ``native_sim``
 ..............................................
@@ -237,16 +210,15 @@ rejects TLS handshakes without a matching ``server_name``.
 
 Within the flownexus repository, the ``native_sim`` reference client
 (``devtools/zephyr/client``) exercises this flow in software with Mbed TLS
-using ``devtools/zephyr/client/overlay-dtls.conf`` for local development and
-automated End-to-End (E2E) tests. That build compiles in the credential sets of
-the test-only PKI (``devtools/test-pki/devices``) and selects one with the
-``--pki-set=<set>`` command line option (default ``e2e-dtls-1``).
-``devtools/zephyr/e2e/test_dtls.py`` covers registration with CID, Send and
-downlink over DTLS, a CID session across a client source port change, the
-rejected plaintext hijack, rejected device credentials, a device that rejects
-an untrusted server, and FOTA over mutual TLS (mTLS). Hardware-specific credential storage (such
-as nRF9160 ``sec_tag`` management) belongs in the device firmware repository
-(for example `Waterlevel Monitor`_).
+using ``devtools/zephyr/client/overlay-dtls.conf``. That build compiles in the
+credential sets of ``devtools/test-pki/devices`` and selects one via
+``--pki-set=<set>`` (default ``e2e-dtls-1``).
+``devtools/zephyr/e2e/test_dtls.py`` verifies CID registration, Send and
+downlink over DTLS, CID continuity across a client source-port change,
+rejected plaintext hijacking, rejected device credentials, untrusted server
+rejection, and FOTA over mutual TLS (mTLS). Hardware-specific credential
+storage (such as nRF9160 ``sec_tag`` management) belongs in the device
+firmware repository (for example `Waterlevel Monitor`_).
 
 .. _sec-device-migration:
 
@@ -254,36 +226,36 @@ Plaintext Opt-In, Demo Mode, and Migration
 ------------------------------------------
 
 Production deployments enforce DTLS by default while allowing an explicit
-plaintext CoAP opt-in for evaluation instances (such as public demo servers),
-fleet migration, and local development:
+plaintext CoAP opt-in for evaluation instances, fleet migration, and local
+development:
 
 - **Production default:** ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP`` is ``false``
   (Ansible ``flownexus_allow_plaintext_coap: false``). Leshan listens only on
   ``5684/udp`` (DTLS), and ``ufw`` blocks ``5683/udp``.
 - **Dual-port opt-in (demo and migration):** Setting
   ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true`` opens ``5683/udp`` alongside
-  ``5684/udp``. During migration of deployed plaintext devices, reprovision
-  devices to ``5684/udp``, confirm every endpoint registers over DTLS, and then
-  disable ``5683/udp`` in Leshan and ``ufw``.
+  ``5684/udp``. To migrate a plaintext fleet, reprovision devices to
+  ``5684/udp``, confirm every endpoint registers over DTLS, and disable
+  ``5683/udp``.
 - **No transport downgrade or hijacking:** When both ports are active, Leshan
-  and Django reject any plaintext ``5683/udp`` registration that claims the
-  endpoint name of a device already authenticated over DTLS (``5684/udp``).
+  and Django reject plaintext ``5683/udp`` registrations that claim the
+  endpoint name of a DTLS-authenticated device.
 - **Fleet UI indicators:** Leshan reports each endpoint's transport security
-  state (``dtls_x509`` or ``plaintext``) on registration. The fleet UI marks
-  each device accordingly (encrypted badge vs. plaintext warning badge) and
-  displays a persistent warning whenever plaintext CoAP is enabled so an
-  insecure setting is not overlooked in production.
+  state (``dtls_x509`` or ``plaintext``) on registration. The endpoint list
+  marks unencrypted devices with a warning icon, and the endpoint page shows
+  the transport as a badge (**DTLS** or **Unencrypted**). The sidebar shows a
+  persistent warning whenever plaintext CoAP is enabled so an insecure setting
+  is not overlooked in production.
 - **Reset to plaintext:** Django never downgrades an endpoint by itself. To let
-  a device that lost its key register over plaintext again, an operator resets
-  the record in a Django shell:
+  a device that lost its key register over plaintext again, reset the record
+  in a Django shell:
   ``Endpoint.objects.filter(endpoint="<name>").update(transport_security="plaintext")``.
   This needs ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true``. Leshan refuses the
   plaintext registration until the old DTLS registration expires; restart
   ``flownexus-leshan`` to drop it at once.
 - **Local development and testing:** Local mock stacks (``make run-mock``) and
-  E2E test suites enable ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true`` for non-DTLS
-  tests and use the committed test-only PKI in ``devtools/test-pki/`` for DTLS
-  tests.
+  E2E suites enable ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true`` for non-DTLS tests
+  and use ``devtools/test-pki/`` for DTLS tests.
 
 .. _sec-device-limits:
 

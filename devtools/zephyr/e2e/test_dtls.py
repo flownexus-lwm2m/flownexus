@@ -160,6 +160,7 @@ def test_registers_over_dtls_with_connection_id(dtls: DtlsContext) -> None:
     assert endpoint["transport_security"] == "dtls_x509"
     assert dtls.relay.content_types[HANDSHAKE] > 0
     assert dtls.relay.content_types[CID_DATA] > 0, "the client never sent records with a CID"
+    assert 0 < dtls.relay.largest_downlink <= 1000, "above the DTLS datagram limit of the nRF9160"
 
 
 def test_send_and_downlink_over_dtls(dtls: DtlsContext) -> None:
