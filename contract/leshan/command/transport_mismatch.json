@@ -1,0 +1,23 @@
+{
+  "scenario": "transport_mismatch",
+  "description": "Command that requires a DTLS registration while the endpoint is registered in plaintext.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http GET /api/clients/<endpoint>/3?timeout=5&transport=dtls_x509"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 404,
+          "body": {
+            "error": "no client <endpoint> registered over dtls_x509"
+          }
+        }
+      ]
+    }
+  ]
+}

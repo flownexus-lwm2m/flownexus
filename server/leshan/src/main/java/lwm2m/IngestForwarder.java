@@ -62,11 +62,11 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         }
     }
 
-    /** Django refuses a plaintext registration of an endpoint it has recorded as DTLS. */
-    private void postRegistration(ObjectNode node, Registration registration) {
+    /** Django refuses plaintext traffic of an endpoint it has recorded as DTLS. */
+    private void postOrEvict(String path, ObjectNode node, Registration registration) {
         String endpoint = registration.getEndpoint();
         boolean plaintext = EndpointAuthorizer.PLAINTEXT.equals(EndpointAuthorizer.transportSecurity(registration));
-        ingest.post(IngestClient.REGISTRATION, node, endpoint, (status, body) -> {
+        ingest.post(path, node, endpoint, (status, body) -> {
             if (status != FORBIDDEN || !plaintext || registrations == null || !isDowngrade(body)) {
                 return;
             }
@@ -116,7 +116,7 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                 registration.getRegistrationDate().toInstant());
         putReachability(node, registration);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
-        postRegistration(node, registration);
+        postOrEvict(IngestClient.REGISTRATION, node, registration);
     }
 
     @Override
@@ -129,7 +129,7 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         ObjectNode node = registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant());
         putReachability(node, updatedReg);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(updatedReg));
-        postRegistration(node, updatedReg);
+        postOrEvict(IngestClient.REGISTRATION, node, updatedReg);
     }
 
     @Override
@@ -148,6 +148,7 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                 .log("Device unregistered: {} (expired={})", endpoint, expired);
         ObjectNode node = registrationEvent(endpoint, "unregistered", Instant.now());
         node.put("expired", expired);
+        node.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
         ingest.post(IngestClient.REGISTRATION, node, endpoint);
     }
 
@@ -177,7 +178,7 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         root.put("ep", endpoint);
         root.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
         root.set("val", values);
-        ingest.post(IngestClient.TIMESTAMPED, root, endpoint);
+        postOrEvict(IngestClient.TIMESTAMPED, root, registration);
     }
 
     @Override

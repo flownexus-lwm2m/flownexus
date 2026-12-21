@@ -172,7 +172,12 @@ class TestRegistrationLifecycle:
 
     def test_late_event_does_not_change_the_state(self, leshan_client):
         replay(leshan_client, "registration_lifecycle", step=0)
-        late = {"ep": ENDPOINT, "event": "unregistered", "time": "2025-12-31T23:59:59Z"}
+        late = {
+            "ep": ENDPOINT,
+            "event": "unregistered",
+            "time": "2025-12-31T23:59:59Z",
+            "transport_security": "plaintext",
+        }
         url = "/flownexus/ingest/registration"
         response = leshan_client.post(url, late, content_type="application/json")
 
@@ -246,6 +251,7 @@ COMMAND_RESULTS = {
     "device_timeout": ["QUEUED"],
     "execute_timeout_504": ["QUEUED"],
     "unknown_endpoint": ["QUEUED"],
+    "transport_mismatch": ["QUEUED"],
 }
 
 
@@ -292,7 +298,8 @@ class TestCommandResults:
         self.send(operation, name, index)
 
         assert operation.status == status
-        expected_attempts = 0 if status == "CONFIRMED" or name == "unknown_endpoint" else 1
+        deferred = name in ("unknown_endpoint", "transport_mismatch")
+        expected_attempts = 0 if status == "CONFIRMED" or deferred else 1
         assert operation.transmit_counter == expected_attempts
 
     def test_execute_timeout_is_marked_ambiguous(self):

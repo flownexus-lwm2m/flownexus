@@ -11,8 +11,9 @@ import pytest
 from django.core.management import call_command
 from django.urls import reverse
 
+from sensordata import tasks
 from sensordata.factories import EndpointFactory
-from sensordata.models import Endpoint, Resource
+from sensordata.models import Endpoint, EndpointOperation, Resource, ResourceType
 
 pytestmark = pytest.mark.django_db
 
@@ -74,12 +75,7 @@ class TestRecording:
         assert send(leshan_client, "ep-new", PLAIN).status_code == 201
         assert Endpoint.objects.get(endpoint="ep-new").transport_security == PLAIN
 
-    def test_unregistered_needs_no_transport(self, leshan_client):
-        EndpointFactory(endpoint="ep-1", transport_security=DTLS)
-        assert register(leshan_client, "ep-1", None, event="unregistered").status_code == 201
-        assert Endpoint.objects.get(endpoint="ep-1").transport_security == DTLS
-
-    @pytest.mark.parametrize("event", ["registered", "updated"])
+    @pytest.mark.parametrize("event", ["registered", "updated", "unregistered"])
     def test_registration_without_transport_is_rejected(self, leshan_client, event):
         response = register(leshan_client, "ep-1", None, event=event)
         assert response.status_code == 400
@@ -101,7 +97,7 @@ class TestDowngradeBlock:
     def dtls_endpoint(self):
         return EndpointFactory(endpoint="ep-1", transport_security=DTLS, registered=True)
 
-    @pytest.mark.parametrize("event", ["registered", "updated"])
+    @pytest.mark.parametrize("event", ["registered", "updated", "unregistered"])
     def test_plaintext_registration_is_forbidden_and_audited(
         self, leshan_client, dtls_endpoint, event
     ):
@@ -115,6 +111,7 @@ class TestDowngradeBlock:
         assert log_audit.call_args.kwargs["endpoint_view"] == "registration"
         dtls_endpoint.refresh_from_db()
         assert dtls_endpoint.transport_security == DTLS
+        assert dtls_endpoint.registered is True
         assert not Resource.objects.filter(endpoint=dtls_endpoint).exists()
 
     def test_plaintext_send_is_forbidden_and_not_stored(self, leshan_client, dtls_endpoint):
@@ -129,9 +126,34 @@ class TestDowngradeBlock:
         assert send(leshan_client, "ep-1", DTLS).status_code == 201
 
     def test_unregistered_endpoint_stays_protected(self, leshan_client, dtls_endpoint):
-        assert register(leshan_client, "ep-1", None, event="unregistered").status_code == 201
+        assert register(leshan_client, "ep-1", DTLS, event="unregistered").status_code == 201
         later = "2026-01-02T00:00:00Z"
         assert register(leshan_client, "ep-1", PLAIN, time=later).status_code == 403
+
+
+class TestCommandTransport:
+    """Leshan refuses a command whose transport differs from the registration."""
+
+    @pytest.mark.parametrize(
+        ("transport", "expected"), [(DTLS, "dtls_x509"), (PLAIN, None), ("", None)]
+    )
+    def test_commands_name_the_transport_of_dtls_endpoints(self, transport, expected):
+        endpoint = EndpointFactory(endpoint="ep-1", transport_security=transport)
+        operation = EndpointOperation.objects.create(
+            endpoint=endpoint,
+            resource_type=ResourceType.objects.get(object_id=3, resource_id=4),
+            operation_type="send",
+        )
+        with (
+            mock.patch("sensordata.tasks.requests.get") as get,
+            mock.patch("sensordata.tasks.requests.post") as post,
+        ):
+            get.return_value.status_code = post.return_value.status_code = 404
+            tasks.read_device_object("ep-1")
+            tasks.read_firmware_object("ep-1")
+            tasks.send_operation(operation.id)
+        calls = [*get.call_args_list, *post.call_args_list]
+        assert [c.kwargs["params"].get("transport") for c in calls] == [expected] * 3
 
 
 class TestSendLocking:

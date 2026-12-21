@@ -199,6 +199,11 @@ SCENARIOS = {
         setup=(),
         dtls=True,
     ),
+    "transport_mismatch": Scenario(
+        "Command that requires a DTLS registration while the endpoint is registered in plaintext.",
+        steps=((f"http GET {DEVICE}/3?timeout=5&transport=dtls_x509",),),
+        kind="command",
+    ),
     "unknown_endpoint": Scenario(
         "Command for an endpoint that is not registered.",
         steps=(("http GET /api/clients/urn:imei:unknown/3?timeout=5",),),

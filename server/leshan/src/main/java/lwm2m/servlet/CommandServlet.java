@@ -41,6 +41,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lwm2m.json.SingleResourceParser;
 import lwm2m.logging.RequestId;
+import lwm2m.security.EndpointAuthorizer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -158,6 +159,17 @@ public class CommandServlet extends HttpServlet {
         if (registration == null) {
             reject(req, resp, path, HttpServletResponse.SC_NOT_FOUND,
                     "command.deferred", "no registered client " + endpoint);
+            return null;
+        }
+        String expected = req.getParameter("transport");
+        if (expected != null && !EndpointAuthorizer.isTransport(expected)) {
+            reject(req, resp, path, HttpServletResponse.SC_BAD_REQUEST,
+                    "command.rejected", "unknown transport: " + expected);
+            return null;
+        }
+        if (expected != null && !expected.equals(EndpointAuthorizer.transportSecurity(registration))) {
+            reject(req, resp, path, HttpServletResponse.SC_NOT_FOUND,
+                    "command.deferred", "no client " + endpoint + " registered over " + expected);
             return null;
         }
         return new Target(registration, path);

@@ -57,26 +57,28 @@ with the body ``{"ep": <endpoint>, "event": <event>, "time": <ISO 8601>}``.
 ``Q`` when the client uses queue mode, also for an LwM2M 1.1 client that
 signals it with the ``Q`` parameter. Both fields are optional; Django stores
 them on the endpoint and derives the reachability of the
-:ref:`ref-public-api` from them. ``registered`` and ``updated`` also carry
+:ref:`ref-public-api` from them. Every event carries
 ``"transport_security"``: ``"dtls_x509"`` for a registration over DTLS with
 an X.509 client certificate on port ``5684``, ``"plaintext"`` for plaintext
 CoAP on port ``5683`` (see :ref:`sec-device`). If Django answers a
-plaintext ``registered`` or ``updated`` event with HTTP ``403`` and
-``"code": "transport_downgrade"``, Leshan removes the registration from its
+plaintext ``registered`` event, ``updated`` event, or Send with HTTP
+``403`` and ``"code": "transport_downgrade"``, Leshan removes the registration from its
 store without an ``unregistered`` event and logs
 ``security.registration_evicted``. Django stores ``transport_security`` on the
-endpoint and answers a plaintext ``registered``, ``updated``, or Send of an
+endpoint and answers a plaintext registration event or Send of an
 endpoint recorded as ``dtls_x509`` with this ``403``, logs the audit event
 ``security.transport_downgrade_blocked``, and stores nothing. A plaintext
 endpoint is upgraded to ``dtls_x509`` on its first DTLS registration or Send,
-never back. Django rejects ``registered``, ``updated``, and Send requests
+never back. Django rejects registration events and Send requests
 without ``transport_security`` with ``400``. A ``403`` without this code, such as a
 token mismatch, leaves the registration in place. The device's next Update
 fails with ``4.04``, and it registers again. Single and composite read
 responses carry no ``transport_security``. If Django is unreachable while a
 plaintext registration of a DTLS endpoint arrives, Leshan drops the event after
-its retries, never receives the ``403``, and keeps the plaintext registration
-until it expires; disable plaintext CoAP to rule this out.
+its retries and keeps the plaintext registration until Django refuses a later
+event or Send, or until it expires. Commands of Django do not use such a
+registration (``transport`` parameter in :ref:`ref-command-api`). Disable
+plaintext CoAP to rule it out.
 Golden file:
 ``contract/leshan/ingest/registration_lifecycle.json``.
 
@@ -166,6 +168,8 @@ Leshan sends ``OBJLNK`` values as ``"<object id>:<instance id>"`` strings.
      - Send of Firmware Update state (``5/0/3``)
    * - ``send_fota_state_and_result.json``
      - Co-reported Firmware Update state (``5/0/3``) and result (``5/0/5``)
+   * - ``dtls_registration_and_send.json``
+     - Registration, Send, and De-register over DTLS
 
 Django creates an :term:`Event` when a Send contains more than one path or more
 than one timestamp and links each stored :term:`Resource` directly through
@@ -243,16 +247,22 @@ Django sends commands to ``/api/clients/{endpoint}/{path}`` on Leshan.
      - Execute
      - Resource path. An optional plain-text body holds the execute arguments.
 
-The command API accepts two query parameters:
+The command API accepts three query parameters:
 
 - ``timeout``: Seconds Leshan waits for the device response, as a positive
   integer. The default is 5 s.
 - ``format``: Content format name for the downlink request, for example Concise
   Binary Object Representation (``CBOR``). Without it, Leshan selects the
   content format.
+- ``transport``: Required transport of the registration, ``dtls_x509`` or
+  ``plaintext``. Leshan answers ``404`` and sends nothing to the device if the
+  registration uses another transport. Django sets ``dtls_x509`` for each
+  endpoint recorded as ``dtls_x509``, so a command never reaches a plaintext
+  registration of such an endpoint.
 
-Leshan answers ``400`` for an invalid ``timeout``, an unknown ``format``, or a
-written resource whose ``id`` differs from the resource ID in the path.
+Leshan answers ``400`` for an invalid ``timeout``, an unknown ``format`` or
+``transport``, or a written resource whose ``id`` differs from the resource ID in
+the path.
 
 The response body is JSON. When the device answers, the body contains ``status``
 (Leshan response code name), ``code`` (CoAP code, for example ``2.05``),
@@ -273,7 +283,8 @@ device error message, if sent).
      - Invalid path, body, query parameter, or request.
      - ``error``
    * - ``404``
-     - No registered client with this endpoint name.
+     - No registered client with this endpoint name, or none over the required
+       ``transport``.
      - ``error``
    * - ``502``
      - Device answered with an error (CoAP ``4.xx`` or ``5.xx``).
@@ -314,6 +325,8 @@ device error message, if sent).
      - Execute of ``5/0/2`` to an offline device, ``504``
    * - ``unknown_endpoint.json``
      - Command for an unregistered endpoint, ``404``
+   * - ``transport_mismatch.json``
+     - Command that requires DTLS for a plaintext registration, ``404``
    * - ``invalid_request.json``
      - Unknown format and mismatched resource ID, ``400``
 

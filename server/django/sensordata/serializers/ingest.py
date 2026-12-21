@@ -53,17 +53,8 @@ class RegistrationEventSerializer(serializers.Serializer):
         help_text="LwM2M binding letters; Q marks queue mode, also for LwM2M 1.1 clients",
     )
     transport_security = serializers.ChoiceField(
-        choices=Endpoint.TransportSecurity.choices,
-        required=False,
-        help_text=f"{TRANSPORT_HELP}. Required for registered and updated.",
+        choices=Endpoint.TransportSecurity.choices, help_text=TRANSPORT_HELP
     )
-
-    def validate(self, attrs):
-        if attrs["event"] != "unregistered" and "transport_security" not in attrs:
-            raise serializers.ValidationError(
-                {"transport_security": "This field is required for registered and updated."}
-            )
-        return attrs
 
 
 class SingleResourceSerializer(serializers.Serializer):

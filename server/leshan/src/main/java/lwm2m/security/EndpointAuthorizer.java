@@ -84,6 +84,10 @@ public class EndpointAuthorizer extends DefaultAuthorizer {
         return Authorization.declined();
     }
 
+    public static boolean isTransport(String value) {
+        return DTLS_X509.equals(value) || PLAINTEXT.equals(value);
+    }
+
     public static String transportSecurity(Registration registration) {
         return registration.getClientTransportData().getIdentity() instanceof X509Identity ? DTLS_X509 : PLAINTEXT;
     }

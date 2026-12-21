@@ -89,6 +89,10 @@ class DtlsRegistrationTest {
                 }
             } else {
                 sends.add(body);
+                if ("send-plain".equals(body.path("ep").asText())) {
+                    status = 403;
+                    answer = "{\"detail\": \"uses DTLS\", \"code\": \"transport_downgrade\"}";
+                }
             }
             byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -216,6 +220,9 @@ class DtlsRegistrationTest {
             Request dereg = Request.newDelete();
             dereg.setURI(coaps + "/rd/" + reg.getId());
             assertEquals(ResponseCode.DELETED, dereg.send(c).waitForResponse(8000).getCode());
+            JsonNode gone = nextRegistration("e2e-dtls-1");
+            assertEquals("unregistered", gone.path("event").asText());
+            assertEquals("dtls_x509", gone.path("transport_security").asText());
         } finally {
             c.destroy();
         }
@@ -278,6 +285,28 @@ class DtlsRegistrationTest {
                 Thread.sleep(50);
             }
             assertNull(store.getRegistrationByEndpoint("forbidden-plain"));
+        } finally {
+            plain.destroy();
+        }
+    }
+
+    @Test
+    void plaintextSendForbiddenByDjangoEvictsRegistration() throws Exception {
+        CoapEndpoint plain = plainClient();
+        try {
+            assertEquals(ResponseCode.CREATED, register(plain, coap, "send-plain").getCode());
+            assertNotNull(nextRegistration("send-plain"));
+            assertNotNull(store.getRegistrationByEndpoint("send-plain"));
+            Request dp = Request.newPost();
+            dp.setURI(coap + "/dp");
+            dp.getOptions().setContentFormat(MediaTypeRegistry.APPLICATION_SENML_JSON);
+            dp.setPayload("[{\"bn\":\"/3/0/\",\"n\":\"0\",\"vs\":\"acme\"}]");
+            assertEquals(ResponseCode.CHANGED, dp.send(plain).waitForResponse(8000).getCode());
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (store.getRegistrationByEndpoint("send-plain") != null && System.nanoTime() < deadline) {
+                Thread.sleep(50);
+            }
+            assertNull(store.getRegistrationByEndpoint("send-plain"));
         } finally {
             plain.destroy();
         }

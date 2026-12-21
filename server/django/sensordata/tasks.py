@@ -59,6 +59,22 @@ def _client_url(endpoint_id: str, path: str) -> str:
     return f"{LESHAN_URI}/clients/{quote(endpoint_id, safe=':')}/{path}"
 
 
+def _transport_params(transport_security: str | None) -> dict[str, str]:
+    """Make Leshan refuse the command if a DTLS endpoint is registered in plaintext."""
+    if transport_security == Endpoint.TransportSecurity.DTLS_X509:
+        return {"transport": transport_security}
+    return {}
+
+
+def _read_params(endpoint_id: str) -> dict[str, str | int]:
+    transport = (
+        Endpoint.objects.filter(endpoint=endpoint_id)
+        .values_list("transport_security", flat=True)
+        .first()
+    )
+    return {"timeout": DEVICE_TIMEOUT, **_transport_params(transport)}
+
+
 def _device_rejection(response) -> str | None:
     """Return the CoAP error code if the device rejected the request.
 
@@ -121,7 +137,11 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
     op_log = log.bind(device_id=ep, operation_id=e_ops.id, resource_path=path)
     op_log.debug("command.sending", f"Sending operation {e_ops.id} to endpoint {ep}")
     url = _client_url(ep, path)
-    params = {"timeout": DEVICE_TIMEOUT, "format": "CBOR"}
+    params = {
+        "timeout": DEVICE_TIMEOUT,
+        "format": "CBOR",
+        **_transport_params(e_ops.endpoint.transport_security),
+    }
     headers = _leshan_headers({"Content-Type": "application/json"})
     value = e_ops.get_value()
     if isinstance(value, (bytes, bytearray, memoryview)):
@@ -383,13 +403,12 @@ def read_device_object(endpoint_id: str) -> bool:
     from .serializers.ingest import CompositeResourceSerializer
 
     with log_context(device_id=endpoint_id):
+        params = _read_params(endpoint_id)
         release_db_connections()
         url = _client_url(endpoint_id, "3")
         headers = _leshan_headers()
         try:
-            response = requests.get(
-                url, params={"timeout": DEVICE_TIMEOUT}, headers=headers, timeout=DEVICE_TIMEOUT + 5
-            )
+            response = requests.get(url, params=params, headers=headers, timeout=DEVICE_TIMEOUT + 5)
         except RequestException as e:
             log.error("device.read_object3_failed", f"Reading /3 from {endpoint_id} failed: {e}")
             return False
@@ -434,13 +453,12 @@ def read_firmware_object(endpoint_id: str, *, requeue_ambiguous: bool = True) ->
     from .serializers.ingest import CompositeResourceSerializer
 
     with log_context(device_id=endpoint_id):
+        params = _read_params(endpoint_id)
         release_db_connections()
         url = _client_url(endpoint_id, "5")
         headers = _leshan_headers()
         try:
-            response = requests.get(
-                url, params={"timeout": DEVICE_TIMEOUT}, headers=headers, timeout=DEVICE_TIMEOUT + 5
-            )
+            response = requests.get(url, params=params, headers=headers, timeout=DEVICE_TIMEOUT + 5)
         except RequestException as e:
             log.error("device.read_object5_failed", f"Reading /5 from {endpoint_id} failed: {e}")
             return False

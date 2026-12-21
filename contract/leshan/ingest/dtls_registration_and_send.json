@@ -64,7 +64,8 @@
             "ep": "<endpoint>",
             "event": "unregistered",
             "time": "<timestamp>",
-            "expired": false
+            "expired": false,
+            "transport_security": "dtls_x509"
           }
         }
       ]

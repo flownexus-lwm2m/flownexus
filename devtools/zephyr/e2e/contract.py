@@ -37,10 +37,8 @@ def normalize(value: object, endpoint: str) -> object:
         }
     if isinstance(value, list):
         return [normalize(item, endpoint) for item in value]
-    if value == endpoint:
-        return ENDPOINT
-    if isinstance(value, str) and _ISO_TIMESTAMP.match(value):
-        return TIMESTAMP
+    if isinstance(value, str):
+        return TIMESTAMP if _ISO_TIMESTAMP.match(value) else value.replace(endpoint, ENDPOINT)
     return value
 
 
