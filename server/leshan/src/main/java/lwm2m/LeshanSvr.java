@@ -49,6 +49,7 @@ import com.fasterxml.jackson.databind.module.SimpleModule;
 import lwm2m.json.JacksonLwM2mNodeSerializer;
 import lwm2m.security.ClientCertificateVerifier;
 import lwm2m.security.EndpointAuthorizer;
+import lwm2m.security.GuardedRegistrationStore;
 import lwm2m.security.PemCredentials;
 import lwm2m.security.TransportConfig;
 import lwm2m.servlet.CommandServlet;
@@ -119,7 +120,7 @@ public class LeshanSvr {
         List<ObjectModel> models = loadModels();
         ObjectMapper mapper = createMapper();
         IngestClient ingest = new IngestClient(ingestUri, mapper, leshanToken);
-        InMemoryRegistrationStore registrations = new InMemoryRegistrationStore();
+        InMemoryRegistrationStore registrations = new GuardedRegistrationStore();
         LeshanServer lwm2m;
         try {
             lwm2m = createLeshanServer(new IngestForwarder(ingest, mapper, registrations), models,
@@ -244,6 +245,8 @@ public class LeshanSvr {
         LeshanServerBuilder builder = new LeshanServerBuilder();
         builder.setEndpointsProviders(endpoints.build());
         builder.setRegistrationStore(registrations);
+        // A Send over a DTLS CID session may arrive from a new NAT address; keep downlinks reachable.
+        builder.setUpdateRegistrationOnSend(true);
         builder.setSecurityStore(CA_TRUST_ONLY);
         builder.setAuthorizer(new EndpointAuthorizer(registrations, transport.plaintextAllowed()));
         builder.setPrivateKey(credentials.key());

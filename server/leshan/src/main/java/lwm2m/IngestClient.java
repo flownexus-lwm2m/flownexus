@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.IntConsumer;
+import java.util.function.BiConsumer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -78,8 +78,8 @@ public class IngestClient {
         post(path, body, deviceId, null);
     }
 
-    /** Like post; onRejected receives the status of a 4xx answer, which is not retried. */
-    public void post(String path, Object body, String deviceId, IntConsumer onRejected) {
+    /** Like post; onRejected receives status and body of a 4xx answer, which is not retried. */
+    public void post(String path, Object body, String deviceId, BiConsumer<Integer, String> onRejected) {
         Trace trace = new Trace(RequestId.generate(), deviceId, path);
         String data;
         try {
@@ -111,7 +111,7 @@ public class IngestClient {
         }
     }
 
-    private void send(HttpRequest request, Trace trace, int attempt, IntConsumer onRejected) {
+    private void send(HttpRequest request, Trace trace, int attempt, BiConsumer<Integer, String> onRejected) {
         long startNs = System.nanoTime();
         client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                 .whenComplete((response, error) -> {
@@ -130,7 +130,7 @@ public class IngestClient {
                                 .addKeyValue("duration_ms", durationMs)
                                 .log("{} rejected with {}: {}", request.uri(), statusCode, response.body());
                         if (onRejected != null) {
-                            onRejected.accept(statusCode);
+                            onRejected.accept(statusCode, response.body());
                         }
                         return;
                     }

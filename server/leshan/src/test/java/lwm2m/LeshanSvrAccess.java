@@ -9,6 +9,8 @@ import java.net.InetSocketAddress;
 import java.util.List;
 
 import org.eclipse.leshan.core.model.ObjectModel;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.eclipse.leshan.server.LeshanServer;
 import org.eclipse.leshan.server.registration.InMemoryRegistrationStore;
 
@@ -18,6 +20,10 @@ import lwm2m.security.TransportConfig;
 /** Builds the production Leshan server on ephemeral loopback ports for tests in other packages. */
 public final class LeshanSvrAccess {
     private LeshanSvrAccess() {
+    }
+
+    public static ObjectMapper mapper() {
+        return LeshanSvr.createMapper();
     }
 
     public static LeshanServer create(IngestForwarder forwarder, List<ObjectModel> models,

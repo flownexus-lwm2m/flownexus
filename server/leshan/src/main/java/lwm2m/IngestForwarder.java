@@ -36,6 +36,7 @@ public class IngestForwarder implements RegistrationListener, SendListener {
     private static final Logger log = LoggerFactory.getLogger(IngestForwarder.class);
 
     private static final int FORBIDDEN = 403;
+    static final String TRANSPORT_DOWNGRADE = "transport_downgrade";
 
     private final IngestClient ingest;
     private final ObjectMapper mapper;
@@ -52,12 +53,21 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         this.registrations = registrations;
     }
 
+    /** A 403 for a wrong token must not evict devices; only Django's downgrade answer does. */
+    boolean isDowngrade(String body) {
+        try {
+            return TRANSPORT_DOWNGRADE.equals(mapper.readTree(body).path("code").asText());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Django refuses a plaintext registration of an endpoint it has recorded as DTLS. */
     private void postRegistration(ObjectNode node, Registration registration) {
         String endpoint = registration.getEndpoint();
         boolean plaintext = EndpointAuthorizer.PLAINTEXT.equals(EndpointAuthorizer.transportSecurity(registration));
-        ingest.post(IngestClient.REGISTRATION, node, endpoint, status -> {
-            if (status != FORBIDDEN || !plaintext || registrations == null) {
+        ingest.post(IngestClient.REGISTRATION, node, endpoint, (status, body) -> {
+            if (status != FORBIDDEN || !plaintext || registrations == null || !isDowngrade(body)) {
                 return;
             }
             if (registrations.removeRegistration(registration.getId()) != null) {

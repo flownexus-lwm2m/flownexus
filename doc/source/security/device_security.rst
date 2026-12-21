@@ -106,8 +106,10 @@ Separate private key storage by trust role:
   across deployments (like ``leshan.env`` and ``db.env``) and never store PKI
   keys in Git or GitHub repository secrets.
 - For development or bench testing, keep CA keys in a local directory outside
-  the repository (mode ``0700``/``0600``). Automated tests generate ephemeral
-  certificates on the fly.
+  the repository (mode ``0700``/``0600``). Unit tests of ``devtools/pki.py``
+  generate ephemeral certificates; Leshan tests, compose, E2E, and the
+  native_sim client use the committed test-only PKI in ``devtools/test-pki/``,
+  which must never be used outside local development and CI.
 - Keep firmware image signing keys completely separate from this PKI (see
   :ref:`sec-fw-signing`).
 
@@ -255,7 +257,8 @@ fleet migration, and local development:
   insecure setting is not overlooked in production.
 - **Local development and testing:** Local mock stacks (``make run-mock``) and
   E2E test suites enable ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true`` for non-DTLS
-  tests and generate ephemeral PKI fixtures for DTLS tests.
+  tests and use the committed test-only PKI in ``devtools/test-pki/`` for DTLS
+  tests.
 
 .. _sec-device-limits:
 

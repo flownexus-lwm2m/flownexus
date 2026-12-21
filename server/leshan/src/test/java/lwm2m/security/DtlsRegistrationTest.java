@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.californium.core.coap.CoAP.ResponseCode;
 import org.eclipse.californium.core.coap.MediaTypeRegistry;
@@ -59,7 +58,7 @@ import lwm2m.LeshanSvrAccess;
 class DtlsRegistrationTest {
     static final Path PKI = Path.of(System.getProperty("flownexus.test.pki.dir", "../../devtools/test-pki"));
     static final Path DEVICES = PKI.resolve("devices");
-    static final ObjectMapper MAPPER = new ObjectMapper();
+    static final ObjectMapper MAPPER = LeshanSvrAccess.mapper();
 
     static LeshanServer server;
     static InMemoryRegistrationStore store;
@@ -69,8 +68,6 @@ class DtlsRegistrationTest {
     static String coap;
     static final BlockingQueue<JsonNode> registrations = new LinkedBlockingQueue<>();
     static final BlockingQueue<JsonNode> sends = new LinkedBlockingQueue<>();
-    /** Status Django answers for registrations of endpoint "forbidden-plain". */
-    static final AtomicInteger forbiddenStatus = new AtomicInteger(403);
 
     @BeforeAll
     static void start() throws Exception {
@@ -79,20 +76,29 @@ class DtlsRegistrationTest {
             JsonNode body = MAPPER.readTree(new String(exchange.getRequestBody().readAllBytes(),
                     StandardCharsets.UTF_8));
             int status = 201;
+            String answer = "{}";
             if (exchange.getRequestURI().getPath().equals(IngestClient.REGISTRATION)) {
                 registrations.add(body);
-                if ("forbidden-plain".equals(body.path("ep").asText())) {
-                    status = forbiddenStatus.get();
+                String ep = body.path("ep").asText();
+                if ("forbidden-plain".equals(ep)) {
+                    status = 403;
+                    answer = "{\"detail\": \"uses DTLS\", \"code\": \"transport_downgrade\"}";
+                } else if ("bad-token-plain".equals(ep)) {
+                    status = 403;
+                    answer = "{\"detail\": \"Authentication credentials were not provided.\"}";
                 }
             } else {
                 sends.add(body);
             }
-            exchange.sendResponseHeaders(status, -1);
+            byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
             exchange.close();
         });
         django.start();
         ingest = new IngestClient("http://127.0.0.1:" + django.getAddress().getPort(), MAPPER, "token");
-        store = new InMemoryRegistrationStore();
+        store = new GuardedRegistrationStore();
         server = LeshanSvrAccess.create(new IngestForwarder(ingest, MAPPER, store), ObjectLoader.loadAllDefault(),
                 new TransportConfig(PKI.resolve("server"), true),
                 PemCredentials.loadServer(PKI.resolve("server"), "leshan"), store);
@@ -196,6 +202,17 @@ class DtlsRegistrationTest {
             Request upd = Request.newPost();
             upd.setURI(coaps + "/rd/" + reg.getId());
             assertEquals(ResponseCode.CHANGED, upd.send(c).waitForResponse(8000).getCode());
+            assertEquals("dtls_x509", nextRegistration("e2e-dtls-1").path("transport_security").asText());
+
+            Request dp = Request.newPost();
+            dp.setURI(coaps + "/dp");
+            dp.getOptions().setContentFormat(MediaTypeRegistry.APPLICATION_SENML_JSON);
+            dp.setPayload("[{\"bn\":\"/3/0/\",\"n\":\"0\",\"vs\":\"acme\"}]");
+            assertEquals(ResponseCode.CHANGED, dp.send(c).waitForResponse(8000).getCode());
+            JsonNode send = sends.poll(5, TimeUnit.SECONDS);
+            assertNotNull(send);
+            assertEquals("e2e-dtls-1", send.path("ep").asText());
+            assertEquals("dtls_x509", send.path("transport_security").asText());
             Request dereg = Request.newDelete();
             dereg.setURI(coaps + "/rd/" + reg.getId());
             assertEquals(ResponseCode.DELETED, dereg.send(c).waitForResponse(8000).getCode());
@@ -266,6 +283,19 @@ class DtlsRegistrationTest {
         }
     }
 
+    @Test
+    void forbiddenWithoutDowngradeCodeKeepsRegistration() throws Exception {
+        CoapEndpoint plain = plainClient();
+        try {
+            assertEquals(ResponseCode.CREATED, register(plain, coap, "bad-token-plain").getCode());
+            assertNotNull(nextRegistration("bad-token-plain"));
+            Thread.sleep(300);
+            assertNotNull(store.getRegistrationByEndpoint("bad-token-plain"));
+        } finally {
+            plain.destroy();
+        }
+    }
+
     static void assertHandshakeFails(String set) throws Exception {
         CoapEndpoint c = dtlsClient(set);
         try {
@@ -281,7 +311,7 @@ class DtlsRegistrationTest {
 
     @Test
     void plaintextDisabledStartsOnlyDtls() throws Exception {
-        InMemoryRegistrationStore other = new InMemoryRegistrationStore();
+        InMemoryRegistrationStore other = new GuardedRegistrationStore();
         LeshanServer dtlsOnly = LeshanSvrAccess.create(new IngestForwarder(ingest, MAPPER, other),
                 ObjectLoader.loadAllDefault(), new TransportConfig(PKI.resolve("server"), false),
                 PemCredentials.loadServer(PKI.resolve("server"), "leshan"), other);

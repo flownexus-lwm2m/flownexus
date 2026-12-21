@@ -75,10 +75,14 @@ public class ClientCertificateVerifier extends StaticCertificateVerifier {
             if (eku == null || !eku.contains(CLIENT_AUTH)) {
                 return "client certificate lacks clientAuth EKU";
             }
-            List<Rdn> cns = new LdapName(leaf.getSubjectX500Principal().getName(X500Principal.RFC2253)).getRdns()
-                    .stream().filter(r -> r.getType().equalsIgnoreCase("CN")).toList();
-            if (cns.size() != 1 || !(cns.get(0).getValue() instanceof String)) {
-                return "client certificate subject must contain exactly one CN";
+            // Leshan extracts the CN with a regex; a CN-only subject leaves no room for ambiguity.
+            List<Rdn> rdns = new LdapName(leaf.getSubjectX500Principal().getName(X500Principal.RFC2253)).getRdns();
+            if (rdns.size() != 1 || rdns.get(0).size() != 1 || !rdns.get(0).getType().equalsIgnoreCase("CN")
+                    || !(rdns.get(0).getValue() instanceof String)) {
+                return "client certificate subject must consist of exactly one CN";
+            }
+            if (!PemCredentials.isP256(leaf.getPublicKey())) {
+                return "client certificate key is not ECDSA P-256";
             }
             return null;
         } catch (CertificateParsingException | InvalidNameException e) {

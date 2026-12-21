@@ -61,8 +61,12 @@ them on the endpoint and derives the reachability of the
 ``"transport_security"``: ``"dtls_x509"`` for a registration over DTLS with
 an X.509 client certificate on port ``5684``, ``"plaintext"`` for plaintext
 CoAP on port ``5683`` (see :ref:`sec-device`). If Django answers a
-plaintext ``registered`` or ``updated`` event with HTTP ``403``, Leshan
-removes the registration again and logs ``security.registration_evicted``.
+plaintext ``registered`` or ``updated`` event with HTTP ``403`` and
+``"code": "transport_downgrade"``, Leshan removes the registration from its
+store without an ``unregistered`` event and logs
+``security.registration_evicted``. A ``403`` without this code, such as a
+token mismatch, leaves the registration in place. The device's next Update
+fails with ``4.04``, and it registers again.
 Golden file:
 ``contract/leshan/ingest/registration_lifecycle.json``.
 

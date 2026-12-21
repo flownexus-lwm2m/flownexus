@@ -207,6 +207,17 @@ Leshan and Development Tooling
      - Queue Mode client awake window in seconds configured on Leshan's
        ``StaticClientAwakeTimeProvider`` (minimum ``1``). Match Django's
        ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS``.
+   * - ``FLOWNEXUS_PKI_DIR``
+     - ``/etc/flownexus/pki``
+     - Directory with ``leshan.key``, ``leshan-chain.pem``, and
+       ``ca-root.pem`` (see :ref:`sec-device-pki`). Leshan always serves DTLS on
+       ``5684/udp`` and exits at startup if a file is missing, the key is not
+       ECDSA P-256, or the chain does not validate against the Root CA.
+   * - ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP``
+     - ``false``
+     - ``true`` also serves plaintext CoAP on ``5683/udp`` (see
+       :ref:`sec-device-dtls`). ``server/compose.yml`` defaults to ``true``.
+       Set the same value on Django for the fleet UI warning.
    * - ``FLOWNEXUS_LWM2M_MODELS_DIR``
      - Empty
      - Directory of custom OMA object model XML files that Leshan loads in
@@ -228,6 +239,10 @@ Leshan and Development Tooling
      - ``./firmware``
      - Host path mounted at ``/var/www/flownexus/binaries`` by
        ``server/compose.yml``.
+   * - ``FLOWNEXUS_PKI_HOST_PATH``
+     - ``../devtools/test-pki/server``
+     - Host directory mounted at ``/etc/flownexus/pki`` in Leshan by
+       ``server/compose.yml``. The default is the test-only PKI.
    * - ``LWM2M_MODELS_HOST_PATH``
      - ``./lwm2m-models``
      - Host directory of custom object models, mounted into Leshan and Django
