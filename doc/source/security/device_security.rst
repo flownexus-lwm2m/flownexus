@@ -277,6 +277,9 @@ fleet migration, and local development:
   a device that lost its key register over plaintext again, an operator resets
   the record in a Django shell:
   ``Endpoint.objects.filter(endpoint="<name>").update(transport_security="plaintext")``.
+  This needs ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true``. Leshan refuses the
+  plaintext registration until the old DTLS registration expires; restart
+  ``flownexus-leshan`` to drop it at once.
 - **Local development and testing:** Local mock stacks (``make run-mock``) and
   E2E test suites enable ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true`` for non-DTLS
   tests and use the committed test-only PKI in ``devtools/test-pki/`` for DTLS
