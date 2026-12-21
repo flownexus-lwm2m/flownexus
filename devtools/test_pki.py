@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import base64
 import shutil
 import stat
 import subprocess
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
@@ -119,13 +120,25 @@ def test_sign_csr_rejects_extra_subject_and_wrong_curve(ca):
 
 
 def test_load_csr_pem_and_der():
-    from cryptography.hazmat.primitives import serialization
-
     csr = _csr()
     for enc in (serialization.Encoding.PEM, serialization.Encoding.DER):
         assert pki.load_csr(csr.public_bytes(enc)).subject == csr.subject
     with pytest.raises(pki.PkiError, match="cannot parse"):
         pki.load_csr(b"garbage")
+
+
+def test_csr_with_null_signature_parameter(ca):
+    """The nRF9160 encodes ecdsa-with-SHA256 with a NULL, which cryptography >= 49 rejects."""
+    csr = _csr()
+    der = csr.public_bytes(serialization.Encoding.DER)
+    assert der[1] < 0x80 or der[1] == 0x81
+    body = der[2 if der[1] < 0x80 else 3 :].replace(pki.ECDSA_SHA256, pki.ECDSA_SHA256_NULL)
+    modem = b"\x30\x81" + bytes([len(body)]) + body
+    pem = b"-----BEGIN CERTIFICATE REQUEST-----\n" + base64.encodebytes(modem)
+    pem += b"-----END CERTIFICATE REQUEST-----\n"
+    for data in (modem, pem):
+        cert = pki.sign_csr(ca[1], pki.load_csr(data))
+        assert cert.public_key() == csr.public_key()
 
 
 def test_cli_end_to_end(tmp_path):
@@ -148,8 +161,6 @@ def test_cli_end_to_end(tmp_path):
     assert _mode(server / "fw.key") == 0o600
 
     csr_path = tmp_path / "dev.csr"
-    from cryptography.hazmat.primitives import serialization
-
     csr_path.write_bytes(_csr().public_bytes(serialization.Encoding.DER))
     out, chain_out = tmp_path / "dev.pem", tmp_path / "dev-chain.pem"
     args = ["sign-csr", "--dir", str(ca_dir), "--csr", str(csr_path), "--out", str(out)]

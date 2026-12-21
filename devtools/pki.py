@@ -23,6 +23,7 @@ Run standalone with ``uv run devtools/pki.py --help``.
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import errno
 import ipaddress
@@ -53,6 +54,11 @@ SERVER_DIR = "server"
 
 ENDPOINT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$")
 IMEI_ENDPOINT_RE = re.compile(r"^urn:imei:[0-9]{15}$")
+PEM_CSR_RE = re.compile(rb"-----BEGIN (?:NEW )?CERTIFICATE REQUEST-----(.*?)-----END", re.DOTALL)
+
+# DER AlgorithmIdentifier of ecdsa-with-SHA256, without and with a NULL parameter
+ECDSA_SHA256 = bytes.fromhex("300a06082a8648ce3d040302")
+ECDSA_SHA256_NULL = bytes.fromhex("300c06082a8648ce3d0403020500")
 
 
 class PkiError(Exception):
@@ -224,11 +230,27 @@ def sign_device_public_key(
     )
 
 
+def _drop_null_parameter(der: bytes) -> bytes:
+    """Remove the NULL that the nRF9160 adds to ecdsa-with-SHA256.
+
+    RFC 5758 forbids it and cryptography >= 49 rejects it. The field is outside
+    the signed part of the CSR, so the signature stays valid.
+    """
+    head, found, signature = der.rpartition(ECDSA_SHA256_NULL)
+    if not found:
+        return der
+    header = 2 + (der[1] & 0x7F if der[1] & 0x80 else 0)
+    body = head[header:] + ECDSA_SHA256 + signature
+    size = len(body).to_bytes((len(body).bit_length() + 7) // 8)
+    length = size if len(body) < 0x80 else bytes([0x80 | len(size)]) + size
+    return b"\x30" + length + body
+
+
 def load_csr(data: bytes) -> x509.CertificateSigningRequest:
     try:
-        if b"-----BEGIN" in data:
-            return x509.load_pem_x509_csr(data)
-        return x509.load_der_x509_csr(data)
+        if pem := PEM_CSR_RE.search(data):
+            data = base64.b64decode(pem.group(1))
+        return x509.load_der_x509_csr(_drop_null_parameter(data))
     except ValueError as exc:
         raise PkiError(f"cannot parse CSR: {exc}") from exc
 
