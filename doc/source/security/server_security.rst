@@ -1,19 +1,21 @@
 .. SPDX-License-Identifier: Apache-2.0
    Copyright (c) 2026 Jonas Remmert
 
-.. _sec-overview:
+.. _sec-server:
 
-Security
-========
+Server Security
+===============
 
 .. meta::
-   :description: Review flownexus security boundaries, firewall rules,
+   :description: Review flownexus server security boundaries, firewall rules,
       authentication, production defaults, secret handling, and operator
       hardening controls.
 
-This chapter documents security boundaries, production defaults, secret
-management, and operator hardening controls for a single-host production
-deployment.
+This page documents host boundaries, production defaults, secret management,
+and operator hardening controls for a single-host production deployment. For
+device Public Key Infrastructure (PKI) and transport encryption, see
+:doc:`device_security`. For firmware signing and download authentication, see
+:doc:`firmware_security`.
 
 .. _sec-boundaries:
 
@@ -27,13 +29,17 @@ The Ansible deployment isolates internal services on the host and applies
 fail-closed production defaults:
 
 - **Host firewall:** ``ufw`` allows only SSH, ``80/tcp``, ``443/tcp``, and
-  ``5683/udp``.
+  ``5684/udp`` for Datagram Transport Layer Security (DTLS). Plaintext
+  ``5683/udp`` stays closed in production (see :ref:`sec-device-migration`).
 - **Public web edge:** nginx terminates HTTPS, redirects plain HTTP to HTTPS,
   blocks ``/flownexus/ingest`` on the dashboard host with HTTP ``403``, and
   rate-limits ``/accounts/login/`` and ``/admin/login/`` to 10 requests/min per
   IP address (burst 10, HTTP ``429``), and limits ``/events/`` to 30 open
   connections per IP address (HTTP ``429``). It limits ``/api/`` to
   10 requests/s per IP address (burst 20, HTTP ``429``).
+- **Firmware download edge:** The dedicated firmware host requires mutual TLS
+  (mTLS) against the deployment device Certificate Authority (CA) and serves
+  only concrete files under ``/binaries/`` (see :ref:`sec-fw-mtls`).
 - **Internal API access:** ``/flownexus/ingest/endpoints/`` requires a Global
   Admin account in all modes and is reachable only on the host. Leshan
   authenticates ingest requests to Django with ``FLOWNEXUS_LESHAN_TOKEN``
@@ -57,17 +63,14 @@ fail-closed production defaults:
 Known Limitations
 .................
 
-- **Unencrypted CoAP (``5683/udp``):** Lightweight M2M (LwM2M) Constrained
-  Application Protocol (CoAP) traffic reaches Leshan without Datagram Transport
-  Layer Security (DTLS). Restrict access at the firewall or network layer if
-  your deployment requires device-level transport protection.
 - **Trusted container network:** Leshan's command API (``:8080``) and Valkey
   (``:6379``) have no authentication; isolation relies on the private Podman
   network and ``ufw``. TimescaleDB (``:5432``) requires the password from
   ``db.env`` and is reachable only on the private Podman network (not published
   on the host in production).
-- **Public firmware downloads:** The firmware host serves concrete files under
-  ``/binaries/`` without authentication.
+- **No server-side device revocation list:** Leshan validates the device
+  certificate chain and Common Name (CN) binding, but does not yet enforce a
+  per-device revocation list (see :ref:`sec-device-limits`).
 
 .. _sec-secrets:
 
@@ -105,6 +108,13 @@ Verify these credentials and secret files on a production host (see
   ``~flownexus/.config/flownexus/env`` (mode ``0600``) and does not pass this
   file to Leshan. Override or rotate it through the ``DJANGO_SECRET_KEY``
   deployment secret.
+- **Device PKI server certificates:** Store the Leshan DTLS server key and
+  certificate, the firmware-host TLS key and certificate, and the deployment
+  Root CA public certificate under ``~flownexus/.config/flownexus/pki/``
+  (directory mode ``0700``, private keys mode ``0600``). Keep this directory
+  host-local across deployments like ``leshan.env`` and ``db.env``, never in
+  Git or GitHub repository secrets. Keep the Root CA private key offline (see
+  :ref:`sec-device-pki`).
 
 .. _sec-ssh-hardening:
 

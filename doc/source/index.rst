@@ -31,8 +31,12 @@ Choose the section that matches your role:
   in :doc:`devices/fota`, and manage Sites and roles in
   :doc:`devices/access_control`.
 - **Operate a production server:** Deploy with Ansible and systemd Quadlets in
-  :doc:`admin/deployment`, review security boundaries in :doc:`admin/security`,
-  and inspect logs in :doc:`admin/observability`.
+  :doc:`admin/deployment` and inspect logs in :doc:`admin/observability`.
+- **Secure your deployment:** Review the trust model in
+  :doc:`security/overview`, device Public Key Infrastructure (PKI) and DTLS in
+  :doc:`security/device_security`, firmware signing and mTLS delivery in
+  :doc:`security/firmware_security`, and host hardening in
+  :doc:`security/server_security`.
 - **Contribute to flownexus:** Set up the test suites and release pipeline in
   :doc:`developer/setup_and_testing`, explore internal architecture in
   :doc:`developer/architecture`, and follow structured logging rules in
@@ -62,8 +66,16 @@ Choose the section that matches your role:
    :caption: Server Administration
 
    admin/deployment
-   admin/security
    admin/observability
+
+.. toctree::
+   :hidden:
+   :caption: Security
+
+   security/overview
+   security/device_security
+   security/firmware_security
+   security/server_security
 
 .. toctree::
    :hidden:

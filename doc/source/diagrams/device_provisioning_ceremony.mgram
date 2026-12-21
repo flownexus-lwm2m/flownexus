@@ -1,0 +1,21 @@
+ceremony numbered
+size medium
+
+zone : Provisioning Station {
+  lane ca : Intermediate | CA
+  human op : Operator
+  lane tool : Provisioning | tool
+}
+
+zone : Device (e.g. nRF9160) {
+  lane modem : Modem | secure storage
+}
+
+msg op -> tool : Endpoint | urn:imei:...
+msg tool -> modem : Keygen | AT%KEYGEN
+note over=modem : generates P-256 key | private key stays in modem
+msg modem -> tool : PKCS#10 CSR | CN=<endpoint>
+msg tool -> ca : CSR
+note over=ca : checks CN format | signs X.509 cert
+msg ca -> tool : Device cert
+msg tool -> modem : Cert, Root CA | AT%CMNG

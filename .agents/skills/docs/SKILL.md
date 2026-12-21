@@ -30,9 +30,9 @@ revising prose. Otherwise, apply these core rules:
 
 ## Structure
 
-Sections: `getting_started/`, `devices/`, `admin/`, `developer/`, and a shared
-`reference/` section. Keep page titles to about 24 characters so sidebar links
-fit on one line in `sphinx-book-theme`.
+Sections: `getting_started/`, `devices/`, `admin/`, `security/`, `developer/`,
+and a shared `reference/` section. Keep page titles to about 24 characters so
+sidebar links fit on one line in `sphinx-book-theme`.
 
 ## Single Source of Truth
 
@@ -47,7 +47,9 @@ canonical page. Link to it from other pages with `:ref:`, `:doc:`, or
 | LwM2M supported/unsupported operations and limits | `devices/lwm2m_guide.rst` | `lwm2m-matrix` |
 | Object 5 states/results and built-in `ResourceType` table | `reference/lwm2m_objects.rst` | `ref-lwm2m-obj5`, `ref-lwm2m-types` |
 | VictoriaLogs SSH tunnel, read-only proxy, and LogsQL queries | `admin/observability.rst` | `admin-log-access` |
-| Firewall ports, Leshan ingest token auth, first-boot secrets, limits | `admin/security.rst` | `sec-boundaries`, `sec-secrets` |
+| Device PKI, DTLS 1.2 + CID, device provisioning, CoAP migration | `security/device_security.rst` | `sec-device-pki`, `sec-device-dtls`, `sec-device-provisioning`, `sec-device-migration` |
+| MCUboot signing key separation and mTLS firmware delivery | `security/firmware_security.rst` | `sec-fw-signing`, `sec-fw-mtls` |
+| Firewall ports, Leshan ingest token auth, first-boot secrets, limits | `security/server_security.rst` | `sec-boundaries`, `sec-secrets` |
 | Env vars, GitHub variables/secrets, Ansible knobs, host paths | `reference/configuration.rst` | `ref-config-github`, `ref-host-paths` |
 | Release flow (`make release`, `ci.yml`, `release.yml`) | `developer/setup_and_testing.rst` | `dev-release-flow` |
 | Local `make run-mock` and local VictoriaLogs ports | `getting_started/quickstart.rst` | `quickstart-mock` |

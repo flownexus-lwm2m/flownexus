@@ -1,0 +1,21 @@
+component horizontal
+size medium
+
+package build col=0 row=0 : Build & Release {
+  component signkey col=0 row=0 : MCUboot Key | offline signing
+}
+
+node srv col=1 row=0 : Production Host {
+  component django col=0 row=0 : Django | upload & 5/0/1
+  component nginx col=0 row=1 : nginx fw | mTLS :443
+}
+
+node dev col=2 row=0 : LwM2M Device {
+  component tls col=0 row=0 : Device TLS | Device PKI
+  component mcuboot col=0 row=1 : MCUboot | embedded pubkey
+}
+
+uses signkey -> django : signed .bin
+uses django -> nginx : /binaries/
+link nginx -> tls : mTLS
+uses tls -> mcuboot : flash & verify

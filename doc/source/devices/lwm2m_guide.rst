@@ -30,11 +30,14 @@ Supported Operations and Limits
      - flownexus Behavior
    * - Transport
      - Supported
-     - Constrained Application Protocol (CoAP) over UDP on port ``5683/udp``.
+     - Constrained Application Protocol (CoAP) over UDP on port ``5684/udp``
+       with Datagram Transport Layer Security (DTLS) 1.2 in production
+       (plaintext ``5683/udp`` for local development and migration).
    * - Datagram Transport Layer Security (DTLS)
-     - Not enabled
-     - Leshan listens on unencrypted ``5683/udp`` without DTLS (see
-       :ref:`sec-boundaries`).
+     - Supported
+     - Mutual X.509 authentication (ECDSA P-256) with DTLS 1.2 Connection ID
+       (CID) and Common Name (CN) to endpoint binding (see
+       :doc:`/security/device_security`).
    * - Registration (Register, Update, De-register)
      - Supported
      - Forwarded to Django; Django automatically reads Device Object ``/3``

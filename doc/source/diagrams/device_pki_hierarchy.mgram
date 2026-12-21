@@ -1,0 +1,24 @@
+component horizontal
+size medium
+
+package offline col=0 row=0 : Offline Storage {
+  component root col=0 row=0 : Root CA | ECDSA P-256
+}
+
+package prov col=1 row=0 : Provisioning Host {
+  component intermediate col=0 row=0 : Intermediate CA | pathLen=0
+}
+
+node srv col=2 row=0 : Production Host {
+  component leshan col=0 row=0 : Leshan Cert | :5684/udp
+  component fw col=0 row=1 : Firmware Cert | :443/tcp
+}
+
+node dev col=2 row=1 : LwM2M Device {
+  component dcert col=0 row=0 : Device Cert | CN=<endpoint> | no expiry
+}
+
+uses root -> intermediate : signs
+uses intermediate -> leshan
+uses intermediate -> fw
+uses intermediate -> dcert : signs

@@ -15,8 +15,10 @@ flownexus implements Firmware Over-the-Air (FOTA) updates over Lightweight M2M
 (LwM2M) Object 5 (Firmware Update) using Pull mode over HTTP or HTTPS. The
 server writes the download link to ``5/0/1`` (Package URI), and the device
 fetches the binary over HTTP(S). Constrained Application Protocol (CoAP)
-block-wise firmware downloads are not supported. For firmware breaking changes
-and migration notes, see :doc:`../reference/firmware_compatibility`.
+block-wise firmware downloads are not supported. For image signing and mutual
+TLS (mTLS) firmware download authentication, see
+:doc:`/security/firmware_security`. For firmware breaking changes and migration
+notes, see :doc:`../reference/firmware_compatibility`.
 
 .. _lwm2m-fota-uri:
 
