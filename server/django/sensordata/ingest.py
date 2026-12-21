@@ -186,10 +186,16 @@ def ingest_timestamped(
     transport_security: str | None = None,
 ) -> Endpoint:
     """Store timestamped nodes; nodes of a multi-node or multi-entry payload share one Event."""
+    endpoint = None
     if transport_security is not None:
         # Lock a row even on first contact, so a concurrent registration cannot slip in.
-        Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
-        check_transport(Endpoint.objects.select_for_update().get(endpoint=ep), transport_security)
+        endpoint, _ = Endpoint.objects.select_for_update().get_or_create(
+            endpoint=ep, defaults={"site": Site.default}
+        )
+        check_transport(endpoint, transport_security)
+        if endpoint.transport_security != transport_security:
+            endpoint.transport_security = transport_security
+            endpoint.save(update_fields=["transport_security"])
     now = timezone.now()
     loose = ReadingGroup(None)
     shared: ReadingGroup | None = None
@@ -217,16 +223,20 @@ def ingest_timestamped(
                         resource_instance_id=resource_instance_id,
                     )
                 )
-    endpoint = ingest(ep, [g for g in (loose, shared) if g is not None], source=source)
-    if transport_security is not None and endpoint.transport_security != transport_security:
-        endpoint.transport_security = transport_security
-        endpoint.save(update_fields=["transport_security"])
-    return endpoint
+    groups = [g for g in (loose, shared) if g is not None]
+    return ingest(ep, groups, source=source, endpoint=endpoint)
 
 
-def ingest(ep: str, groups: list[ReadingGroup], *, source: Source = Source.DEVICE) -> Endpoint:
+def ingest(
+    ep: str,
+    groups: list[ReadingGroup],
+    *,
+    source: Source = Source.DEVICE,
+    endpoint: Endpoint | None = None,
+) -> Endpoint:
     """Validate and store readings, then run the post-ingest hooks; call inside a transaction."""
-    endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
+    if endpoint is None:
+        endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
     types = _resource_types(r for g in groups for r in g.readings)
     batches: list[tuple[Event | None, list[Resource]]] = []
     prunes: list[tuple[ResourceType, Reading]] = []
