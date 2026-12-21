@@ -18,10 +18,11 @@ from django.utils import timezone
 from core.logging import get_logger
 
 from . import latest
-from .fota import on_device_firmware_version, on_object5_report
+from .fota import needs_version_check, on_device_firmware_version, on_object5_report
 from .live_events import publish_endpoint_change
-from .models import Endpoint, EndpointOperation, Event, Resource, ResourceType, Site
-from .tasks import process_pending_operations, read_device_object
+from .models import Endpoint, EndpointOperation, Event, FirmwareUpdate, Resource, ResourceType, Site
+from .services import queue_mode_awake
+from .tasks import process_pending_operations, read_device_object, read_firmware_object
 
 log = get_logger(__name__)
 
@@ -30,6 +31,10 @@ LAST_SEEN_RESOLUTION = timedelta(seconds=5)
 # Registration events are stored as resources of the internal object 10240
 EVENT_RESOURCE_IDS = {"registered": 0, "unregistered": 1, "updated": 2}
 MAX_INSTANCE_ID = 65534
+# Operations that process_pending_operations can dispatch, recover, or reconcile.
+_PENDING_OP_Q = Q(
+    status__in=(EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING)
+) | Q(status=EndpointOperation.Status.AMBIGUOUS, resource_type__object_id=5)
 
 
 class IngestError(ValueError):
@@ -318,8 +323,13 @@ def _store(
     if not touched:
         return
     now = timezone.now()
+    resolution = (
+        min(LAST_SEEN_RESOLUTION, queue_mode_awake() / 5)
+        if endpoint.uses_queue_mode
+        else LAST_SEEN_RESOLUTION
+    )
     Endpoint.objects.filter(pk=endpoint.pk).filter(
-        Q(last_seen_at__isnull=True) | Q(last_seen_at__lt=now - LAST_SEEN_RESOLUTION)
+        Q(last_seen_at__isnull=True) | Q(last_seen_at__lt=now - resolution)
     ).update(last_seen_at=now)
     publish_endpoint_change("data", endpoint)
 
@@ -344,7 +354,20 @@ def _fota_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> N
         )
 
 
-POST_INGEST_HOOKS: tuple[PostIngestHook, ...] = (_fota_hook,)
+def _schedule_pending_dispatch(endpoint: Endpoint) -> None:
+    if EndpointOperation.objects.filter(_PENDING_OP_Q, endpoint=endpoint).exists():
+        endpoint_id = endpoint.endpoint
+        transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
+
+
+def _queue_mode_dispatch_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> None:
+    """Dispatch queued operations when a Queue Mode device wakes to Send data."""
+    if source is not Source.DEVICE or not endpoint.registered or not endpoint.uses_queue_mode:
+        return
+    _schedule_pending_dispatch(endpoint)
+
+
+POST_INGEST_HOOKS: tuple[PostIngestHook, ...] = (_fota_hook, _queue_mode_dispatch_hook)
 
 
 def record_registration_event(
@@ -418,17 +441,31 @@ def record_registration_event(
         endpoint_id = endpoint.endpoint
         if event in ("registered", "unregistered"):
             ep_log.info(f"device.{event}", f"Device {endpoint_id} {event}")
-        if event == "registered":
+        active_update = (
+            FirmwareUpdate.objects.select_related("execute_operation")
+            .filter(endpoint=endpoint, status__in=FirmwareUpdate.ACTIVE_STATUSES)
+            .first()
+            if endpoint.registered
+            else None
+        )
+        should_read_device = event == "registered" or (
+            active_update is not None and needs_version_check(active_update)
+        )
+        if should_read_device:
             transaction.on_commit(lambda: read_device_object.delay(endpoint_id))
         if endpoint.registered:
-            has_pending = EndpointOperation.objects.filter(
-                endpoint=endpoint,
-                status__in=(
-                    EndpointOperation.Status.QUEUED,
-                    EndpointOperation.Status.SENDING,
-                    EndpointOperation.Status.AMBIGUOUS,
-                ),
-            ).exists()
-            if has_pending:
+            pending_statuses = set(
+                EndpointOperation.objects.filter(_PENDING_OP_Q, endpoint=endpoint).values_list(
+                    "status", flat=True
+                )
+            )
+            has_ambiguous_fota = EndpointOperation.Status.AMBIGUOUS in pending_statuses
+            if (
+                active_update is not None
+                and active_update.status != FirmwareUpdate.Status.PENDING
+                and not has_ambiguous_fota
+            ):
+                transaction.on_commit(lambda: read_firmware_object.delay(endpoint_id))
+            if pending_statuses:
                 transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
         return endpoint

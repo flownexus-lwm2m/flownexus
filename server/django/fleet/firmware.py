@@ -41,6 +41,7 @@ STEPS = (
     (FirmwareUpdate.Status.DOWNLOADING, _("Downloading")),
     (FirmwareUpdate.Status.DOWNLOADED, _("Downloaded")),
     (FirmwareUpdate.Status.UPDATING, _("Installing")),
+    (FirmwareUpdate.Status.VERIFYING, _("Verifying")),
     (FirmwareUpdate.Status.SUCCEEDED, _("Done")),
 )
 # 5/0/3 State and 5/0/5 Update Result of LwM2M Object 5.

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 23:34+0000\n"
+"POT-Creation-Date: 2026-12-21 08:44+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -39,6 +39,9 @@ msgstr "已下载"
 
 msgid "Installing"
 msgstr "正在安装"
+
+msgid "Verifying"
+msgstr "正在验证"
 
 msgid "Done"
 msgstr "完成"
@@ -2666,8 +2669,11 @@ msgstr "已下载；安装通过 Execute 5/0/2 开始"
 msgid "The endpoint installs the image and reboots"
 msgstr "Endpoint 正在安装 Image 并重启"
 
-msgid "The endpoint reports the new version"
-msgstr "Endpoint 报告新版本"
+msgid "New version booted; waiting for confirmation (5/0/5=1)"
+msgstr "新版本已启动；等待确认 (5/0/5=1)"
+
+msgid "The endpoint confirmed the new version"
+msgstr "Endpoint 已确认新版本"
 
 #, python-format
 msgid "Failed: %(reason)s"

@@ -53,6 +53,12 @@ def _advance_update(
         fw_update.refresh_from_db()
         return fw_update
 
+    if to_status == FirmwareUpdate.Status.VERIFYING:
+        on_operation_confirmed(fw_update.execute_operation)
+        on_device_firmware_version(ep, fw.version, from_registration_read=True)
+        fw_update.refresh_from_db()
+        return fw_update
+
     raise ValueError(f"Unsupported target status: {to_status}")
 
 
@@ -116,6 +122,12 @@ class TestFotaStateMachine:
         on_operation_confirmed(fw_update.execute_operation)
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.UPDATING
+
+        # Post-reboot 3/0/3 match -> VERIFYING (awaits 5/0/5=1 confirmation)
+        on_device_firmware_version(ep, "v2.0.0", from_registration_read=True)
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.VERIFYING
+        assert fw_update.completed_at is None
 
         # Co-reported 5/0/5=1 + 5/0/3=0 returns 201 and SUCCEEDS
         resp = self._post_timestamped(
@@ -228,14 +240,14 @@ class TestFotaStateMachine:
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
 
     @pytest.mark.parametrize(
-        ("reported_version", "expected_status", "expect_mismatch_reason"),
+        ("reported_version", "expected_status", "expect_completed", "expect_mismatch_reason"),
         [
-            ("v2.0.0", FirmwareUpdate.Status.SUCCEEDED, False),
-            ("v1.0.0", FirmwareUpdate.Status.FAILED, True),
+            ("v2.0.0", FirmwareUpdate.Status.VERIFYING, False, False),
+            ("v1.0.0", FirmwareUpdate.Status.FAILED, True, True),
         ],
     )
     def test_3_0_3_after_updating_resolves_update(
-        self, reported_version, expected_status, expect_mismatch_reason
+        self, reported_version, expected_status, expect_completed, expect_mismatch_reason
     ):
         ep = EndpointFactory(endpoint=f"urn:fota:ver-{reported_version}")
         fw_update = _advance_update(
@@ -247,11 +259,14 @@ class TestFotaStateMachine:
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.UPDATING
 
-        # Post-reboot registration 3/0/3 read resolves update
+        # Post-reboot registration 3/0/3 read moves to VERIFYING on match or FAILED on mismatch
         on_device_firmware_version(ep, reported_version, from_registration_read=True)
         fw_update.refresh_from_db()
         assert fw_update.status == expected_status
-        assert fw_update.completed_at is not None
+        if expect_completed:
+            assert fw_update.completed_at is not None
+        else:
+            assert fw_update.completed_at is None
         if expect_mismatch_reason:
             assert "mismatch" in fw_update.failure_reason.lower()
 
@@ -328,13 +343,19 @@ class TestFotaStateMachine:
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADED
         assert fw_update.completed_at is None
 
-        # The subsequent post-reboot /3 read resolves the update to SUCCEEDED.
+        # The subsequent post-reboot /3 read moves to VERIFYING and confirms execute_operation.
         on_device_firmware_version(ep, "v2.6.9", from_registration_read=True)
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.VERIFYING
+        assert fw_update.completed_at is None
+        exec_op.refresh_from_db()
+        assert exec_op.status == EndpointOperation.Status.CONFIRMED
+
+        # Confirming with 5/0/5=1 completes the update.
+        on_object5_report(ep, {3: "0", 5: "1"})
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.SUCCEEDED
         assert fw_update.completed_at is not None
-        exec_op.refresh_from_db()
-        assert exec_op.status == EndpointOperation.Status.CONFIRMED
 
     def test_5_0_5_success_ignored_during_downloading(self):
         ep = EndpointFactory(endpoint="urn:fota:stale-success-dl")
@@ -348,16 +369,17 @@ class TestFotaStateMachine:
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
         assert fw_update.completed_at is None
 
-        # Standalone 5/0/5=1 while DOWNLOADING must also be ignored
+        # Standalone 5/0/5=1 while DOWNLOADING must also be ignored without storing result=1
         on_object5_report(ep, {5: "1"})
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
+        assert fw_update.result == FirmwareUpdate.Result.RESULT_DEFAULT
         assert fw_update.completed_at is None
 
     def test_co_reported_success_and_idle_in_reverse_key_order(self, leshan_client):
         ep = EndpointFactory(endpoint="urn:fota:rev-order")
         fw_update = _advance_update(
-            ep, FirmwareFactory(version="v2.9.0"), FirmwareUpdate.Status.UPDATING
+            ep, FirmwareFactory(version="v2.9.0"), FirmwareUpdate.Status.VERIFYING
         )
 
         # Key 3 (IDLE) appears before key 5 (SUCCESS)

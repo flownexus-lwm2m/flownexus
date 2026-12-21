@@ -98,6 +98,41 @@ class TestFirmwareUpdateFlow:
             content_type="application/json",
         )
 
+    def _post_obj5_result(
+        self,
+        leshan_client,
+        endpoint,
+        state: FirmwareUpdate.State,
+        result: FirmwareUpdate.Result,
+    ):
+        return leshan_client.post(
+            reverse("post-timestamped-resource"),
+            {
+                "ep": endpoint.endpoint,
+                "val": [
+                    {
+                        "null": {
+                            "nodes": {
+                                "/5/0/3": {
+                                    "kind": "singleResource",
+                                    "id": 3,
+                                    "type": "INTEGER",
+                                    "value": str(state),
+                                },
+                                "/5/0/5": {
+                                    "kind": "singleResource",
+                                    "id": 5,
+                                    "type": "INTEGER",
+                                    "value": str(result),
+                                },
+                            }
+                        }
+                    }
+                ],
+            },
+            content_type="application/json",
+        )
+
     @patch("sensordata.tasks.requests")
     def test_full_firmware_update_cycle(self, mock_requests, client, leshan_client):
         endpoint = self._make_admin_endpoint(client, "test-device")
@@ -129,8 +164,19 @@ class TestFirmwareUpdateFlow:
         assert firmware_update.execute_operation.status == EndpointOperation.Status.CONFIRMED
         assert f"/clients/{endpoint.endpoint}/5/0/2" in mock_requests.post.call_args.args[0]
 
-        # Device reboots and registration read of /3 reports new version
+        # Device reboots and registration read of /3 reports new version -> VERIFYING
         read_device_object(endpoint.endpoint)
+        firmware_update.refresh_from_db()
+        assert firmware_update.status == FirmwareUpdate.Status.VERIFYING
+        assert firmware_update.completed_at is None
+
+        # Device confirms image and reports 5/0/3=0, 5/0/5=1 -> SUCCEEDED
+        self._post_obj5_result(
+            leshan_client,
+            endpoint,
+            FirmwareUpdate.State.STATE_IDLE,
+            FirmwareUpdate.Result.RESULT_SUCCESS,
+        )
         firmware_update.refresh_from_db()
         assert firmware_update.status == FirmwareUpdate.Status.SUCCEEDED
         assert firmware_update.completed_at is not None
@@ -152,6 +198,15 @@ class TestFirmwareUpdateFlow:
             self._post_obj5_state(leshan_client, endpoint, state_val)
 
         read_device_object(endpoint.endpoint)
+        firmware_update.refresh_from_db()
+        assert firmware_update.status == FirmwareUpdate.Status.VERIFYING
+
+        self._post_obj5_result(
+            leshan_client,
+            endpoint,
+            FirmwareUpdate.State.STATE_IDLE,
+            FirmwareUpdate.Result.RESULT_SUCCESS,
+        )
         firmware_update.refresh_from_db()
         assert firmware_update.status == FirmwareUpdate.Status.SUCCEEDED
 

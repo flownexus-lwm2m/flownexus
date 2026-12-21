@@ -184,14 +184,19 @@ class TestFotaDispatchAndReliability:
             mock_send.assert_not_called()
             mock_read5.assert_called_once_with(ep.endpoint)
 
-        # Device finishes rebooting and /3 registration read reports new version -> SUCCEEDED
+        # Device finishes rebooting and /3 registration read reports new version -> VERIFYING
         with patch("sensordata.tasks.requests.get", return_value=_obj3_version_response("v4.3.0")):
             read_device_object(ep.endpoint)
 
         fw_update.refresh_from_db()
         exec_op.refresh_from_db()
-        assert fw_update.status == FirmwareUpdate.Status.SUCCEEDED
+        assert fw_update.status == FirmwareUpdate.Status.VERIFYING
         assert exec_op.status == EndpointOperation.Status.CONFIRMED
+
+        # Device confirms MCUboot image and reports 5/0/5=1 -> SUCCEEDED
+        on_object5_report(ep, {3: "0", 5: "1"})
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.SUCCEEDED
 
     def test_504_on_package_uri_write_reconciles_via_object5_read(
         self, django_capture_on_commit_callbacks

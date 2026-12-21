@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import (
@@ -65,12 +66,14 @@ from .versions import version_key
 
 __all__ = ["ImageInUse", "InvalidRequest", "NotFound", "PermissionDenied", "ServiceError"]
 
-# Queue-mode clients stay awake this long after they last talked to the server
-# (CoAP MAX_TRANSMIT_WAIT, the Leshan and Zephyr default).
-QUEUE_MODE_AWAKE = timedelta(seconds=93)
 # Leshan removes an expired registration shortly after its lifetime.
 REGISTRATION_GRACE = timedelta(seconds=60)
 BIGINT_MAX = (1 << 63) - 1
+
+
+def queue_mode_awake() -> timedelta:
+    """Return the configured Queue Mode awake window."""
+    return timedelta(seconds=settings.QUEUE_MODE_AWAKE_SECONDS)
 
 
 def _valid_pk(value: int | str) -> int | None:
@@ -249,7 +252,7 @@ def reachability(endpoint: Endpoint, *, now: datetime | None = None) -> Reachabi
         return Reachability.OFFLINE
     if endpoint.uses_queue_mode:
         seen = [t for t in (endpoint.last_seen_at, registered_at) if t is not None]
-        if seen and now - max(seen) <= QUEUE_MODE_AWAKE:
+        if seen and now - max(seen) <= queue_mode_awake():
             return Reachability.ONLINE
         return Reachability.SLEEPING
     return Reachability.ONLINE
@@ -277,7 +280,7 @@ def _fleet_state_expression(now: datetime) -> Case:
         output_field=DateTimeField(),
     )
     last_contact = Greatest("last_seen_at", "last_registration_event_at")
-    awake_since = Value(now - QUEUE_MODE_AWAKE, output_field=DateTimeField())
+    awake_since = Value(now - queue_mode_awake(), output_field=DateTimeField())
     queue_mode = Q(binding_mode__contains="Q")
     return Case(
         When(

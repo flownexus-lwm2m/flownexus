@@ -164,11 +164,17 @@ STATES: dict[str, dict[str, tuple]] = {
             Tone.PROGRESS,
             _("The endpoint installs the image and reboots"),
         ),
+        "VERIFYING": (
+            _("Verifying"),
+            "refresh",
+            Tone.PROGRESS,
+            _("New version booted; waiting for confirmation (5/0/5=1)"),
+        ),
         "SUCCEEDED": (
             _("Succeeded"),
             "circle-check",
             Tone.OK,
-            _("The endpoint reports the new version"),
+            _("The endpoint confirmed the new version"),
         ),
         "FAILED": (_("Failed"), "alert-triangle", Tone.ERROR, _("Failed: %(reason)s")),
         "CANCELLED": (_("Cancelled"), "ban", Tone.UNKNOWN, _("Cancelled by a user")),

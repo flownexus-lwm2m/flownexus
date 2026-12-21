@@ -214,7 +214,8 @@ class FirmwareUpdateSerializer(serializers.Serializer):
     )
     status = serializers.SerializerMethodField(
         help_text=(
-            "pending, uri_sent, downloading, downloaded, updating, succeeded, failed, or cancelled"
+            "pending, uri_sent, downloading, downloaded, updating, verifying, "
+            "succeeded, failed, or cancelled"
         )
     )
     state = serializers.IntegerField(

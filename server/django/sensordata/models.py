@@ -540,6 +540,7 @@ class FirmwareUpdate(models.Model):
         DOWNLOADING = "DOWNLOADING", "Downloading"
         DOWNLOADED = "DOWNLOADED", "Downloaded"
         UPDATING = "UPDATING", "Updating"
+        VERIFYING = "VERIFYING", "Verifying"
         SUCCEEDED = "SUCCEEDED", "Succeeded"
         FAILED = "FAILED", "Failed"
         CANCELLED = "CANCELLED", "Cancelled"
@@ -550,6 +551,7 @@ class FirmwareUpdate(models.Model):
         Status.DOWNLOADING,
         Status.DOWNLOADED,
         Status.UPDATING,
+        Status.VERIFYING,
     )
     TERMINAL_STATUSES = (
         Status.SUCCEEDED,
@@ -630,6 +632,7 @@ class FirmwareUpdate(models.Model):
                         "DOWNLOADING",
                         "DOWNLOADED",
                         "UPDATING",
+                        "VERIFYING",
                     ]
                 ),
                 name="unique_active_firmware_update_per_endpoint",

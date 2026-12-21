@@ -363,7 +363,7 @@ class TestReachability:
     def test_queue_mode_is_online_while_awake_then_sleeping(self):
         ep = self.endpoint(binding_mode="UQ", lifetime=3600)
         assert services.reachability(ep, now=self.now + timedelta(seconds=10)) == "online"
-        later = self.now + services.QUEUE_MODE_AWAKE + timedelta(seconds=1)
+        later = self.now + services.queue_mode_awake() + timedelta(seconds=1)
         assert services.reachability(ep, now=later) == Reachability.SLEEPING
         ep.last_seen_at = later
         assert services.reachability(ep, now=later) == Reachability.ONLINE

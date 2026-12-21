@@ -21,6 +21,8 @@ from core.db import release_db_connections
 from core.logging import get_logger, get_request_id, log_context
 
 from .fota import (
+    fail_timed_out_update,
+    fota_deadline_seconds,
     on_operation_confirmed,
     on_operation_failed,
     reconcile_object5_from_read,
@@ -290,6 +292,54 @@ def sweep_reachability_changes() -> int:
     return publish_reachability_transitions()
 
 
+@shared_task
+def sweep_fota_deadlines(*, now=None) -> int:
+    """Periodic Celery beat task: reconcile and fail active updates past their deadline."""
+    now = now or timezone.now()
+    active_updates = list(
+        FirmwareUpdate.objects.select_related("endpoint", "firmware")
+        .filter(status__in=FirmwareUpdate.ACTIVE_STATUSES)
+        .exclude(status=FirmwareUpdate.Status.PENDING)
+    )
+    failed = 0
+    for fw_update in active_updates:
+        timeout_seconds = fota_deadline_seconds(fw_update)
+        if timeout_seconds is None:
+            continue
+        if now - fw_update.timestamp_updated < timedelta(seconds=timeout_seconds):
+            continue
+
+        endpoint_id = fw_update.endpoint.endpoint
+        orig_status = fw_update.status
+        if orig_status in (
+            FirmwareUpdate.Status.URI_SENT,
+            FirmwareUpdate.Status.DOWNLOADING,
+            FirmwareUpdate.Status.DOWNLOADED,
+        ):
+            read_firmware_object(endpoint_id, requeue_ambiguous=False)
+        elif orig_status == FirmwareUpdate.Status.UPDATING:
+            if (
+                read_device_object(endpoint_id)
+                and FirmwareUpdate.objects.filter(pk=fw_update.pk, status=orig_status).exists()
+            ):
+                read_firmware_object(endpoint_id, requeue_ambiguous=False)
+        elif orig_status == FirmwareUpdate.Status.VERIFYING:
+            if (
+                read_firmware_object(endpoint_id, requeue_ambiguous=False)
+                and FirmwareUpdate.objects.filter(pk=fw_update.pk, status=orig_status).exists()
+            ):
+                read_device_object(endpoint_id)
+
+        if fail_timed_out_update(
+            fw_update.pk,
+            expected_status=orig_status,
+            timeout_seconds=timeout_seconds,
+            now=now,
+        ):
+            failed += 1
+    return failed
+
+
 SNAPSHOT_COUNTS = ("total", "online", "sleeping", "offline", "never", "anomalies")
 
 
@@ -326,7 +376,7 @@ def snapshot_fleet_state() -> int:
 
 
 @shared_task
-def read_device_object(endpoint_id: str) -> None:
+def read_device_object(endpoint_id: str) -> bool:
     """Read the Device object (3) after a registration and store it."""
 
     from .ingest import IngestError, Source, ingest_composite
@@ -342,14 +392,14 @@ def read_device_object(endpoint_id: str) -> None:
             )
         except RequestException as e:
             log.error("device.read_object3_failed", f"Reading /3 from {endpoint_id} failed: {e}")
-            return
+            return False
         if response.status_code != 200:
             log.error(
                 "device.read_object3_failed",
                 f"Reading /3 from {endpoint_id} failed: {response.status_code} {response.text}",
                 status_code=response.status_code,
             )
-            return
+            return False
 
         serializer = CompositeResourceSerializer(
             data={"ep": endpoint_id, "val": {"/3": response.json()["content"]}}
@@ -360,7 +410,7 @@ def read_device_object(endpoint_id: str) -> None:
                 f"Invalid /3 content from {endpoint_id}",
                 errors=serializer.errors,
             )
-            return
+            return False
         try:
             with transaction.atomic():
                 ingest_composite(
@@ -372,11 +422,13 @@ def read_device_object(endpoint_id: str) -> None:
                 f"Invalid /3 content from {endpoint_id}",
                 errors=str(exc),
             )
+            return False
+        return True
 
 
 @shared_task
-def read_firmware_object(endpoint_id: str) -> None:
-    """Read the Firmware Update object (5) to reconcile ambiguous FOTA state."""
+def read_firmware_object(endpoint_id: str, *, requeue_ambiguous: bool = True) -> bool:
+    """Read the Firmware Update object (5) to reconcile FOTA state."""
 
     from .ingest import IngestError, Source, ingest_composite
     from .serializers.ingest import CompositeResourceSerializer
@@ -391,7 +443,7 @@ def read_firmware_object(endpoint_id: str) -> None:
             )
         except RequestException as e:
             log.error("device.read_object5_failed", f"Reading /5 from {endpoint_id} failed: {e}")
-            return
+            return False
         if response.status_code != 200:
             log.info(
                 "device.read_object5_deferred",
@@ -399,7 +451,7 @@ def read_firmware_object(endpoint_id: str) -> None:
                 f"{response.status_code} {response.text}",
                 status_code=response.status_code,
             )
-            return
+            return False
 
         content = response.json().get("content")
         if not isinstance(content, dict):
@@ -407,7 +459,7 @@ def read_firmware_object(endpoint_id: str) -> None:
                 "device.read_object5_invalid",
                 f"Invalid /5 response from {endpoint_id}: missing content",
             )
-            return
+            return False
 
         serializer = CompositeResourceSerializer(data={"ep": endpoint_id, "val": {"/5": content}})
         if not serializer.is_valid():
@@ -416,7 +468,7 @@ def read_firmware_object(endpoint_id: str) -> None:
                 f"Invalid /5 content from {endpoint_id}",
                 errors=serializer.errors,
             )
-            return
+            return False
 
         resources_by_id = {}
         for instance in content.get("instances", []):
@@ -430,13 +482,17 @@ def read_firmware_object(endpoint_id: str) -> None:
                 endpoint = ingest_composite(
                     endpoint_id, serializer.validated_data["val"], source=Source.FIRMWARE_READ
                 )
-                reconcile_object5_from_read(endpoint, resources_by_id)
+                reconcile_object5_from_read(
+                    endpoint, resources_by_id, requeue_ambiguous=requeue_ambiguous
+                )
         except IngestError as exc:
             log.error(
                 "device.read_object5_invalid",
                 f"Invalid /5 content from {endpoint_id}",
                 errors=str(exc),
             )
+            return False
+        return True
 
 
 def _recover_stale_sending_operations(endpoint: Endpoint) -> None:

@@ -383,7 +383,7 @@ class UpdateListView(ApiView):
                 str,
                 description=(
                     "Filter by group (active, succeeded, failed, cancelled) "
-                    "or state (pending, uri_sent, downloading, downloaded, updating)."
+                    "or state (pending, uri_sent, downloading, downloaded, updating, verifying)."
                 ),
             )
         ],

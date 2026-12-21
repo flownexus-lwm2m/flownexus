@@ -668,6 +668,7 @@ class TestFirmwareTab:
             True,
             False,
             False,
+            False,
         ]
         assert fw.firmware.version in html(response)
 

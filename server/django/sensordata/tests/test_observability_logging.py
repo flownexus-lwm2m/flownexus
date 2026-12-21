@@ -33,6 +33,7 @@ from core.logging import (
 )
 from sensordata.fota import (
     cancel_firmware_update,
+    on_device_firmware_version,
     on_object5_report,
     on_operation_confirmed,
     start_firmware_update,
@@ -506,11 +507,12 @@ class TestFirmwareFotaAndCommandAuditEvents:
             with pytest.raises(ValidationError):
                 start_firmware_update(ep, fw)
 
-            # URI confirmed -> DOWNLOADED (queues execute) -> execute confirmed -> succeeded
+            # URI confirmed -> DOWNLOADED -> execute confirmed -> VERIFYING -> SUCCEEDED
             on_operation_confirmed(fw_update.send_uri_operation)
             with patch("sensordata.fota._schedule_dispatch"):
                 fw_update = on_object5_report(ep, {3: 2})
             on_operation_confirmed(fw_update.execute_operation)
+            on_device_firmware_version(ep, "2.0.0", from_registration_read=True)
             on_object5_report(ep, {5: 1})
 
         assert len(_events(caplog, "fota.start_rejected", category="audit")) == 2
@@ -518,6 +520,7 @@ class TestFirmwareFotaAndCommandAuditEvents:
         assert len(_events(caplog, "fota.uri_confirmed", category="audit")) == 1
         assert len(_events(caplog, "fota.execute_queued", category="audit")) == 1
         assert len(_events(caplog, "fota.execute_confirmed", category="audit")) == 1
+        assert len(_events(caplog, "fota.verifying", category="audit")) == 1
         succeeded = _events(caplog, "fota.succeeded", category="audit")
         assert len(succeeded) == 1
         assert succeeded[0]["fota_id"] == fw_update.id

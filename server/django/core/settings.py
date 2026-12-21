@@ -325,11 +325,33 @@ EVENTS_STREAM_MAX_SECONDS = float(os.getenv("FLOWNEXUS_EVENTS_STREAM_MAX_SECONDS
 EVENTS_MAX_STREAMS_PER_WORKER = int(os.getenv("FLOWNEXUS_EVENTS_MAX_STREAMS_PER_WORKER", "500"))
 EVENTS_SUMMARY_SECONDS = float(os.getenv("FLOWNEXUS_EVENTS_SUMMARY_SECONDS", "15"))
 
+# Queue Mode awake window used for reachability (matches CoAP MAX_TRANSMIT_WAIT
+# by default; override together with Leshan FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS).
+QUEUE_MODE_AWAKE_SECONDS = _env_int("FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS", 93, minimum=1)
+
 # Periodic reachability sweep: publishes endpoints events when an endpoint changes
 # from online to sleeping/offline without a report of its own.
 REACHABILITY_SWEEP_SECONDS = float(os.getenv("FLOWNEXUS_REACHABILITY_SWEEP_SECONDS", "30"))
 # Fleet snapshots for the Overview time series (online rate, firmware versions over time)
 FLEET_SNAPSHOT_SECONDS = float(os.getenv("FLOWNEXUS_FLEET_SNAPSHOT_SECONDS", "900"))
+# FOTA deadline sweep and per-status base timeouts (seconds); Queue Mode endpoints
+# use at least 2 * registration lifetime so sleeping devices get wake-ups first.
+FOTA_DEADLINE_SWEEP_SECONDS = _env_int("FLOWNEXUS_FOTA_DEADLINE_SWEEP_SECONDS", 60, minimum=1)
+FOTA_TIMEOUT_URI_SENT_SECONDS = _env_int(
+    "FLOWNEXUS_FOTA_TIMEOUT_URI_SENT_SECONDS", 15 * 60, minimum=1
+)
+FOTA_TIMEOUT_DOWNLOADING_SECONDS = _env_int(
+    "FLOWNEXUS_FOTA_TIMEOUT_DOWNLOADING_SECONDS", 60 * 60, minimum=1
+)
+FOTA_TIMEOUT_DOWNLOADED_SECONDS = _env_int(
+    "FLOWNEXUS_FOTA_TIMEOUT_DOWNLOADED_SECONDS", 60 * 60, minimum=1
+)
+FOTA_TIMEOUT_UPDATING_SECONDS = _env_int(
+    "FLOWNEXUS_FOTA_TIMEOUT_UPDATING_SECONDS", 60 * 60, minimum=1
+)
+FOTA_TIMEOUT_VERIFYING_SECONDS = _env_int(
+    "FLOWNEXUS_FOTA_TIMEOUT_VERIFYING_SECONDS", 24 * 60 * 60, minimum=1
+)
 CELERY_BEAT_SCHEDULE = {
     "sweep-reachability-changes": {
         "task": "sensordata.tasks.sweep_reachability_changes",
@@ -338,6 +360,10 @@ CELERY_BEAT_SCHEDULE = {
     "snapshot-fleet-state": {
         "task": "sensordata.tasks.snapshot_fleet_state",
         "schedule": FLEET_SNAPSHOT_SECONDS,
+    },
+    "sweep-fota-deadlines": {
+        "task": "sensordata.tasks.sweep_fota_deadlines",
+        "schedule": FOTA_DEADLINE_SWEEP_SECONDS,
     },
 }
 
