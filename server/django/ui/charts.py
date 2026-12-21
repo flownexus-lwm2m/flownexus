@@ -89,21 +89,35 @@ class Chart:
         }
 
 
+GAP_FACTOR = 3
+GAP_WINDOW = 3
+
+
+def _step_limit(steps: list[float], index: int) -> float:
+    left = steps[max(0, index - GAP_WINDOW) : index]
+    right = steps[index + 1 : index + 1 + GAP_WINDOW]
+    local = [median(side) for side in (left, right) if side]
+    return GAP_FACTOR * max(local) if local else 0.0
+
+
 def with_gaps(
     times: Sequence[float], columns: Sequence[Sequence[float | None]], gap: float | None = None
 ) -> tuple[list[float], list[list[float | None]]]:
-    """Insert a None row where samples are further apart than gap (default 3x the median step)."""
+    """Insert a None row where samples are further apart than gap (default 3x local cadence)."""
     x = list(times)
     out = [list(column) for column in columns]
-    if len(x) < 3 and gap is None:
+    if len(x) < 2 or (len(x) < 3 and gap is None):
         return x, out
     steps = [b - a for a, b in zip(x, x[1:], strict=False)]
-    limit = gap if gap is not None else 3 * median(steps)
-    if limit <= 0:
-        return x, out
-    for index in range(len(x) - 1, 0, -1):
-        if x[index] - x[index - 1] > limit:
-            x.insert(index, (x[index] + x[index - 1]) / 2)
-            for column in out:
-                column.insert(index, None)
-    return x, out
+    new_x = [x[0]]
+    new_out = [[column[0]] for column in out]
+    for index, step in enumerate(steps):
+        limit = gap if gap is not None else _step_limit(steps, index)
+        if limit > 0 and step > limit:
+            new_x.append((x[index] + x[index + 1]) / 2)
+            for column in new_out:
+                column.append(None)
+        new_x.append(x[index + 1])
+        for column, src in zip(new_out, out, strict=True):
+            column.append(src[index + 1])
+    return new_x, new_out

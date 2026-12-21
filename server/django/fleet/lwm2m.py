@@ -303,9 +303,7 @@ def _bucketed(rows: QuerySet, field: str, boolean: bool, first: datetime, last: 
     buckets = (
         rows.annotate(bucket=bucket).values("bucket").annotate(**aggregates).order_by("bucket")
     )
-    return [
-        (b["bucket"] + width / 2, b["value"], b.get("low"), b.get("high")) for b in buckets
-    ], width
+    return [(b["bucket"] + width / 2, b["value"], b.get("low"), b.get("high")) for b in buckets]
 
 
 def _changes(rows: QuerySet, field: str) -> int:
@@ -357,20 +355,18 @@ def history_chart(
     first, last = stats["first"], stats["last"]
     latest = rows.order_by("-timestamp_created").values_list(field, flat=True).first()
     low = high = None
-    gap = None
     if stats["count"] <= CHART_POINTS:
         samples = list(rows.order_by("timestamp_created").values_list("timestamp_created", field))
         times, values = [epoch(t) for t, _v in samples], [v for _t, v in samples]
         columns = [values]
     else:
-        buckets, width = _bucketed(rows, field, boolean, first, last)
+        buckets = _bucketed(rows, field, boolean, first, last)
         times = [epoch(b[0]) for b in buckets]
         columns = [[b[1] for b in buckets]]
-        gap = 3 * width.total_seconds()
         if not boolean:
             columns += [[b[2] for b in buckets], [b[3] for b in buckets]]
     shown = len(times)
-    times, columns = with_gaps(times, columns, gap)
+    times, columns = with_gaps(times, columns)
     if len(columns) == 3:
         low, high = columns[1], columns[2]
     start, end = start or first, end or last

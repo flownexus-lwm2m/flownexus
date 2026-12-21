@@ -33,6 +33,18 @@ def test_with_gaps_breaks_lines_at_long_steps():
     assert with_gaps([0, 5], [[1, 2]], gap=10) == ([0, 5], [[1, 2]])
 
 
+def test_with_gaps_adapts_to_cadence_changes():
+    fast = [i * 10 for i in range(10)]
+    slow = [fast[-1] + (i + 1) * 900 for i in range(6)]
+    times = fast + slow
+    _, [values] = with_gaps(times, [[1] * len(times)])
+    assert None not in values
+
+    with_outage = fast + slow[:3] + [t + 3600 for t in slow[3:]]
+    _, [outage_values] = with_gaps(with_outage, [[1] * len(with_outage)])
+    assert outage_values.count(None) == 1
+
+
 def test_chart_tag_escapes_spec_into_attribute():
     chart = Chart(LINE, [1], [Series('<b>"x"</b>', [1])], "Level <script>")
 

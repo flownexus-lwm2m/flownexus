@@ -230,6 +230,21 @@
     return [x, y];
   }
 
+  function isolatedPoints(u, seriesIdx, show) {
+    if (show) {
+      return null;
+    }
+    const values = u.data[seriesIdx];
+    const [from, to] = u.series[0].idxs;
+    const indices = [];
+    for (let i = from; i <= to; i++) {
+      if (values[i] != null && values[i - 1] == null && values[i + 1] == null) {
+        indices.push(i);
+      }
+    }
+    return indices.length ? indices : null;
+  }
+
   function lineSeries(spec, step) {
     const token = spec.series[0].color;
     const few = spec.series[0].values.filter((value) => value != null).length <= 60;
@@ -238,7 +253,14 @@
       stroke: color(token),
       width: 1.75,
       fill: (u) => gradient(u, token, step ? 0.22 : 0.18, 0.02),
-      points: { show: few, size: 5, width: 1.5, stroke: color(token), fill: getPalette().surface },
+      points: {
+        show: few,
+        filter: isolatedPoints,
+        size: 5,
+        width: 1.5,
+        stroke: color(token),
+        fill: getPalette().surface,
+      },
       paths: step ? uPlot.paths.stepped({ align: 1 }) : undefined,
       spanGaps: false,
     };
