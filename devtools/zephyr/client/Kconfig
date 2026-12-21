@@ -8,7 +8,7 @@ config LWM2M_APP_ID
 	string "LwM2M endpoint name"
 	default "flownexus-client"
 	help
-	  Endpoint name used by autostart and as DTLS PSK identity.
+	  Endpoint name used by autostart.
 
 config LWM2M_APP_SERVER
 	string "LwM2M server URI"
@@ -46,13 +46,20 @@ config LWM2M_APP_FOTA_CONFIRM_IMAGE
 
 if LWM2M_DTLS_SUPPORT
 
-config LWM2M_APP_PSK
-	string "PSK as hex string"
-	default "000102030405060708090a0b0c0d0e0f"
+config LWM2M_APP_TEST_PKI
+	bool "Use the compiled-in test-only PKI"
+	help
+	  Compile the device credential sets of devtools/test-pki into the
+	  binary. On native_sim, --pki-set selects the set. Never use this
+	  outside local development and CI.
 
 config LWM2M_APP_TLS_TAG
-	int "TLS security tag"
+	int "TLS security tag of the LwM2M DTLS session"
 	default 1
+
+config LWM2M_APP_FOTA_TLS_TAG
+	int "TLS security tag of HTTPS firmware downloads"
+	default 2
 
 endif
 

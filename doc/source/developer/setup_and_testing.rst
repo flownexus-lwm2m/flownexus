@@ -186,11 +186,13 @@ always stream their output.
    * - ``make test-e2e``
      - Runs full-stack E2E scenarios with ``native_sim`` against isolated
        ``tmpfs``-backed TimescaleDB, Django, Valkey, Celery, and Leshan
-       instances.
+       instances, plus the DTLS and mTLS FOTA tests (``test_dtls.py``) with an
+       nginx firmware host rendered from the Ansible template.
    * - ``make build-native_sim``
      - Builds the ``native_sim`` Lightweight M2M (LwM2M) client scenarios with
-       Twister; ``devtools/zephyr/client/build`` and ``build-queue`` link to
-       the online (``U``) and Queue Mode (``UQ``) binaries.
+       Twister; ``devtools/zephyr/client/build``, ``build-queue`` and
+       ``build-dtls`` link to the online (``U``), Queue Mode (``UQ``) and
+       DTLS/X.509 binaries.
    * - ``make build-renode`` / ``make test-fota-renode``
      - Builds signed ``nucleo_h753zi`` MCUboot images with Twister and runs Tier-2 Renode
        Firmware Over-the-Air (FOTA) E2E tests (requires

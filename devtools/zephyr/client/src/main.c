@@ -117,19 +117,8 @@ int app_lwm2m_start(const char *endpoint, uint32_t rng_skip)
 static int security_obj_init(void)
 {
 	lwm2m_set_string(&LWM2M_OBJ(0, 0, 0), CONFIG_LWM2M_APP_SERVER);
-	lwm2m_set_u8(&LWM2M_OBJ(0, 0, 2), IS_ENABLED(CONFIG_LWM2M_DTLS_SUPPORT) ? 0 : 3);
-
-#if defined(CONFIG_LWM2M_DTLS_SUPPORT)
-	char psk[1 + sizeof(CONFIG_LWM2M_APP_PSK) / 2];
-	size_t len = hex2bin(CONFIG_LWM2M_APP_PSK, sizeof(CONFIG_LWM2M_APP_PSK) - 1, psk,
-			     sizeof(psk));
-
-	if (len == 0) {
-		return -EINVAL;
-	}
-	lwm2m_set_string(&LWM2M_OBJ(0, 0, 3), CONFIG_LWM2M_APP_ID);
-	lwm2m_set_opaque(&LWM2M_OBJ(0, 0, 5), psk, len);
-#endif
+	/* Security mode 2: certificate; 3: no security */
+	lwm2m_set_u8(&LWM2M_OBJ(0, 0, 2), IS_ENABLED(CONFIG_LWM2M_DTLS_SUPPORT) ? 2 : 3);
 
 #if defined(CONFIG_LWM2M_RD_CLIENT_SUPPORT_BOOTSTRAP)
 	lwm2m_set_u8(&LWM2M_OBJ(0, 0, 1), 1);
@@ -190,7 +179,12 @@ int main(void)
 		return ret;
 	}
 
-#if defined(CONFIG_LWM2M_DTLS_SUPPORT)
+#if defined(CONFIG_LWM2M_APP_TEST_PKI)
+	ret = app_credentials_init(&client_ctx);
+	if (ret < 0) {
+		return ret;
+	}
+#elif defined(CONFIG_LWM2M_DTLS_SUPPORT)
 	client_ctx.tls_tag = CONFIG_LWM2M_APP_TLS_TAG;
 #endif
 

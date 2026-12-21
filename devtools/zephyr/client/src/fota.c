@@ -20,6 +20,9 @@
 #include <zephyr/net/http/client.h>
 #include <zephyr/net/lwm2m.h>
 #include <zephyr/net/socket.h>
+#if defined(CONFIG_LWM2M_APP_TEST_PKI)
+#include <zephyr/net/tls_credentials.h>
+#endif
 
 #include "app.h"
 
@@ -122,17 +125,22 @@ void fota_set_auto_mode(bool enabled)
 }
 
 static int parse_http_uri(const char *uri, char *host, size_t host_len,
-			  uint16_t *port, const char **path)
+			  uint16_t *port, const char **path, bool *tls)
 {
 	const char *p;
 	const char *slash;
 	const char *colon;
 	size_t hlen;
 
-	if (strncmp(uri, "http://", 7) != 0) {
+	if (strncmp(uri, "http://", 7) == 0) {
+		*tls = false;
+		p = uri + 7;
+	} else if (IS_ENABLED(CONFIG_LWM2M_APP_TEST_PKI) && strncmp(uri, "https://", 8) == 0) {
+		*tls = true;
+		p = uri + 8;
+	} else {
 		return -EINVAL;
 	}
-	p = uri + 7;
 	slash = strchr(p, '/');
 	if (slash == NULL) {
 		*path = "/";
@@ -152,7 +160,7 @@ static int parse_http_uri(const char *uri, char *host, size_t host_len,
 		*port = (uint16_t)parsed;
 		hlen = colon - p;
 	} else {
-		*port = 80;
+		*port = *tls ? 443 : 80;
 		hlen = slash - p;
 	}
 
@@ -204,8 +212,33 @@ static int http_response_cb(struct http_response *rsp, enum http_final_call fina
 	return 0;
 }
 
+static int open_socket(const char *host, bool tls)
+{
+	int sock = zsock_socket(AF_INET, SOCK_STREAM, tls ? IPPROTO_TLS_1_2 : IPPROTO_TCP);
+
+	if (sock < 0 || !tls) {
+		return sock;
+	}
+#if defined(CONFIG_LWM2M_APP_TEST_PKI)
+	sec_tag_t tags[] = {CONFIG_LWM2M_APP_FOTA_TLS_TAG};
+	int verify = ZSOCK_TLS_PEER_VERIFY_REQUIRED;
+
+	if (zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, tags, sizeof(tags)) < 0 ||
+	    zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, host, strlen(host) + 1) < 0 ||
+	    zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &verify,
+			     sizeof(verify)) < 0) {
+		int err = errno;
+
+		zsock_close(sock);
+		errno = err;
+		return -1;
+	}
+#endif
+	return sock;
+}
+
 static int download_http_binary(struct download_ctx *ctx, uint8_t *recv_buf, size_t recv_buf_len,
-				const char *host, uint16_t port, const char *path)
+				const char *host, uint16_t port, const char *path, bool tls)
 {
 	struct sockaddr_in addr;
 	struct http_request req;
@@ -224,11 +257,19 @@ static int download_http_binary(struct download_ctx *ctx, uint8_t *recv_buf, siz
 	addr.sin_family = AF_INET;
 	addr.sin_port = htons(port);
 	if (zsock_inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
-		ret = -EINVAL;
-		goto out_close_flash;
+		struct zsock_addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+		struct zsock_addrinfo *res = NULL;
+
+		if (zsock_getaddrinfo(host, NULL, &hints, &res) != 0 || res == NULL) {
+			LOG_ERR("Cannot resolve %s", host);
+			ret = -EINVAL;
+			goto out_close_flash;
+		}
+		addr.sin_addr = ((struct sockaddr_in *)res->ai_addr)->sin_addr;
+		zsock_freeaddrinfo(res);
 	}
 
-	sock = zsock_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	sock = open_socket(host, tls);
 	if (sock < 0) {
 		ret = -errno;
 		goto out_close_flash;
@@ -362,6 +403,7 @@ static void download_work_handler(struct k_work *work)
 	char host[128];
 	uint16_t port = 0;
 	const char *path = NULL;
+	bool tls = false;
 	int ret;
 
 	ARG_UNUSED(work);
@@ -370,7 +412,7 @@ static void download_work_handler(struct k_work *work)
 	memcpy(fota.work_uri, fota.pending_uri, sizeof(fota.work_uri));
 	k_mutex_unlock(&uri_mutex);
 
-	if (parse_http_uri(fota.work_uri, host, sizeof(host), &port, &path) < 0) {
+	if (parse_http_uri(fota.work_uri, host, sizeof(host), &port, &path, &tls) < 0) {
 		LOG_ERR("Invalid FOTA URI: %s", fota.work_uri);
 		fota_report_state_result(STATE_IDLE, RESULT_INVALID_URI);
 		return;
@@ -380,7 +422,7 @@ static void download_work_handler(struct k_work *work)
 	fota_report_state_result(STATE_DOWNLOADING, RESULT_DEFAULT);
 
 	ret = download_http_binary(&fota.dl, fota.recv_buf, sizeof(fota.recv_buf), host, port,
-				   path);
+				   path, tls);
 	if (ret < 0 || !fota.dl.completed) {
 		LOG_ERR("FOTA HTTP download failed (ret=%d completed=%d)", ret, fota.dl.completed);
 		fota_report_state_result(STATE_IDLE, RESULT_CONNECTION_LOST);

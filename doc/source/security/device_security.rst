@@ -222,11 +222,27 @@ to ``2``), and DTLS CID in the Zephyr client configuration (see
    CONFIG_LWM2M_DTLS_CID=y
    CONFIG_LWM2M_PEER_PORT=5684
    CONFIG_LWM2M_TLS_SESSION_CACHING=y
+   CONFIG_LWM2M_DNS_SUPPORT=y
+   CONFIG_MBEDTLS_SSL_SERVER_NAME_INDICATION=y
+
+Use a DNS host name in the LwM2M server URI (``coaps://lwm2m.example.com``).
+The Zephyr LwM2M engine sets the TLS host name, and with it peer verification,
+only for a resolved host name. With an IP literal such as
+``coaps://192.0.2.1`` the client does not verify the server certificate.
+With Server Name Indication (SNI) enabled, it also sends an empty
+``server_name`` that Leshan drops. The firmware host needs SNI because nginx
+rejects TLS handshakes without a matching ``server_name``.
 
 Within the flownexus repository, the ``native_sim`` reference client
 (``devtools/zephyr/client``) exercises this flow in software with Mbed TLS
 using ``devtools/zephyr/client/overlay-dtls.conf`` for local development and
-automated End-to-End (E2E) tests. Hardware-specific credential storage (such
+automated End-to-End (E2E) tests. That build compiles in the credential sets of
+the test-only PKI (``devtools/test-pki/devices``) and selects one with the
+``--pki-set=<set>`` command line option (default ``e2e-dtls-1``).
+``devtools/zephyr/e2e/test_dtls.py`` covers registration with CID, Send and
+downlink over DTLS, a CID session across a client source port change, the
+rejected plaintext hijack, rejected device credentials, a device that rejects
+an untrusted server, and FOTA over mutual TLS (mTLS). Hardware-specific credential storage (such
 as nRF9160 ``sec_tag`` management) belongs in the device firmware repository
 (for example `Waterlevel Monitor`_).
 

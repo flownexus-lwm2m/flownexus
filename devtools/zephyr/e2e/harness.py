@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import select
 import signal
 import socket
 import subprocess
@@ -21,6 +22,7 @@ import threading
 import time
 import tty
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -355,6 +357,80 @@ class ZephyrShell:
             os.close(self._fd)
         except OSError:
             pass
+
+
+class UdpRelay:
+    """Relay one UDP client to an upstream; ``rebind`` moves to a new source port.
+
+    The upstream then sees the client at a new address, as after a NAT rebinding.
+    ``content_types`` counts the DTLS record type of each datagram since the
+    last rebind (22: handshake, 23: application data, 25: data with a CID).
+    """
+
+    def __init__(self, upstream: tuple[str, int]) -> None:
+        self._upstream = upstream
+        self._listen = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._listen.bind(("127.0.0.1", 0))
+        self.port = self._listen.getsockname()[1]
+        self._out = self._new_upstream_socket()
+        self._client: tuple[str, int] | None = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self.content_types: Counter[int] = Counter()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    @staticmethod
+    def _new_upstream_socket() -> socket.socket:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("127.0.0.1", 0))
+        return sock
+
+    @property
+    def source_port(self) -> int:
+        return self._out.getsockname()[1]
+
+    def rebind(self) -> tuple[int, int]:
+        """Switch to a new upstream source port; return the old and new port."""
+        with self._lock:
+            old = self._out
+            self._out = self._new_upstream_socket()
+            self.content_types = Counter()
+        old_port = old.getsockname()[1]
+        old.close()
+        return old_port, self.source_port
+
+    def _count(self, data: bytes) -> None:
+        if data:
+            self.content_types[data[0]] += 1
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            with self._lock:
+                out = self._out
+            try:
+                ready, _, _ = select.select([self._listen, out], [], [], 0.1)
+            except OSError, ValueError:
+                continue
+            for sock in ready:
+                try:
+                    data, addr = sock.recvfrom(65535)
+                except OSError:
+                    continue
+                with self._lock:
+                    if sock is self._listen:
+                        self._client = addr
+                        self._count(data)
+                        self._out.sendto(data, self._upstream)
+                    elif sock is self._out and self._client is not None:
+                        self._count(data)
+                        self._listen.sendto(data, self._client)
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=2)
+        self._listen.close()
+        self._out.close()
 
 
 @dataclass

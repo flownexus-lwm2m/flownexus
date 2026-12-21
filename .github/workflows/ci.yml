@@ -200,11 +200,13 @@ jobs:
         if: always()
         run: ccache -s
 
-      - name: Upload native_sim binary
+      - name: Upload native_sim binaries
         uses: actions/upload-artifact@v7
         with:
           name: zephyr-native-sim
-          path: flownexus/devtools/zephyr/client/build/zephyr/zephyr.exe
+          path: |
+            flownexus/devtools/zephyr/client/build/zephyr/zephyr.exe
+            flownexus/devtools/zephyr/client/build-dtls/zephyr/zephyr.exe
           if-no-files-found: error
 
       - name: Build signed nucleo_h753zi MCUboot images
@@ -293,10 +295,11 @@ jobs:
 
       - name: Check Leshan against golden files
         env:
-          FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/zephyr.exe
+          FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/build/zephyr/zephyr.exe
+          FLOWNEXUS_ZEPHYR_DTLS_BINARY: ${{ github.workspace }}/zephyr-bin/build-dtls/zephyr/zephyr.exe
           FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/contract-artifacts
         run: |
-          chmod +x "${FLOWNEXUS_ZEPHYR_BINARY}"
+          chmod +x "${FLOWNEXUS_ZEPHYR_BINARY}" "${FLOWNEXUS_ZEPHYR_DTLS_BINARY}"
           make test-contract
 
       - name: Smoke test images
@@ -306,7 +309,8 @@ jobs:
 
       - name: Run full-stack E2E
         env:
-          FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/zephyr.exe
+          FLOWNEXUS_ZEPHYR_BINARY: ${{ github.workspace }}/zephyr-bin/build/zephyr/zephyr.exe
+          FLOWNEXUS_ZEPHYR_DTLS_BINARY: ${{ github.workspace }}/zephyr-bin/build-dtls/zephyr/zephyr.exe
           FLOWNEXUS_E2E_ARTIFACT_ROOT: ${{ github.workspace }}/e2e-artifacts
         run: make test-e2e
 

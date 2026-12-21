@@ -1,0 +1,73 @@
+{
+  "scenario": "dtls_registration_and_send",
+  "description": "Register over DTLS with an X.509 client certificate, send a value, and deregister; Leshan reports transport_security dtls_x509.",
+  "setup": [],
+  "steps": [
+    {
+      "device": [
+        "flownexus start <endpoint> <server>"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/registration",
+          "body": {
+            "ep": "<endpoint>",
+            "event": "registered",
+            "time": "<timestamp>",
+            "lifetime": 30,
+            "binding_mode": "U",
+            "transport_security": "dtls_x509"
+          }
+        }
+      ]
+    },
+    {
+      "device": [
+        "lwm2m write /3303/0/5700 -f 19.5",
+        "lwm2m send /3303/0/5700"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/resource/timestamped",
+          "body": {
+            "ep": "<endpoint>",
+            "transport_security": "dtls_x509",
+            "val": [
+              {
+                "null": {
+                  "nodes": {
+                    "/3303/0/5700": {
+                      "kind": "singleResource",
+                      "id": 5700,
+                      "type": "FLOAT",
+                      "value": "19.5"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "device": [
+        "lwm2m stop"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/registration",
+          "body": {
+            "ep": "<endpoint>",
+            "event": "unregistered",
+            "time": "<timestamp>",
+            "expired": false
+          }
+        }
+      ]
+    }
+  ]
+}

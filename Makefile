@@ -178,12 +178,13 @@ checkpatch:
 	perl ../zephyr/scripts/checkpatch.pl --no-tree -f \
 		devtools/zephyr/client/src/*.c devtools/zephyr/client/src/*.h
 
-# Build all native_sim scenarios and run the shell test. build/ and build-queue/
-# hold the online (U) and Queue Mode (UQ) binaries.
-$(TWISTER_OUT)/native/twister.json: $(ZEPHYR_CLIENT_SRC)
+# Build all native_sim scenarios and run the shell test. build/, build-queue/ and
+# build-dtls/ hold the online (U), Queue Mode (UQ) and DTLS/X.509 binaries.
+$(TWISTER_OUT)/native/twister.json: $(ZEPHYR_CLIENT_SRC) $(wildcard devtools/test-pki/devices/*/*)
 	$(TWISTER) -p native_sim/native/64 -O $(TWISTER_OUT)/native && \
 	$(call zephyr_link,native,flownexus.client.default,build) && \
-	$(call zephyr_link,native,flownexus.client.queue,build-queue)
+	$(call zephyr_link,native,flownexus.client.queue,build-queue) && \
+	$(call zephyr_link,native,flownexus.client.dtls,build-dtls)
 
 build-native_sim test-sim: $(TWISTER_OUT)/native/twister.json
 
@@ -228,7 +229,7 @@ image-smoke-test: $(IMAGES)
 
 # Run the full-stack End-to-End scenarios
 test-e2e: $(SIM_BINARY) $(LESHAN_IMAGE)
-	$(SYSTEM_TEST) devtools.zephyr.e2e.test_scenarios
+	$(SYSTEM_TEST) devtools.zephyr.e2e.test_scenarios devtools.zephyr.e2e.test_dtls
 
 # Build signed nucleo_h753zi MCUboot images (v1, v2, v2-unconfirmed) for Tier-2 Renode E2E
 build-renode:

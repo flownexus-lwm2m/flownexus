@@ -17,7 +17,10 @@ deployment PKI. ``generate.py`` creates it with ``devtools/pki.py``.
 
   - ``e2e-dtls-1``, ``e2e-dtls-2``: valid devices; the CN is the endpoint name.
   - ``no-client-auth``: CN ``e2e-dtls-1`` without the ``clientAuth`` EKU.
-  - ``untrusted-ca``: CN ``e2e-dtls-1`` signed by an unrelated CA.
+  - ``untrusted-ca``: CN ``e2e-dtls-1`` signed by an unrelated CA; trusts the
+    deployment root, so the server rejects the device.
+  - ``untrusted-server``: the ``e2e-dtls-1`` credentials with an unrelated
+    root as trust anchor, so the device rejects the server.
 
 Regenerate from the repository root (all dependent tests pick up the new files)::
 

@@ -46,6 +46,8 @@ without starting the stack.
 Environment overrides:
 
 - ``FLOWNEXUS_ZEPHYR_BINARY``: prebuilt ``native_sim`` binary path.
+- ``FLOWNEXUS_ZEPHYR_DTLS_BINARY``: prebuilt ``native_sim`` binary built with
+  ``overlay-dtls.conf`` (default ``devtools/zephyr/client/build-dtls``).
 - ``FLOWNEXUS_LESHAN_IMAGE``: Leshan image tag to test against.
 - ``FLOWNEXUS_E2E_ARTIFACT_ROOT``: directory for retained logs and ``run.json``
   (defaults to pytest's temporary directory; retained on failure).
@@ -59,6 +61,12 @@ Harness Architecture
 - **Scenarios (``test_scenarios.py``):** Uses the ``e2e_context`` fixture,
   drives the device via ``device.shell.command()``, and asserts state through
   ``DjangoApi`` and ``device.logs.wait_for()``.
+- **DTLS and mTLS FOTA (``test_dtls.py``):** Runs the DTLS binary with
+  ``--pki-set`` against Leshan on ``5684/udp`` through ``UdpRelay``, which
+  counts DTLS record types and rebinds its upstream port to test the CID. The
+  firmware host is an nginx container (``FirmwareMtlsHost``) with the
+  configuration rendered by ``deploy/ansible/tests/render-nginx.yml``.
+  Contract scenario ``dtls_registration_and_send`` records the DTLS ingest.
 - **Device I/O channels:** The shell runs on its own pseudo terminal (PTY)
   parsed from stdout (``connected to pseudotty: /dev/pts/N``) and logged to
   ``zephyr-shell.log``; firmware logs go to stdout

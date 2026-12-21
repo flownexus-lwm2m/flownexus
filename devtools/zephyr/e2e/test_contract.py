@@ -46,6 +46,8 @@ class Scenario:
     steps: tuple[tuple[str, ...], ...]
     setup: tuple[str, ...] = (START,)
     kind: str = "ingest"
+    # DTLS with the e2e-dtls-1 set of the test PKI; the endpoint must match its CN
+    dtls: bool = False
 
 
 SCENARIOS = {
@@ -186,6 +188,17 @@ SCENARIOS = {
         ),
         kind="command",
     ),
+    "dtls_registration_and_send": Scenario(
+        "Register over DTLS with an X.509 client certificate, send a value, and "
+        "deregister; Leshan reports transport_security dtls_x509.",
+        steps=(
+            (START,),
+            ("lwm2m write /3303/0/5700 -f 19.5", "lwm2m send /3303/0/5700"),
+            ("lwm2m stop",),
+        ),
+        setup=(),
+        dtls=True,
+    ),
     "unknown_endpoint": Scenario(
         "Command for an endpoint that is not registered.",
         steps=(("http GET /api/clients/urn:imei:unknown/3?timeout=5",),),
@@ -195,11 +208,16 @@ SCENARIOS = {
 }
 
 
-def _binary() -> Path:
-    candidate = os.getenv("FLOWNEXUS_ZEPHYR_BINARY")
+def _binary(dtls: bool = False) -> Path:
+    variable, build = (
+        ("FLOWNEXUS_ZEPHYR_DTLS_BINARY", "build-dtls")
+        if dtls
+        else ("FLOWNEXUS_ZEPHYR_BINARY", "build")
+    )
+    candidate = os.getenv(variable)
     if candidate:
         return Path(candidate).expanduser().resolve()
-    return ROOT / "devtools/zephyr/client/build/zephyr/zephyr.exe"
+    return ROOT / f"devtools/zephyr/client/{build}/zephyr/zephyr.exe"
 
 
 @pytest.fixture(scope="module")
@@ -223,13 +241,23 @@ def leshan(tmp_path_factory: pytest.TempPathFactory):
 
 def _record(config: RunConfig, sink: contract.RecordingSink, name: str, scenario: Scenario):
     # The shell wraps its echo at 80 columns, so the start command must stay short
-    endpoint = f"{config.endpoint}-{sorted(SCENARIOS).index(name)}"
-    server = f"coap://127.0.0.1:{config.leshan_coap_port}"
+    if scenario.dtls:
+        endpoint = "e2e-dtls-1"
+        server = f"coaps://localhost:{config.leshan_coaps_port}"
+    else:
+        endpoint = f"{config.endpoint}-{sorted(SCENARIOS).index(name)}"
+        server = f"coap://127.0.0.1:{config.leshan_coap_port}"
     leshan_url = f"http://127.0.0.1:{config.leshan_http_port}"
     supervisor = ProcessSupervisor(config.artifact_dir)
     device = None
     try:
-        device = start_zephyr(supervisor, config, binary=_binary(), name=f"zephyr-{name}")
+        device = start_zephyr(
+            supervisor,
+            config,
+            binary=_binary(scenario.dtls),
+            arguments=("--pki-set=e2e-dtls-1",) if scenario.dtls else (),
+            name=f"zephyr-{name}",
+        )
 
         def run(commands: tuple[str, ...]) -> list[dict]:
             responses = []

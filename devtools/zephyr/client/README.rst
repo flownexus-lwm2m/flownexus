@@ -58,8 +58,12 @@ is needed. The default server is ``coap://127.0.0.1:5683``.
 
 Overlays:
 
-- ``overlay-dtls.conf``: Datagram Transport Layer Security (DTLS) with Pre-Shared
-  Key (PSK)
+- ``overlay-dtls.conf``: Datagram Transport Layer Security (DTLS) 1.2 with X.509
+  certificates, Connection ID (CID), and HTTPS FOTA with a client certificate.
+  It compiles in the test-only credential sets of ``devtools/test-pki``;
+  select one with ``zephyr.exe --pki-set=<set>`` (default ``e2e-dtls-1``) and
+  start with ``flownexus start e2e-dtls-1 coaps://localhost:5684``. Use a host
+  name, not an IP literal, so the client verifies the server certificate.
 - ``overlay-bootstrap.conf``: bootstrap server
 - ``overlay-queue.conf``: Queue Mode
 

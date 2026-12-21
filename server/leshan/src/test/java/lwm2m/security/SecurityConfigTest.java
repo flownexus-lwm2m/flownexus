@@ -64,7 +64,7 @@ class SecurityConfigTest {
         Path server = PKI.resolve("server");
         Files.copy(server.resolve("leshan.key"), dir.resolve("leshan.key"));
         Files.copy(server.resolve("leshan-chain.pem"), dir.resolve("leshan-chain.pem"));
-        Files.copy(PKI.resolve("devices/untrusted-ca/ca-root.pem"), dir.resolve("ca-root.pem"));
+        Files.copy(PKI.resolve("devices/untrusted-server/ca-root.pem"), dir.resolve("ca-root.pem"));
         assertThrows(GeneralSecurityException.class, () -> PemCredentials.loadServer(dir, "leshan"));
     }
 

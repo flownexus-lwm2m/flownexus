@@ -12,8 +12,16 @@ import shutil
 import socket
 import subprocess
 import time
+from pathlib import Path
 
-from .harness import HarnessError, ManagedProcess, ProcessSupervisor, RunConfig, wait_for_http
+from .harness import (
+    HarnessError,
+    ManagedProcess,
+    ProcessSupervisor,
+    RunConfig,
+    free_tcp_port,
+    wait_for_http,
+)
 
 DEFAULT_TIMESCALEDB_IMAGE = (
     "docker.io/timescale/timescaledb:2.32.3-pg17"
@@ -21,6 +29,8 @@ DEFAULT_TIMESCALEDB_IMAGE = (
 )
 # Committed test-only PKI (devtools/test-pki), relative to the repository root.
 TEST_PKI_SERVER_DIR = "devtools/test-pki/server"
+DEFAULT_NGINX_IMAGE = "docker.io/library/nginx:1.26"
+FW_HOST = "localhost"
 VALKEY_IMAGE = (
     "docker.io/valkey/valkey:9.2-alpine"
     "@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a"
@@ -59,6 +69,10 @@ class LocalStack:
         self.leshan_token = os.environ.get(
             "FLOWNEXUS_LESHAN_TOKEN", ""
         ).strip() or secrets.token_hex(24)
+
+    @property
+    def runtime(self) -> str | None:
+        return self._runtime
 
     @property
     def db_dsn(self) -> str:
@@ -475,3 +489,108 @@ class LocalStack:
                     check=False,
                 )
         self._processes.clear()
+
+
+class FirmwareMtlsHost:
+    """nginx rendered from the Ansible template, serving the firmware host with mTLS.
+
+    It serves ``web_root`` (Django's MEDIA_ROOT) on ``https://localhost:<port>``
+    with the server certificate of the test PKI and requires a device certificate.
+    """
+
+    def __init__(self, config: RunConfig, web_root: Path, runtime: str | None = None) -> None:
+        self.config = config
+        self.web_root = web_root
+        self.port = free_tcp_port()
+        self.runtime = runtime
+        self.container = f"flownexus-e2e-fw-{config.endpoint.rsplit('-', 1)[-1]}"
+        self.supervisor = ProcessSupervisor(config.artifact_dir)
+
+    @property
+    def base_url(self) -> str:
+        return f"https://{FW_HOST}:{self.port}"
+
+    def _render(self, conf: Path) -> None:
+        subprocess.run(
+            [
+                "uv",
+                "run",
+                "--only-group",
+                "deploy",
+                "ansible-playbook",
+                "-i",
+                "localhost,",
+                "-e",
+                f"output={conf}",
+                "-e",
+                "flownexus_dashboard_host=dashboard.e2e.test",
+                "-e",
+                f"flownexus_fw_host={FW_HOST}",
+                "-e",
+                "flownexus_tls_cert_dir=/etc/nginx/tls",
+                "-e",
+                "flownexus_pki_dir=/etc/nginx/test-pki",
+                "tests/render-nginx.yml",
+            ],
+            cwd=self.config.root / "deploy/ansible",
+            check=True,
+            capture_output=True,
+        )
+
+    def start(self) -> None:
+        runtime = self.runtime or ("podman" if shutil.which("podman") else "docker")
+        self.runtime = runtime
+        conf_dir = self.config.artifact_dir / "nginx"
+        pki = conf_dir / "test-pki"
+        tls = conf_dir / "tls"
+        pki.mkdir(parents=True, exist_ok=True)
+        tls.mkdir(exist_ok=True)
+        self._render(conf_dir / "default.conf")
+        server = self.config.root / TEST_PKI_SERVER_DIR
+        for name in ("ca-root.pem", "fw-chain.pem", "fw.key"):
+            shutil.copyfile(server / name, pki / name)
+        # The dashboard block of the template needs a certificate too.
+        shutil.copyfile(server / "fw-chain.pem", tls / "fullchain.pem")
+        shutil.copyfile(server / "fw.key", tls / "privkey.pem")
+        for key in (pki / "fw.key", tls / "privkey.pem"):
+            key.chmod(0o644)
+        process = self.supervisor.start(
+            "nginx-fw",
+            [
+                runtime,
+                "run",
+                "--rm",
+                "--name",
+                self.container,
+                "-p",
+                f"127.0.0.1:{self.port}:443",
+                "-v",
+                f"{conf_dir / 'default.conf'}:/etc/nginx/conf.d/default.conf:ro,z",
+                "-v",
+                f"{pki}:/etc/nginx/test-pki:ro,z",
+                "-v",
+                f"{tls}:/etc/nginx/tls:ro,z",
+                "-v",
+                f"{self.web_root}:/var/www/flownexus/binaries:ro,z",
+                os.environ.get("NGINX_IMAGE", DEFAULT_NGINX_IMAGE),
+            ],
+            cwd=self.config.root,
+            env=os.environ.copy(),
+        )
+        deadline = time.monotonic() + self.config.timeout
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise HarnessError(f"nginx exited early; see {process.log_path}")
+            try:
+                with socket.create_connection(("127.0.0.1", self.port), timeout=1):
+                    return
+            except OSError:
+                time.sleep(self.config.poll_interval)
+        raise HarnessError("nginx firmware host did not start")
+
+    def stop(self) -> None:
+        self.supervisor.stop_all()
+        if self.runtime is not None:
+            subprocess.run(
+                [self.runtime, "stop", "-t", "2", self.container], capture_output=True, check=False
+            )

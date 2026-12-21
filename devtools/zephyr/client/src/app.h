@@ -10,6 +10,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+struct lwm2m_ctx;
+
 int device_obj_init(void);
 int sensors_obj_init(void);
 int fota_obj_init(void);
@@ -19,5 +21,6 @@ int fota_report_state_result(uint8_t state, uint8_t result);
 void fota_report_confirmed(void);
 void fota_set_auto_mode(bool enabled);
 int app_lwm2m_start(const char *endpoint, uint32_t rng_skip);
+int app_credentials_init(struct lwm2m_ctx *ctx);
 
 #endif /* FLOWNEXUS_APP_H_ */

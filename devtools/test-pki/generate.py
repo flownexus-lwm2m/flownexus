@@ -71,7 +71,10 @@ def main() -> None:
     _device(devices / "no-client-auth", intermediate, root, DEVICES[0], eku=[])
     rogue_root = pki.create_root_ca("rogue")
     rogue = pki.create_intermediate_ca("rogue", rogue_root)
-    _device(devices / "untrusted-ca", rogue, rogue_root, DEVICES[0])
+    _device(devices / "untrusted-ca", rogue, root, DEVICES[0])
+    untrusted_server = devices / "untrusted-server"
+    shutil.copytree(devices / DEVICES[0], untrusted_server)
+    pki.write_file(untrusted_server / "ca-root.pem", pki.cert_pem(rogue_root.cert), private=False)
 
 
 if __name__ == "__main__":
