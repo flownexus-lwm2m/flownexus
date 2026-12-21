@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
+import shutil
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -60,7 +62,7 @@ def test_ca_profiles(ca):
     )
     inter_bc = intermediate.cert.extensions.get_extension_for_class(x509.BasicConstraints).value
     assert inter_bc.path_length == 0
-    assert intermediate.cert.not_valid_after_utc < pki.NO_EXPIRY
+    assert intermediate.cert.not_valid_after_utc == pki.NO_EXPIRY
 
 
 def test_server_profile(ca):
@@ -94,9 +96,12 @@ def test_sign_csr_device_profile(ca):
     ("cn", "expect", "message"),
     [
         ("urn:imei:12345", None, "invalid IMEI endpoint"),
+        ("urn:imei:352656101080665", None, "invalid IMEI endpoint"),
+        ("URN:IMEI:1", None, "invalid IMEI endpoint"),
+        ("urn:uuid:1234", None, "invalid endpoint"),
         ("bad endpoint", None, "invalid endpoint"),
         ("-leading", None, "invalid endpoint"),
-        ("urn:imei:352656101080664", "urn:imei:352656101080665", "does not match"),
+        ("urn:imei:352656101080664", "urn:imei:490154203237518", "does not match"),
         (None, None, "exactly CN"),
     ],
 )
@@ -167,6 +172,7 @@ def test_cli_end_to_end(tmp_path):
     assert pki.main(["export-server-bundle", "--dir", str(ca_dir), "--out", str(bundle)]) == 0
     assert {p.name for p in bundle.iterdir()} == {
         "ca-root.pem",
+        "ca-intermediate.pem",
         "leshan.key",
         "leshan-chain.pem",
         "fw.key",
@@ -186,3 +192,105 @@ def test_export_without_server_credentials_fails(tmp_path):
     pki.write_ca(tmp_path / "ca", "x")
     with pytest.raises(pki.PkiError, match="no server credentials"):
         pki.export_server_bundle(tmp_path / "ca", tmp_path / "out")
+
+
+def _openssl_verify(tmp_path, root, intermediate, leaf, purpose, *, ok):
+    openssl = shutil.which("openssl")
+    if not openssl:
+        pytest.skip("openssl not installed")
+    files = {}
+    for name, cert in (("root", root.cert), ("inter", intermediate.cert), ("leaf", leaf)):
+        files[name] = tmp_path / f"{name}.pem"
+        files[name].write_bytes(pki.cert_pem(cert))
+    cmd = [openssl, "verify", "-CAfile", files["root"], "-untrusted", files["inter"]]
+    res = subprocess.run([*cmd, "-purpose", purpose, files["leaf"]], capture_output=True)
+    assert (res.returncode == 0) is ok, res.stdout + res.stderr
+
+
+def test_chains_pass_path_validation(ca, tmp_path):
+    from cryptography.x509.verification import PolicyBuilder, Store
+
+    root, intermediate = ca
+    store = Store([root.cert])
+    _, server = pki.issue_server(intermediate, "lwm2m.example.org")
+    PolicyBuilder().store(store).build_server_verifier(x509.DNSName("lwm2m.example.org")).verify(
+        server, [intermediate.cert]
+    )
+    device = pki.sign_csr(intermediate, _csr())
+    _openssl_verify(tmp_path, root, intermediate, device, "sslclient", ok=True)
+    _openssl_verify(tmp_path, root, intermediate, device, "sslserver", ok=False)
+    _openssl_verify(tmp_path, root, intermediate, server, "sslserver", ok=True)
+    no_eku = pki.sign_device_public_key(
+        intermediate, "e2e-no-eku", pki.generate_key().public_key(), eku=[]
+    )
+    assert not no_eku.extensions.get_extension_for_class(x509.KeyUsage).value.key_cert_sign
+    with pytest.raises(x509.ExtensionNotFound):
+        no_eku.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
+
+
+def test_server_validity_capped_and_hosts_validated(ca):
+    _, intermediate = ca
+    _, cert = pki.issue_server(intermediate, "10.0.0.1", days=10**6)
+    assert cert.not_valid_after_utc <= intermediate.cert.not_valid_after_utc
+    san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert [str(ip) for ip in san.get_values_for_type(x509.IPAddress)] == ["10.0.0.1"]
+    for host in ("bad host!", "*.example.org", "a..b", "-x.example.org", "ümlaut.de"):
+        with pytest.raises(pki.PkiError, match="invalid host"):
+            pki.issue_server(intermediate, host)
+
+
+def test_init_ca_refuses_partial_state(tmp_path):
+    ca_dir = tmp_path / "ca"
+    pki.write_ca(ca_dir, "x")
+    (ca_dir / pki.ROOT_KEY).unlink()
+    root_cert = (ca_dir / pki.ROOT_CERT).read_bytes()
+    assert pki.main(["init-ca", "--dir", str(ca_dir), "--name", "x"]) == 1
+    assert not (ca_dir / pki.ROOT_KEY).exists()
+    assert (ca_dir / pki.ROOT_CERT).read_bytes() == root_cert
+
+
+def test_existing_directory_mode_untouched(tmp_path):
+    out = tmp_path / "shared"
+    out.mkdir(mode=0o755)
+    out.chmod(0o755)
+    assert pki.main(["init-mcuboot-key", "--out", str(out / "k.pem")]) == 0
+    assert _mode(out) == 0o755
+    assert _mode(out / "k.pem") == 0o600
+
+
+def test_force_replaces_with_private_mode_and_no_symlink_follow(tmp_path):
+    target = tmp_path / "victim"
+    target.write_text("keep")
+    link = tmp_path / "k.pem"
+    link.symlink_to(target)
+    assert pki.main(["init-mcuboot-key", "--out", str(link)]) == 1
+    assert target.read_text() == "keep"
+    loose = tmp_path / "loose.pem"
+    loose.write_text("old")
+    loose.chmod(0o644)
+    assert pki.main(["init-mcuboot-key", "--out", str(loose), "--force"]) == 0
+    assert _mode(loose) == 0o600
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_issue_intermediate_and_key_mismatch(tmp_path):
+    ca_dir = tmp_path / "ca"
+    root, old = pki.write_ca(ca_dir, "x")
+    assert pki.main(["issue-intermediate", "--dir", str(ca_dir), "--name", "x"]) == 1
+    args = ["issue-intermediate", "--dir", str(ca_dir), "--name", "x", "--force"]
+    assert pki.main(args) == 0
+    new = pki.load_intermediate(ca_dir)
+    assert new.cert.serial_number != old.cert.serial_number
+    new.cert.verify_directly_issued_by(root.cert)
+    (ca_dir / pki.ROOT_KEY).unlink()
+    assert pki.main(args) == 1
+    pki.write_file(ca_dir / pki.INTERMEDIATE_KEY, pki.key_pem(old.key), private=True, force=True)
+    with pytest.raises(pki.PkiError, match="does not match"):
+        pki.load_intermediate(ca_dir)
+
+
+def test_cli_reports_os_errors(tmp_path, capsys):
+    pki.write_ca(tmp_path / "ca", "x")
+    args = ["sign-csr", "--dir", str(tmp_path / "ca"), "--csr", str(tmp_path / "missing.csr")]
+    assert pki.main([*args, "--out", str(tmp_path / "o.pem")]) == 1
+    assert "error:" in capsys.readouterr().err

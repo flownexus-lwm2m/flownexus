@@ -27,7 +27,6 @@ import datetime
 import ipaddress
 import os
 import re
-import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,7 +39,6 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 # RFC 5280 4.1.2.5: no well-defined expiration date.
 NO_EXPIRY = datetime.datetime(9999, 12, 31, 23, 59, 59, tzinfo=datetime.UTC)
 CLOCK_SKEW = datetime.timedelta(hours=1)
-INTERMEDIATE_DAYS = 15 * 365
 SERVER_DAYS = 3 * 365
 SERVER_ROLES = ("leshan", "fw")
 
@@ -133,38 +131,48 @@ def create_root_ca(name: str) -> Issuer:
     return Issuer(cert, key)
 
 
-def create_intermediate_ca(name: str, root: Issuer, days: int = INTERMEDIATE_DAYS) -> Issuer:
+def create_intermediate_ca(name: str, root: Issuer) -> Issuer:
+    # Non-expiring like device certificates: an expired Intermediate CA would
+    # fail chain validation for the whole fleet.
     key = generate_key()
     cert = _build(
         _name(f"{name} Intermediate CA"),
         key.public_key(),
         root,
         root.key,
-        _now() + datetime.timedelta(days=days),
+        NO_EXPIRY,
         ca=True,
         path_length=0,
     )
     return Issuer(cert, key)
 
 
+HOST_LABEL_RE = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
+
+
 def _san(value: str) -> x509.GeneralName:
     try:
         return x509.IPAddress(ipaddress.ip_address(value))
     except ValueError:
-        return x509.DNSName(value)
+        pass
+    labels = value.rstrip(".").split(".")
+    if len(value) > 253 or not all(HOST_LABEL_RE.fullmatch(label) for label in labels):
+        raise PkiError(f"invalid host {value!r}: expected an IP address or DNS name (A-labels)")
+    return x509.DNSName(value.rstrip(".").lower())
 
 
 def issue_server(
     issuer: Issuer, host: str, extra_sans: tuple[str, ...] | list[str] = (), days: int = SERVER_DAYS
 ) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
-    key = generate_key()
     sans = [_san(h) for h in dict.fromkeys([host, *extra_sans])]
+    key = generate_key()
+    not_after = min(_now() + datetime.timedelta(days=days), issuer.cert.not_valid_after_utc)
     cert = _build(
         _name(host),
         key.public_key(),
         issuer,
         issuer.key,
-        _now() + datetime.timedelta(days=days),
+        not_after,
         ca=False,
         eku=[ExtendedKeyUsageOID.SERVER_AUTH],
         sans=sans,
@@ -172,14 +180,23 @@ def issue_server(
     return key, cert
 
 
+def _luhn_ok(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch) * (2 if i % 2 else 1)
+        total += d - 9 if d > 9 else d
+    return total % 10 == 0
+
+
 def validate_endpoint(endpoint: str) -> None:
-    if endpoint.startswith("urn:imei:"):
-        if not IMEI_ENDPOINT_RE.fullmatch(endpoint):
-            raise PkiError(f"invalid IMEI endpoint {endpoint!r}: expected urn:imei:<15 digits>")
-    elif not ENDPOINT_RE.fullmatch(endpoint):
+    """Accept urn:imei:<15-digit IMEI with Luhn check digit> or a plain endpoint name."""
+    if endpoint[:9].lower() == "urn:imei:":
+        if not IMEI_ENDPOINT_RE.fullmatch(endpoint) or not _luhn_ok(endpoint[9:]):
+            raise PkiError(f"invalid IMEI endpoint {endpoint!r}: expected urn:imei:<15-digit IMEI>")
+    elif endpoint[:4].lower() == "urn:" or not ENDPOINT_RE.fullmatch(endpoint):
         raise PkiError(
-            f"invalid endpoint {endpoint!r}: use 1-64 characters [A-Za-z0-9:._-], "
-            "starting with a letter or digit"
+            f"invalid endpoint {endpoint!r}: use urn:imei:<IMEI> or 1-64 characters "
+            "[A-Za-z0-9:._-] starting with a letter or digit"
         )
 
 
@@ -253,19 +270,42 @@ def cert_pem(*certs: x509.Certificate) -> bytes:
 
 
 def make_private_dir(path: Path) -> Path:
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.chmod(0o700)
+    """Create a directory with mode 0700; leave the mode of an existing one alone."""
+    if not path.is_dir():
+        path.mkdir(mode=0o700, parents=True)
+        path.chmod(0o700)
     return path
 
 
+def _check_writable(paths: list[Path], force: bool) -> None:
+    if force:
+        return
+    existing = [str(p) for p in paths if p.exists() or p.is_symlink()]
+    if existing:
+        raise PkiError(f"refusing to overwrite {', '.join(existing)} (use --force)")
+
+
 def write_file(path: Path, data: bytes, *, private: bool, force: bool = False) -> Path:
-    if path.exists() and not force:
-        raise PkiError(f"{path} exists; refusing to overwrite (use --force)")
+    """Write atomically with the final mode set before any data is written."""
+    _check_writable([path], force)
     mode = 0o600 if private else 0o644
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
-    path.chmod(mode)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if not force:
+            # Without --force, never replace a file created meanwhile.
+            os.link(tmp, path)
+            tmp.unlink()
+        else:
+            os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -280,22 +320,47 @@ def load_cert(path: Path) -> x509.Certificate:
     return x509.load_pem_x509_certificate(path.read_bytes())
 
 
+def _load_issuer(ca_dir: Path, cert_name: str, key_name: str, hint: str) -> Issuer:
+    cert_path, key_path = ca_dir / cert_name, ca_dir / key_name
+    if not cert_path.exists() or not key_path.exists():
+        raise PkiError(f"{ca_dir}: {cert_name} or {key_name} missing ({hint})")
+    issuer = Issuer(load_cert(cert_path), load_key(key_path))
+    if issuer.cert.public_key() != issuer.key.public_key():
+        raise PkiError(f"{key_path} does not match {cert_path}")
+    return issuer
+
+
+def load_root(ca_dir: Path) -> Issuer:
+    return _load_issuer(ca_dir, ROOT_CERT, ROOT_KEY, "Root CA key must be online for this step")
+
+
 def load_intermediate(ca_dir: Path) -> Issuer:
-    cert, key = ca_dir / INTERMEDIATE_CERT, ca_dir / INTERMEDIATE_KEY
-    if not cert.exists() or not key.exists():
-        raise PkiError(f"{ca_dir}: no Intermediate CA (run init-ca first)")
-    return Issuer(load_cert(cert), load_key(key))
+    return _load_issuer(ca_dir, INTERMEDIATE_CERT, INTERMEDIATE_KEY, "run init-ca first")
 
 
 def write_ca(ca_dir: Path, name: str, force: bool = False) -> tuple[Issuer, Issuer]:
+    paths = [ca_dir / n for n in (ROOT_KEY, ROOT_CERT, INTERMEDIATE_KEY, INTERMEDIATE_CERT)]
+    _check_writable(paths, force)
     make_private_dir(ca_dir)
     root = create_root_ca(name)
     intermediate = create_intermediate_ca(name, root)
     write_file(ca_dir / ROOT_KEY, key_pem(root.key), private=True, force=force)
     write_file(ca_dir / ROOT_CERT, cert_pem(root.cert), private=False, force=force)
+    write_intermediate(ca_dir, intermediate, force)
+    return root, intermediate
+
+
+def write_intermediate(ca_dir: Path, intermediate: Issuer, force: bool = False) -> None:
+    _check_writable([ca_dir / INTERMEDIATE_KEY, ca_dir / INTERMEDIATE_CERT], force)
     write_file(ca_dir / INTERMEDIATE_KEY, key_pem(intermediate.key), private=True, force=force)
     write_file(ca_dir / INTERMEDIATE_CERT, cert_pem(intermediate.cert), private=False, force=force)
-    return root, intermediate
+
+
+def rotate_intermediate(ca_dir: Path, name: str, force: bool = False) -> Issuer:
+    """Issue a new Intermediate CA from the (temporarily online) Root CA key."""
+    intermediate = create_intermediate_ca(name, load_root(ca_dir))
+    write_intermediate(ca_dir, intermediate, force)
+    return intermediate
 
 
 def write_server(
@@ -303,15 +368,19 @@ def write_server(
 ) -> Path:
     if role not in SERVER_ROLES:
         raise PkiError(f"unknown server role {role!r}")
+    out = ca_dir / SERVER_DIR
+    _check_writable([out / f"{role}.key", out / f"{role}-chain.pem"], force)
     issuer = load_intermediate(ca_dir)
     key, cert = issue_server(issuer, host, sans)
-    out = make_private_dir(ca_dir / SERVER_DIR)
+    make_private_dir(out)
     write_file(out / f"{role}.key", key_pem(key), private=True, force=force)
     write_file(out / f"{role}-chain.pem", cert_pem(cert, issuer.cert), private=False, force=force)
     return out
 
 
 def write_device(ca_dir: Path, endpoint: str, out_dir: Path, force: bool = False) -> Path:
+    names = ("device.key", "device.pem", "device-chain.pem", ROOT_CERT)
+    _check_writable([out_dir / n for n in names], force)
     issuer = load_intermediate(ca_dir)
     key = generate_key()
     cert = sign_device_public_key(issuer, endpoint, key.public_key())
@@ -321,27 +390,27 @@ def write_device(ca_dir: Path, endpoint: str, out_dir: Path, force: bool = False
     write_file(
         out_dir / "device-chain.pem", cert_pem(cert, issuer.cert), private=False, force=force
     )
-    shutil.copyfile(ca_dir / ROOT_CERT, out_dir / ROOT_CERT)
+    write_file(out_dir / ROOT_CERT, (ca_dir / ROOT_CERT).read_bytes(), private=False, force=force)
     return out_dir
 
 
 def export_server_bundle(ca_dir: Path, out_dir: Path, force: bool = False) -> list[Path]:
-    """Copy only public Root CA and server credentials, never CA private keys."""
-    names = [ROOT_CERT]
+    """Copy public CA certificates and server credentials, never CA private keys."""
+    names = [ROOT_CERT, INTERMEDIATE_CERT]
     server = ca_dir / SERVER_DIR
-    for role in SERVER_ROLES:
-        if (server / f"{role}.key").exists():
-            names += [f"{SERVER_DIR}/{role}.key", f"{SERVER_DIR}/{role}-chain.pem"]
-    if len(names) == 1:
+    roles = [r for r in SERVER_ROLES if (server / f"{r}.key").exists()]
+    if not roles:
         raise PkiError(f"{server}: no server credentials (run issue-server first)")
+    for role in roles:
+        names += [f"{SERVER_DIR}/{role}.key", f"{SERVER_DIR}/{role}-chain.pem"]
+    _check_writable([out_dir / Path(n).name for n in names], force)
     make_private_dir(out_dir)
-    written = []
-    for name in names:
-        src = ca_dir / name
-        written.append(
-            write_file(out_dir / Path(name).name, src.read_bytes(), private=True, force=force)
+    return [
+        write_file(
+            out_dir / Path(name).name, (ca_dir / name).read_bytes(), private=True, force=force
         )
-    return written
+        for name in names
+    ]
 
 
 # CLI
@@ -353,12 +422,18 @@ def _cmd_init_ca(args: argparse.Namespace) -> None:
     print(f"Move {args.dir / ROOT_KEY} to offline storage after issuing the Intermediate CA.")
 
 
+def _cmd_issue_intermediate(args: argparse.Namespace) -> None:
+    rotate_intermediate(args.dir, args.name, args.force)
+    print(f"New Intermediate CA written to {args.dir}; reprovision devices that embed the old one.")
+
+
 def _cmd_issue_server(args: argparse.Namespace) -> None:
     out = write_server(args.dir, args.role, args.host, args.san, args.force)
     print(f"{args.role}.key and {args.role}-chain.pem written to {out}")
 
 
 def _cmd_sign_csr(args: argparse.Namespace) -> None:
+    _check_writable([p for p in (args.out, args.chain_out) if p], args.force)
     issuer = load_intermediate(args.dir)
     cert = sign_csr(issuer, load_csr(args.csr.read_bytes()), args.endpoint)
     write_file(args.out, cert_pem(cert), private=False, force=args.force)
@@ -398,6 +473,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("init-ca", _cmd_init_ca, "create Root CA and Intermediate CA")
     p.add_argument("--name", required=True, help="deployment name used in CA subjects")
 
+    p = add(
+        "issue-intermediate",
+        _cmd_issue_intermediate,
+        "replace the Intermediate CA (needs the Root CA key online)",
+    )
+    p.add_argument("--name", required=True, help="deployment name used in CA subjects")
+
     p = add("issue-server", _cmd_issue_server, "issue a Leshan or firmware-host server cert")
     p.add_argument("--role", choices=SERVER_ROLES, required=True)
     p.add_argument("--host", required=True, help="FQDN (CN and first SAN)")
@@ -427,7 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         args.func(args)
-    except PkiError as exc:
+    except (PkiError, OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0

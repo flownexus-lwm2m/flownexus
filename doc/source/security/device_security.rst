@@ -62,7 +62,7 @@ modems.
    * - Intermediate CA
      - ``CN=<deployment> Intermediate CA``
      - ``CA:TRUE``, ``pathLen:0``, ``keyCertSign``
-     - 10–15 years
+     - ``99991231235959Z`` (no expiry)
      - Provisioning host
    * - Leshan server
      - ``CN`` and DNS SAN matching LwM2M host
@@ -84,7 +84,9 @@ Device certificates set ``NotAfter`` to ``99991231235959Z`` (RFC 5280
 GeneralizedTime for no well-defined expiration date). Battery-powered cellular
 devices stay in the field for years and can cold-boot without a synchronized
 Real-Time Clock (RTC), so non-expiring certificates prevent fleet lockout and
-remove the need for in-field certificate renewal.
+remove the need for in-field certificate renewal. The Intermediate CA uses the
+same ``NotAfter`` value: Leshan and nginx validate the full chain, so an
+expired Intermediate CA would lock out every device it signed.
 
 Key Custody Rules
 .................
