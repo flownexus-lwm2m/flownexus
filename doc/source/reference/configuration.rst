@@ -505,7 +505,7 @@ overrides for manual inventories.
      - ``true``
      - Firmware host requires a device certificate of the deployment PKI and
        serves ``fw-chain.pem``; certbot then skips the firmware host.
-   * - ``flownexus_fw_ssl_certificate`` / ``_key``
+   * - ``flownexus_fw_ssl_certificate`` / ``flownexus_fw_ssl_certificate_key``
      - ``fw-chain.pem`` / ``fw.key`` with mTLS, else Let's Encrypt
      - Override for another firmware host certificate.
 

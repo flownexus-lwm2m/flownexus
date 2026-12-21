@@ -23,7 +23,7 @@
     quiet: true
 
 # The PKI is created offline with devtools/pki.py and uploaded by the operator;
-# checked here, before nginx and Leshan use it. Ansible never writes keys.
+# checked here, before certbot, nginx, and Leshan use it. Ansible never writes keys.
 - name: Check the deployment PKI
   become: true
   ansible.builtin.stat:
@@ -57,3 +57,65 @@
   loop: "{{ flownexus_pki_files_stat.results }}"
   loop_control:
     label: "{{ item.item }}"
+
+- name: Look for CA private keys
+  become: true
+  ansible.builtin.stat:
+    path: "{{ flownexus_pki_dir }}/{{ item }}"
+  loop:
+    - ca-root.key
+    - ca-intermediate.key
+  register: flownexus_pki_ca_keys
+
+- name: Refuse CA private keys on the server
+  ansible.builtin.assert:
+    that: not item.stat.exists
+    fail_msg: >-
+      {{ flownexus_pki_dir }}/{{ item.item }} is a CA private key. Delete it from the server,
+      keep it offline, and copy only the output of "devtools/pki.py export-server-bundle".
+    quiet: true
+  loop: "{{ flownexus_pki_ca_keys.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Verify the server certificate chains
+  become: true
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - verify
+      - -purpose
+      - sslserver
+      - -CAfile
+      - "{{ flownexus_pki_dir }}/ca-root.pem"
+      - -untrusted
+      - "{{ flownexus_pki_dir }}/{{ item }}-chain.pem"
+      - "{{ flownexus_pki_dir }}/{{ item }}-chain.pem"
+  loop: "{{ ['leshan'] + (['fw'] if flownexus_fw_require_mtls | bool else []) }}"
+  changed_when: false
+  check_mode: false
+
+- name: Read the public keys of the server certificates
+  become: true
+  ansible.builtin.command: openssl x509 -in {{ flownexus_pki_dir }}/{{ item }}-chain.pem -noout -pubkey
+  loop: "{{ ['leshan'] + (['fw'] if flownexus_fw_require_mtls | bool else []) }}"
+  register: flownexus_pki_cert_pubkeys
+  changed_when: false
+  check_mode: false
+
+- name: Read the public keys of the server private keys
+  become: true
+  ansible.builtin.command: openssl pkey -in {{ flownexus_pki_dir }}/{{ item }}.key -pubout
+  loop: "{{ ['leshan'] + (['fw'] if flownexus_fw_require_mtls | bool else []) }}"
+  register: flownexus_pki_key_pubkeys
+  changed_when: false
+  check_mode: false
+
+- name: Require matching server keys and certificates
+  ansible.builtin.assert:
+    that: item.0.stdout == item.1.stdout
+    fail_msg: "{{ item.0.item }}.key does not match {{ item.0.item }}-chain.pem in {{ flownexus_pki_dir }}"
+    quiet: true
+  loop: "{{ flownexus_pki_cert_pubkeys.results | zip(flownexus_pki_key_pubkeys.results) | list }}"
+  loop_control:
+    label: "{{ item.0.item }}"

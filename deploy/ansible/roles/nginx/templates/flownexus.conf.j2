@@ -56,6 +56,10 @@ log_format flownexus_json escape=json
     '"upstream_status":"$upstream_status",'
     '"user_agent":"$http_user_agent"}';
 
+# A session of another host must not resume on the mTLS firmware host.
+ssl_session_tickets off;
+ssl_session_cache off;
+
 # --------------------------------------------------------------------------
 # Reject TLS handshakes for unknown host names or direct IP requests
 # --------------------------------------------------------------------------

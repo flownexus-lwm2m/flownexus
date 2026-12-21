@@ -180,12 +180,17 @@ the provisioning station, and copy only the bundle to the host:
    local:~$ scp bundle/* flownexus@<DEPLOY_HOST>:.config/flownexus/pki/
    local:~$ ssh flownexus@<DEPLOY_HOST> 'chmod 600 ~/.config/flownexus/pki/*.key'
 
-The bundle holds ``ca-root.pem``, ``leshan.key``, ``leshan-chain.pem``,
-``fw.key``, and ``fw-chain.pem``. The playbook stops with an error if a
-file is missing, not owned by ``flownexus``, or a key or the directory is
-not private. It never generates, copies, or deletes these files, so they persist
+The bundle holds ``ca-root.pem``, ``ca-intermediate.pem``, ``leshan.key``,
+``leshan-chain.pem``, ``fw.key``, and ``fw-chain.pem``. The playbook stops with
+an error if a file is missing or not owned by ``flownexus``, if a key or the
+directory is not private, if a key does not match its certificate, if a chain
+does not verify against ``ca-root.pem``, or if the directory contains a CA
+private key. It never generates, copies, or deletes these files, so they persist
 across deployments. Restart ``flownexus-leshan`` and reload nginx after
 replacing a certificate.
+
+The playbook also reissues the Let's Encrypt certificate if its host names
+differ from the configured hosts, which drops host names added by hand.
 
 Leshan publishes the LwM2M ports on IPv4 only; devices must reach the LwM2M
 host over IPv4.

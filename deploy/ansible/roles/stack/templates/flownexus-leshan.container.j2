@@ -19,7 +19,9 @@ PublishPort=0.0.0.0:5683:5683/udp
 {% endif %}
 # The host user owns the 0600 PKI files; map it to the image's leshan user.
 UserNS=keep-id:uid=10001,gid=10001
-Volume={{ flownexus_pki_dir }}:/etc/flownexus/pki:ro,z
+{% for pki_file in ['ca-root.pem', 'leshan.key', 'leshan-chain.pem'] %}
+Volume={{ flownexus_pki_dir }}/{{ pki_file }}:/etc/flownexus/pki/{{ pki_file }}:ro,z
+{% endfor %}
 Environment=FLOWNEXUS_PKI_DIR=/etc/flownexus/pki
 Environment=FLOWNEXUS_ALLOW_PLAINTEXT_COAP={{ flownexus_allow_plaintext_coap | bool | lower }}
 Environment=DATA_SENDER_URI=http://flownexus-django:8000

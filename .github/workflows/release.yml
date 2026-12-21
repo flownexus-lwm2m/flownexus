@@ -296,13 +296,12 @@ jobs:
             if [ -n "$PKI_ROOT_CA" ]; then
               ca="${RUNNER_TEMP}/pki-root-ca.pem"
               printf '%s\n' "$PKI_ROOT_CA" > "$ca"
-              trust="--cacert $ca"
+              trust=(--cacert "$ca")
             else
               echo "::warning::Set FLOWNEXUS_PKI_ROOT_CA to verify the firmware host certificate"
-              trust="--insecure"
+              trust=(--insecure)
             fi
-            # shellcheck disable=SC2086
-            code=$(curl -sS -o /dev/null -w '%{http_code}' $trust --retry 5 --retry-all-errors "https://${FW_HOST}/")
+            code=$(curl -sS -o /dev/null -w '%{http_code}' "${trust[@]}" --retry 5 --retry-all-errors "https://${FW_HOST}/")
             echo "https://${FW_HOST}/ without client certificate -> ${code}"
             [ "$code" = 400 ]
           else
