@@ -115,6 +115,7 @@ services:
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
       - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
+      - FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS=${FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS:-93}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     healthcheck:
       test: ["CMD", "/django/django_start.sh", "healthcheck"]
@@ -159,6 +160,7 @@ services:
       - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
       - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
+      - FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS=${FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS:-93}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:
@@ -197,6 +199,7 @@ services:
       - DJANGO_DB_POOL_TIMEOUT=${DJANGO_DB_POOL_TIMEOUT:-30}
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
       - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
+      - FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS=${FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS:-93}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     depends_on:
@@ -248,6 +251,7 @@ services:
       - DATA_SENDER_URI=http://django:8000
       - FLOWNEXUS_LESHAN_TOKEN=${FLOWNEXUS_LESHAN_TOKEN:-dev-leshan-token}
       - FLOWNEXUS_LWM2M_MODELS_DIR=/etc/flownexus/lwm2m-models
+      - FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS=${FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS:-93}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     restart: unless-stopped
     healthcheck:

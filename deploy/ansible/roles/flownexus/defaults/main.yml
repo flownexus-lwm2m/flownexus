@@ -63,6 +63,8 @@ flownexus_swap_size_mb: 1024
 flownexus_django_secret_key: ""
 flownexus_django_workers: 2
 flownexus_log_level: "INFO"
+# Queue Mode awake window in seconds (Django reachability + Leshan PresenceService)
+flownexus_queue_mode_awake_seconds: 93
 # True: send relative /binaries/... 5/0/1 Package URIs for legacy firmware
 flownexus_firmware_relative_uri: false
 # Read-only visitor login as this user; empty disables it

@@ -10,6 +10,7 @@ package lwm2m;
 
 import java.net.InetSocketAddress;
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.californium.core.config.CoapConfig;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
@@ -17,9 +18,15 @@ import org.eclipse.jetty.ee10.servlet.ServletHolder;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.leshan.core.model.ObjectModel;
 import org.eclipse.leshan.core.node.LwM2mNode;
+import org.eclipse.leshan.core.node.TimestampedLwM2mNodes;
+import org.eclipse.leshan.core.request.SendRequest;
 import org.eclipse.leshan.server.LeshanServer;
 import org.eclipse.leshan.server.LeshanServerBuilder;
 import org.eclipse.leshan.server.model.StaticModelProvider;
+import org.eclipse.leshan.server.queue.PresenceServiceImpl;
+import org.eclipse.leshan.server.queue.StaticClientAwakeTimeProvider;
+import org.eclipse.leshan.server.registration.Registration;
+import org.eclipse.leshan.server.send.SendListener;
 import org.eclipse.leshan.transport.californium.server.endpoint.CaliforniumServerEndpointsProvider;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,6 +49,9 @@ public class LeshanSvr {
     // Raise the CoAP block-wise reassembly limit from the Californium default
     // (8 KB) to 20 KB to support larger LwM2M Send payloads.
     private static final int MAX_RESOURCE_BODY_SIZE = 20480;
+    static final String QUEUE_MODE_AWAKE_ENV = "FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS";
+    static final int DEFAULT_QUEUE_MODE_AWAKE_SECONDS = 93;
+    static final int MAX_QUEUE_MODE_AWAKE_SECONDS = Integer.MAX_VALUE / 1000;
 
     public static void main(String[] args) {
         String ingestUri = System.getenv().getOrDefault("DATA_SENDER_URI", "http://0.0.0.0:8000");
@@ -53,10 +63,21 @@ public class LeshanSvr {
                     .log("FLOWNEXUS_LESHAN_TOKEN must be set and non-empty");
             System.exit(1);
         }
+        int queueModeAwakeSeconds;
+        try {
+            queueModeAwakeSeconds = queueModeAwakeSeconds(System.getenv());
+        } catch (IllegalArgumentException e) {
+            log.atError()
+                    .addKeyValue("event", "leshan.start_failed")
+                    .log(e.getMessage());
+            System.exit(1);
+            return;
+        }
         List<ObjectModel> models = loadModels();
         ObjectMapper mapper = createMapper();
         IngestClient ingest = new IngestClient(ingestUri, mapper, leshanToken);
-        LeshanServer lwm2m = createLeshanServer(new IngestForwarder(ingest, mapper), models);
+        LeshanServer lwm2m = createLeshanServer(
+                new IngestForwarder(ingest, mapper), models, queueModeAwakeSeconds);
         Server web = createWebServer(lwm2m, mapper);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -76,7 +97,9 @@ public class LeshanSvr {
                     .addKeyValue("event", "leshan.started")
                     .addKeyValue("command_uri", String.valueOf(web.getURI()))
                     .addKeyValue("ingest_uri", ingestUri)
-                    .log("LwM2M server started, command API at {}, ingest at {}", web.getURI(), ingestUri);
+                    .addKeyValue("queue_mode_awake_seconds", queueModeAwakeSeconds)
+                    .log("LwM2M server started, command API at {}, ingest at {}, queue mode awake {}s",
+                            web.getURI(), ingestUri, queueModeAwakeSeconds);
         } catch (Exception e) {
             log.atError()
                     .addKeyValue("event", "leshan.start_failed")
@@ -113,15 +136,57 @@ public class LeshanSvr {
         return new ObjectMapper().registerModule(module);
     }
 
-    private static LeshanServer createLeshanServer(IngestForwarder forwarder, List<ObjectModel> models) {
+    static int queueModeAwakeSeconds(Map<String, String> env) {
+        String raw = env.get(QUEUE_MODE_AWAKE_ENV);
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_QUEUE_MODE_AWAKE_SECONDS;
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    QUEUE_MODE_AWAKE_ENV + " must be a positive integer, got '" + raw + "'", e);
+        }
+        if (parsed < 1 || parsed > MAX_QUEUE_MODE_AWAKE_SECONDS) {
+            throw new IllegalArgumentException(
+                    QUEUE_MODE_AWAKE_ENV + " must be in [1, " + MAX_QUEUE_MODE_AWAKE_SECONDS
+                            + "], got " + parsed);
+        }
+        return parsed;
+    }
+
+    private static LeshanServer createLeshanServer(
+            IngestForwarder forwarder, List<ObjectModel> models, int queueModeAwakeSeconds) {
         CaliforniumServerEndpointsProvider endpoints = new CaliforniumServerEndpointsProvider.Builder()
                 .setConfiguration(cfg -> cfg.set(CoapConfig.MAX_RESOURCE_BODY_SIZE, MAX_RESOURCE_BODY_SIZE))
                 .build();
         LeshanServerBuilder builder = new LeshanServerBuilder();
         builder.setEndpointsProviders(endpoints);
         builder.setObjectModelProvider(new StaticModelProvider(models));
+        builder.setClientAwakeTimeProvider(
+                new StaticClientAwakeTimeProvider(Math.multiplyExact(queueModeAwakeSeconds, 1000)));
         LeshanServer server = builder.build();
         server.getRegistrationService().addListener(forwarder);
+        if (server.getPresenceService() instanceof PresenceServiceImpl presence) {
+            server.getSendService().addListener(new SendListener() {
+                @Override
+                public void dataReceived(
+                        Registration registration, TimestampedLwM2mNodes data, SendRequest request) {
+                    if (registration.usesQueueMode()) {
+                        presence.setAwake(registration);
+                    }
+                }
+
+                @Override
+                public void onError(Registration registration, String errorMessage, Exception error) {
+                }
+            });
+        } else {
+            log.atWarn()
+                    .addKeyValue("event", "leshan.presence_unsupported")
+                    .log("PresenceService is not PresenceServiceImpl; LwM2M Send will not mark Queue Mode clients awake");
+        }
         server.getSendService().addListener(forwarder);
         return server;
     }

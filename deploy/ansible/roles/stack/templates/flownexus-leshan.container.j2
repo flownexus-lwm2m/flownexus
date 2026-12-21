@@ -16,6 +16,7 @@ Network=podman-flownexus-network
 PublishPort=0.0.0.0:5683:5683/udp
 Environment=DATA_SENDER_URI=http://flownexus-django:8000
 Environment=LOG_LEVEL={{ flownexus_log_level }}
+Environment=FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS={{ flownexus_queue_mode_awake_seconds }}
 Environment="JAVA_TOOL_OPTIONS={{ flownexus_leshan_java_opts }}"
 EnvironmentFile={{ flownexus_config_dir }}/leshan.env
 {% if stack_lwm2m_models_path %}
