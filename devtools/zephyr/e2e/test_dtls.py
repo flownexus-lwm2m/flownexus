@@ -133,6 +133,12 @@ def dtls(tmp_path_factory: pytest.TempPathFactory):
             supervisor, config, binary=binary, arguments=[f"--pki-set={ENDPOINT}"]
         )
         device.shell.command(ShellContract.start(ENDPOINT, f"coaps://localhost:{relay.port}"))
+        poll_until(
+            api.endpoint_data,
+            lambda value: value.get("registered") is True,
+            timeout=config.timeout,
+            description=f"DTLS registration of {ENDPOINT}",
+        )
         yield DtlsContext(config, stack, firmware, relay, supervisor, device, api)
     finally:
         if device is not None:
@@ -150,12 +156,7 @@ def _leshan_log(ctx: DtlsContext) -> str:
 
 
 def test_registers_over_dtls_with_connection_id(dtls: DtlsContext) -> None:
-    endpoint = poll_until(
-        dtls.api.endpoint_data,
-        lambda value: value.get("registered") is True,
-        timeout=dtls.config.timeout,
-        description=f"DTLS registration of {ENDPOINT}",
-    )
+    endpoint = dtls.api.endpoint_data()
     assert endpoint["transport_security"] == "dtls_x509"
     assert dtls.relay.content_types[HANDSHAKE] > 0
     assert dtls.relay.content_types[CID_DATA] > 0, "the client never sent records with a CID"
@@ -180,12 +181,14 @@ def test_connection_id_survives_source_port_change(dtls: DtlsContext) -> None:
 
 def test_plaintext_registration_of_dtls_endpoint_is_rejected(dtls: DtlsContext) -> None:
     hijacker = dtls.start_device("zephyr-hijack", "", plaintext=True)
-    server = f"coap://127.0.0.1:{dtls.config.leshan_coap_port}"
-    hijacker.shell.command(ShellContract.start(ENDPOINT, server))
-    hijacker.logs.wait_for(r"Failed with code 4\.3", timeout=dtls.config.timeout)
-    hijacker.shell.command(ShellContract.stop(), check=False)
-    hijacker.shell.close()
-    hijacker.process.stop()
+    try:
+        server = f"coap://127.0.0.1:{dtls.config.leshan_coap_port}"
+        hijacker.shell.command(ShellContract.start(ENDPOINT, server))
+        hijacker.logs.wait_for(r"Failed with code 4\.3", timeout=dtls.config.timeout)
+        hijacker.shell.command(ShellContract.stop(), check=False)
+    finally:
+        hijacker.shell.close()
+        hijacker.process.stop()
     endpoint = dtls.api.endpoint_data()
     assert endpoint["registered"] is True
     assert endpoint["transport_security"] == "dtls_x509"
@@ -193,7 +196,8 @@ def test_plaintext_registration_of_dtls_endpoint_is_rejected(dtls: DtlsContext) 
 
 
 @pytest.mark.parametrize(
-    "prefix", ["coaps://127.0.0.1", "coaps://user@127.0.0.1", "coap://localhost"]
+    "prefix",
+    ["coaps://127.0.0.1", "coaps://user@127.0.0.1", "coaps://[::1]", "coap://localhost"],
 )
 def test_unverifiable_dtls_server_is_refused(dtls: DtlsContext, prefix: str) -> None:
     """The engine skips the server certificate check for IP literals, so the app refuses them.
@@ -258,6 +262,29 @@ def _drain(logs: LogStream) -> list[str]:
     while not logs.process.output.empty():
         lines.append(logs.process.output.get_nowait())
     return lines
+
+
+@pytest.mark.parametrize(
+    ("pki_set", "scheme", "device_log"),
+    [
+        (ENDPOINT, "http", r"Invalid FOTA URI: http://"),
+        ("untrusted-server", "https", r"FOTA HTTP download failed"),
+    ],
+)
+def test_fota_refuses_unverified_host(
+    dtls: DtlsContext, pki_set: str, scheme: str, device_log: str
+) -> None:
+    device = dtls.start_device(f"zephyr-fota-{scheme}", pki_set)
+    try:
+        host = dtls.firmware.base_url.split("://", 1)[1]
+        # The shell writes resources only after a client start; nothing listens here.
+        device.shell.command(ShellContract.start(ENDPOINT, "coaps://localhost:1"))
+        device.shell.command(ShellContract.fota_mode("auto"))
+        device.shell.command(ShellContract.write_string("/5/0/1", f"{scheme}://{host}/x"))
+        device.logs.wait_for(device_log, timeout=dtls.config.timeout)
+    finally:
+        device.shell.close()
+        device.process.stop()
 
 
 def test_fota_downloads_over_mtls(dtls: DtlsContext) -> None:

@@ -74,7 +74,9 @@ unit tests) and packages only the JRE and ``leshan-svr.jar``:
 .. code-block:: console
 
    host:~/workspace/flownexus$ make leshan-image
-   host:~/workspace/flownexus$ podman run --rm -p 5683:5683/udp -p 8080:8080 \
+   host:~/workspace/flownexus$ podman run --rm -p 5683:5683/udp -p 5684:5684/udp -p 8080:8080 \
+       -v ./devtools/test-pki/server:/etc/flownexus/pki:ro,z \
+       -e FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true \
        -e DATA_SENDER_URI=http://host.containers.internal:8000 \
        -e FLOWNEXUS_LESHAN_TOKEN=dev-leshan-token \
        localhost/flownexus-leshan:latest

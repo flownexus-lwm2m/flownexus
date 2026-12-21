@@ -113,10 +113,10 @@ static void l4_event_handler(struct net_mgmt_event_callback *cb, uint64_t event,
 static bool server_uri_is_verifiable(void)
 {
 	struct http_parser_url url;
-	struct net_sockaddr addr;
+	struct net_in6_addr addr6;
+	struct net_in_addr addr4;
 	char uri[256];
-	const char *host;
-	size_t host_len;
+	char *host;
 
 	if (lwm2m_get_string(&LWM2M_OBJ(0, 0, 0), uri, sizeof(uri)) < 0) {
 		return false;
@@ -130,8 +130,9 @@ static bool server_uri_is_verifiable(void)
 		return false;
 	}
 	host = &uri[url.field_data[UF_HOST].off];
-	host_len = url.field_data[UF_HOST].len;
-	return !net_ipaddr_parse(host, host_len, &addr);
+	host[url.field_data[UF_HOST].len] = '\0';
+	return net_addr_pton(NET_AF_INET6, host, &addr6) < 0 &&
+	       net_addr_pton(NET_AF_INET, host, &addr4) < 0;
 }
 #endif
 
