@@ -48,6 +48,7 @@ if LWM2M_DTLS_SUPPORT
 
 config LWM2M_APP_TEST_PKI
 	bool "Use the compiled-in test-only PKI"
+	depends on ARCH_POSIX
 	help
 	  Compile the device credential sets of devtools/test-pki into the
 	  binary. On native_sim, --pki-set selects the set. Never use this

@@ -132,7 +132,7 @@ static int parse_http_uri(const char *uri, char *host, size_t host_len,
 	const char *colon;
 	size_t hlen;
 
-	if (strncmp(uri, "http://", 7) == 0) {
+	if (!IS_ENABLED(CONFIG_LWM2M_APP_TEST_PKI) && strncmp(uri, "http://", 7) == 0) {
 		*tls = false;
 		p = uri + 7;
 	} else if (IS_ENABLED(CONFIG_LWM2M_APP_TEST_PKI) && strncmp(uri, "https://", 8) == 0) {

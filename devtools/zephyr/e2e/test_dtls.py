@@ -110,6 +110,8 @@ def dtls(tmp_path_factory: pytest.TempPathFactory):
     if os.getenv("FLOWNEXUS_RUN_E2E") != "1":
         pytest.skip("set FLOWNEXUS_RUN_E2E=1 to run the DTLS E2E scenarios")
     binary = _dtls_binary()
+    if not binary.is_file() and os.getenv("FLOWNEXUS_ZEPHYR_DTLS_BINARY"):
+        pytest.fail(f"FLOWNEXUS_ZEPHYR_DTLS_BINARY does not exist: {binary}")
     if not binary.is_file():
         pytest.skip(f"Missing DTLS native_sim binary (run make build-native_sim): {binary}")
     artifact_root = Path(os.getenv("FLOWNEXUS_E2E_ARTIFACT_ROOT", tmp_path_factory.mktemp("dtls")))
@@ -186,6 +188,19 @@ def test_plaintext_registration_of_dtls_endpoint_is_rejected(dtls: DtlsContext) 
     assert endpoint["registered"] is True
     assert endpoint["transport_security"] == "dtls_x509"
     dtls.send_and_check(23.25)
+
+
+def test_ip_literal_dtls_server_is_refused(dtls: DtlsContext) -> None:
+    """The engine skips the server certificate check for IP literals, so the app refuses them."""
+    device = dtls.start_device("zephyr-ip-literal", ENDPOINT)
+    try:
+        server = f"coaps://127.0.0.1:{dtls.config.leshan_coaps_port}"
+        device.shell.command(ShellContract.start(ENDPOINT, server), check=False)
+        device.logs.wait_for(r"DTLS server URI needs a host name", timeout=dtls.config.timeout)
+        assert "RD Client started" not in "\n".join(_drain(device.logs))
+    finally:
+        device.shell.close()
+        device.process.stop()
 
 
 @pytest.mark.parametrize(
@@ -267,6 +282,11 @@ def test_fota_downloads_over_mtls(dtls: DtlsContext) -> None:
         timeout=10,
     )
     assert rejected.status_code == 400
+    server = TEST_PKI / "server"
+    server_cert = requests.get(
+        uri, verify=ca, cert=(server / "fw-chain.pem", server / "fw.key"), timeout=10
+    )
+    assert server_cert.status_code == 400, "a serverAuth-only certificate must not authenticate"
     allowed = requests.get(
         uri, verify=ca, cert=(device / "device-chain.pem", device / "device.key"), timeout=10
     )

@@ -95,12 +95,19 @@ to devices holding a valid certificate from the deployment device PKI:
 Known Limitations
 -----------------
 
-The mTLS download model has two scope boundaries:
+The mTLS download model has three scope boundaries:
 
 - **Deployment-wide download scope:** Any device with a valid certificate from
   the deployment Intermediate CA can fetch any concrete binary path it knows on
   ``flownexus_fw_host``. Per-rollout or per-device binary authorization is not
   enforced at nginx.
+- **No Extended Key Usage (EKU) check at nginx:** nginx accepts a client
+  certificate without an EKU extension, because OpenSSL treats it as
+  unrestricted. Leshan requires ``clientAuth``. ``devtools/pki.py`` always
+  sets ``clientAuth`` on device certificates and ``serverAuth`` on server
+  certificates, so only certificates issued outside ``pki.py`` by the
+  deployment Intermediate CA are affected. nginx rejects a
+  ``serverAuth``-only certificate.
 - **No binary encryption at rest or in transit beyond TLS:** Directory listings
   stay disabled (``try_files $uri =404``), and mTLS protects binaries in
   transit, while firmware images themselves are signed rather than encrypted.

@@ -13,10 +13,10 @@
 #include <zephyr/net/lwm2m.h>
 #include <zephyr/net/tls_credentials.h>
 
-#if defined(CONFIG_ARCH_POSIX)
+#include <zephyr/arch/posix/posix_trace.h>
+
 #include "cmdline.h"
 #include "posix_native_task.h"
-#endif
 
 #include "app.h"
 
@@ -101,7 +101,6 @@ static const struct cred_set cred_sets[] = {
 static char *pki_set_name = "e2e-dtls-1";
 static const struct cred_set *active_set;
 
-#if defined(CONFIG_ARCH_POSIX)
 static void add_pki_set_option(void)
 {
 	static struct args_struct_t pki_options[] = {
@@ -111,7 +110,7 @@ static void add_pki_set_option(void)
 			.type = 's',
 			.dest = (void *)&pki_set_name,
 			.descript = "Test PKI device credential set: e2e-dtls-1, e2e-dtls-2, "
-				    "no-client-auth, or untrusted-ca",
+				    "no-client-auth, untrusted-ca, or untrusted-server",
 		},
 		ARG_TABLE_ENDMARKER,
 	};
@@ -120,7 +119,6 @@ static void add_pki_set_option(void)
 }
 
 NATIVE_TASK(add_pki_set_option, PRE_BOOT_1, 10);
-#endif
 
 static int add_credentials(sec_tag_t tag)
 {
@@ -158,8 +156,7 @@ int app_credentials_init(struct lwm2m_ctx *ctx)
 		}
 	}
 	if (active_set == NULL) {
-		LOG_ERR("Unknown test PKI set %s", pki_set_name);
-		return -EINVAL;
+		posix_print_error_and_exit("Unknown test PKI set %s\n", pki_set_name);
 	}
 	LOG_INF("Test PKI set %s", active_set->name);
 	ctx->tls_tag = CONFIG_LWM2M_APP_TLS_TAG;

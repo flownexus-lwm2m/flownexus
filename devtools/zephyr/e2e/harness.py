@@ -363,8 +363,8 @@ class UdpRelay:
     """Relay one UDP client to an upstream; ``rebind`` moves to a new source port.
 
     The upstream then sees the client at a new address, as after a NAT rebinding.
-    ``content_types`` counts the DTLS record type of each datagram since the
-    last rebind (22: handshake, 23: application data, 25: data with a CID).
+    ``content_types`` counts the DTLS record type of each client datagram since
+    the last rebind (22: handshake, 23: application data, 25: data with a CID).
     """
 
     def __init__(self, upstream: tuple[str, int]) -> None:
@@ -423,7 +423,6 @@ class UdpRelay:
                         self._count(data)
                         self._out.sendto(data, self._upstream)
                     elif sock is self._out and self._client is not None:
-                        self._count(data)
                         self._listen.sendto(data, self._client)
 
     def close(self) -> None:

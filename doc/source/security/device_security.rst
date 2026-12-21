@@ -228,7 +228,8 @@ to ``2``), and DTLS CID in the Zephyr client configuration (see
 Use a DNS host name in the LwM2M server URI (``coaps://lwm2m.example.com``).
 The Zephyr LwM2M engine sets the TLS host name, and with it peer verification,
 only for a resolved host name. With an IP literal such as
-``coaps://192.0.2.1`` the client does not verify the server certificate.
+``coaps://192.0.2.1`` the client does not verify the server certificate, so
+the reference client refuses to start with one.
 With Server Name Indication (SNI) enabled, it also sends an empty
 ``server_name`` that Leshan drops. The firmware host needs SNI because nginx
 rejects TLS handshakes without a matching ``server_name``.

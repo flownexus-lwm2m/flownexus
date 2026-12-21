@@ -6,6 +6,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #if defined(CONFIG_BOOTLOADER_MCUBOOT)
@@ -21,6 +23,10 @@
 #include "app.h"
 
 LOG_MODULE_REGISTER(app_main, LOG_LEVEL_INF);
+
+#if defined(CONFIG_LWM2M_DTLS_SUPPORT) && !defined(CONFIG_LWM2M_APP_TEST_PKI)
+#error "DTLS needs device credentials; this client only provides the native_sim test PKI"
+#endif
 
 #define L4_EVENT_MASK (NET_EVENT_L4_CONNECTED | NET_EVENT_L4_DISCONNECTED)
 
@@ -100,8 +106,35 @@ static void l4_event_handler(struct net_mgmt_event_callback *cb, uint64_t event,
 	}
 }
 
+#if defined(CONFIG_LWM2M_DTLS_SUPPORT)
+/* The engine verifies the server certificate only for a host name, not an IP literal. */
+static bool server_uri_has_ip_host(void)
+{
+	char uri[256];
+	const char *host;
+	size_t len;
+
+	if (lwm2m_get_string(&LWM2M_OBJ(0, 0, 0), uri, sizeof(uri)) < 0) {
+		return false;
+	}
+	host = strstr(uri, "://");
+	host = host != NULL ? host + 3 : uri;
+	if (*host == '[') {
+		return true;
+	}
+	len = strcspn(host, ":/");
+	return len > 0 && strspn(host, "0123456789.") == len;
+}
+#endif
+
 int app_lwm2m_start(const char *endpoint, uint32_t rng_skip)
 {
+#if defined(CONFIG_LWM2M_DTLS_SUPPORT)
+	if (server_uri_has_ip_host()) {
+		LOG_ERR("DTLS server URI needs a host name, not an IP address");
+		return -EINVAL;
+	}
+#endif
 	uint32_t flags = IS_ENABLED(CONFIG_LWM2M_RD_CLIENT_SUPPORT_BOOTSTRAP)
 				 ? LWM2M_RD_CLIENT_FLAG_BOOTSTRAP
 				 : 0;
