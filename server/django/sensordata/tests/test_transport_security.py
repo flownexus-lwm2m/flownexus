@@ -134,10 +134,21 @@ class TestDowngradeBlock:
         assert register(leshan_client, "ep-1", PLAIN, time=later).status_code == 403
 
 
-class TestPublicApi:
-    def test_endpoint_exposes_transport(self):
-        from api.serializers import EndpointSerializer
+class TestSendLocking:
+    def test_send_checks_a_locked_row_on_first_contact(self, leshan_client):
+        from sensordata import ingest
 
-        endpoint = EndpointFactory(transport_security=DTLS)
-        assert EndpointSerializer(endpoint).data["transport_security"] == "dtls_x509"
-        assert EndpointSerializer(EndpointFactory()).data["transport_security"] == ""
+        seen = []
+
+        def check(endpoint, ts):
+            seen.append(endpoint)
+            Endpoint.objects.filter(pk=endpoint.pk).update(transport_security=DTLS)
+            endpoint.refresh_from_db()
+            original(endpoint, ts)
+
+        original = ingest.check_transport
+        with mock.patch.object(ingest, "check_transport", side_effect=check):
+            assert send(leshan_client, "ep-new", PLAIN).status_code == 403
+        assert seen and seen[0] is not None
+        assert not Endpoint.objects.filter(endpoint="ep-new").exists()
+        assert not Resource.objects.filter(endpoint__endpoint="ep-new").exists()

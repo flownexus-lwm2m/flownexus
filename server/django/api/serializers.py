@@ -16,6 +16,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from sensordata import services
+from sensordata.models import Endpoint
 
 VALUE_HELP = (
     "Value by resource type: number (integer, unsigned_integer, float, "
@@ -52,9 +53,11 @@ class EndpointSerializer(serializers.Serializer):
     firmware_version = serializers.CharField(
         help_text="Latest reported firmware version (3/0/3); empty if none"
     )
-    transport_security = serializers.CharField(
+    transport_security = serializers.ChoiceField(
+        choices=[("", "unknown"), *Endpoint.TransportSecurity.choices],
+        read_only=True,
         help_text="dtls_x509 (DTLS with an X.509 client certificate), plaintext, or empty if "
-        "unknown; once dtls_x509, plaintext traffic of the endpoint is rejected"
+        "unknown; once dtls_x509, plaintext traffic of the endpoint is rejected",
     )
 
     def get_reachability(self, endpoint) -> str:

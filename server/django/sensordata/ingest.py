@@ -187,9 +187,9 @@ def ingest_timestamped(
 ) -> Endpoint:
     """Store timestamped nodes; nodes of a multi-node or multi-entry payload share one Event."""
     if transport_security is not None:
-        check_transport(
-            Endpoint.objects.select_for_update().filter(endpoint=ep).first(), transport_security
-        )
+        # Lock a row even on first contact, so a concurrent registration cannot slip in.
+        Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
+        check_transport(Endpoint.objects.select_for_update().get(endpoint=ep), transport_security)
     now = timezone.now()
     loose = ReadingGroup(None)
     shared: ReadingGroup | None = None

@@ -99,7 +99,8 @@ Django and Celery
      - ``false``
      - Set to Leshan's value. ``true`` shows a warning banner in the fleet UI.
        It does not change ingest: Django always rejects plaintext traffic of an
-       endpoint recorded as DTLS.
+       endpoint recorded as DTLS. ``server/compose.yml`` sets ``true`` for
+       local development; this is not the production default.
    * - ``FLOWNEXUS_FW_REQUIRE_MTLS``
      - ``true``
      - Set to ``false`` when ``flownexus_fw_host`` does not require client

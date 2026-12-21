@@ -323,6 +323,24 @@ class TestEndpoints:
             ("ep-none", ""),
         ]
 
+    def test_transport_security_in_list_detail_and_schema(self, api, endpoint):
+        endpoint.transport_security = Endpoint.TransportSecurity.DTLS_X509
+        endpoint.save()
+        assert api.get(f"{BASE}/endpoints/{endpoint.endpoint}").json()["transport_security"] == (
+            "dtls_x509"
+        )
+        results = api.get(f"{BASE}/endpoints/").json()["results"]
+        assert [e["transport_security"] for e in results] == ["dtls_x509"]
+        schema = Client().get(f"{BASE}/schema/", HTTP_ACCEPT="application/json").json()
+        components = schema["components"]["schemas"]
+        field = components["Endpoint"]["properties"]["transport_security"]
+        if "allOf" in field or "oneOf" in field:
+            refs = [r["$ref"].rsplit("/", 1)[-1] for r in field.get("allOf", field.get("oneOf"))]
+            enum = {v for ref in refs for v in components[ref]["enum"]}
+        else:
+            enum = set(field["enum"])
+        assert enum >= {"dtls_x509", "plaintext", ""}
+
     def test_list_rejects_bad_cursor(self, api, endpoint):
         assert api.get(f"{BASE}/endpoints/", {"cursor": "garbage"}).status_code == 400
 

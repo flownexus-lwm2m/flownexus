@@ -255,6 +255,10 @@ fleet migration, and local development:
   each device accordingly (encrypted badge vs. plaintext warning badge) and
   displays a persistent warning whenever plaintext CoAP is enabled so an
   insecure setting is not overlooked in production.
+- **Reset to plaintext:** Django never downgrades an endpoint by itself. To let
+  a device that lost its key register over plaintext again, an operator resets
+  the record in a Django shell:
+  ``Endpoint.objects.filter(endpoint="<name>").update(transport_security="plaintext")``.
 - **Local development and testing:** Local mock stacks (``make run-mock``) and
   E2E test suites enable ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true`` for non-DTLS
   tests and use the committed test-only PKI in ``devtools/test-pki/`` for DTLS

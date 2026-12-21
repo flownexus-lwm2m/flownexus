@@ -72,7 +72,11 @@ endpoint is upgraded to ``dtls_x509`` on its first DTLS registration or Send,
 never back. Django rejects ``registered``, ``updated``, and Send requests
 without ``transport_security`` with ``400``. A ``403`` without this code, such as a
 token mismatch, leaves the registration in place. The device's next Update
-fails with ``4.04``, and it registers again.
+fails with ``4.04``, and it registers again. Single and composite read
+responses carry no ``transport_security``. If Django is unreachable while a
+plaintext registration of a DTLS endpoint arrives, Leshan drops the event after
+its retries, never receives the ``403``, and keeps the plaintext registration
+until it expires; disable plaintext CoAP to rule this out.
 Golden file:
 ``contract/leshan/ingest/registration_lifecycle.json``.
 

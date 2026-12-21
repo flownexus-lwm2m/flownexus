@@ -105,7 +105,7 @@ credentials as a defense-in-depth safeguard.
 Audit Event Scope
 -----------------
 
-flownexus emits ``category: "audit"`` events for four domains:
+flownexus emits ``category: "audit"`` events for five domains:
 
 - **FOTA lifecycle:** ``fota.started``, ``fota.start_rejected``,
   ``fota.uri_confirmed``, ``fota.execute_queued``, ``fota.execute_sent``,
@@ -122,3 +122,5 @@ flownexus emits ``category: "audit"`` events for four domains:
   ``admin.site_created``, ``admin.site_renamed``, ``access.membership_created``,
   ``access.membership_updated``, ``access.membership_revoked``,
   ``device.site_assigned``, and ``device.site_transferred``.
+- **Device transport security:** ``security.transport_downgrade_blocked``
+  (plaintext traffic of an endpoint recorded as DTLS).
