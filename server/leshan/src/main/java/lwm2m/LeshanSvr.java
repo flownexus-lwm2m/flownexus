@@ -89,6 +89,10 @@ public class LeshanSvr {
     // Raise the CoAP block-wise reassembly limit from the Californium default
     // (8 KB) to 20 KB to support larger LwM2M Send payloads.
     private static final int MAX_RESOURCE_BODY_SIZE = 20480;
+    // The nRF9160 modem accepts DTLS datagrams up to 1 kB and no IP fragments.
+    // The MTU includes the IP and UDP headers.
+    private static final int DTLS_MTU = 1024;
+    private static final int MAX_MESSAGE_PAYLOAD = 896;
     static final String QUEUE_MODE_AWAKE_ENV = "FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS";
     static final int DEFAULT_QUEUE_MODE_AWAKE_SECONDS = 93;
     static final int MAX_QUEUE_MODE_AWAKE_SECONDS = Integer.MAX_VALUE / 1000;
@@ -225,6 +229,8 @@ public class LeshanSvr {
                 new CoapServerProtocolProvider(), new CoapsServerProtocolProvider());
         endpoints.setConfiguration(cfg -> {
             cfg.set(CoapConfig.MAX_RESOURCE_BODY_SIZE, MAX_RESOURCE_BODY_SIZE);
+            cfg.set(CoapConfig.MAX_MESSAGE_SIZE, MAX_MESSAGE_PAYLOAD);
+            cfg.set(DtlsConfig.DTLS_MAX_TRANSMISSION_UNIT, DTLS_MTU);
             cfg.setAsList(DtlsConfig.DTLS_CIPHER_SUITES,
                     CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8,
                     CipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256);

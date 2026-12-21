@@ -125,8 +125,11 @@ with DTLS 1.2 on port ``5684/udp``:
   P-256 certificate chains signed by the deployment Intermediate CA.
 - **Cipher suites:** Use ``TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8`` or
   ``TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256``, supported by Eclipse
-  Californium in Leshan, Mbed TLS, and constrained cellular modems such as the
-  Nordic nRF9160.
+  Californium in Leshan and Mbed TLS. The Nordic nRF9160 modem supports only the
+  GCM suite.
+- **Datagram size:** Leshan keeps DTLS datagrams below 1 kB, the limit of the
+  nRF9160 modem, which does not support IP fragmentation. Larger CoAP payloads
+  use block-wise transfer.
 - **DTLS Connection ID (CID):** Enable RFC 9146 Connection ID on Leshan and
   the Zephyr client. Cellular Long-Term Evolution for Machines (LTE-M) and
   Narrowband IoT (NB-IoT) Network Address Translation (NAT) gateways frequently
