@@ -54,7 +54,9 @@ SERVER_DIR = "server"
 
 ENDPOINT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$")
 IMEI_ENDPOINT_RE = re.compile(r"^urn:imei:[0-9]{15}$")
-PEM_CSR_RE = re.compile(rb"-----BEGIN (?:NEW )?CERTIFICATE REQUEST-----(.*?)-----END", re.DOTALL)
+PEM_CSR_RE = re.compile(
+    rb"\s*-----BEGIN ((?:NEW )?CERTIFICATE REQUEST)-----\s(.*)\s-----END \1-----\s*", re.DOTALL
+)
 
 # DER AlgorithmIdentifier of ecdsa-with-SHA256, without and with a NULL parameter
 ECDSA_SHA256 = bytes.fromhex("300a06082a8648ce3d040302")
@@ -230,26 +232,47 @@ def sign_device_public_key(
     )
 
 
+def _der_header(tag: int, length: int) -> bytes:
+    if length < 0x80:
+        return bytes([tag, length])
+    size = length.to_bytes((length.bit_length() + 7) // 8)
+    return bytes([tag, 0x80 | len(size)]) + size
+
+
+def _der_element(der: bytes, pos: int, tag: int) -> tuple[int, int]:
+    """Return the content start and the end of the DER element at pos."""
+    first = der[pos + 1]
+    start = pos + 2 + (first & 0x7F if first & 0x80 else 0)
+    length = int.from_bytes(der[pos + 2 : start]) if first & 0x80 else first
+    if der[pos:start] != _der_header(tag, length) or start + length > len(der):
+        raise ValueError("not a DER element")
+    return start, start + length
+
+
 def _drop_null_parameter(der: bytes) -> bytes:
     """Remove the NULL that the nRF9160 adds to ecdsa-with-SHA256.
 
     RFC 5758 forbids it and cryptography >= 49 rejects it. The field is outside
-    the signed part of the CSR, so the signature stays valid.
+    the signed part of the CSR, so the signature stays valid. Any other structure
+    is returned unchanged.
     """
-    head, found, signature = der.rpartition(ECDSA_SHA256_NULL)
-    if not found:
+    try:
+        start, end = _der_element(der, 0, 0x30)
+        _, algorithm = _der_element(der, start, 0x30)
+        _, signature = _der_element(der, algorithm, 0x30)
+        _, last = _der_element(der, signature, 0x03)
+    except IndexError, ValueError:
         return der
-    header = 2 + (der[1] & 0x7F if der[1] & 0x80 else 0)
-    body = head[header:] + ECDSA_SHA256 + signature
-    size = len(body).to_bytes((len(body).bit_length() + 7) // 8)
-    length = size if len(body) < 0x80 else bytes([0x80 | len(size)]) + size
-    return b"\x30" + length + body
+    if der[algorithm:signature] != ECDSA_SHA256_NULL or not last == end == len(der):
+        return der
+    body = der[start:algorithm] + ECDSA_SHA256 + der[signature:]
+    return _der_header(0x30, len(body)) + body
 
 
 def load_csr(data: bytes) -> x509.CertificateSigningRequest:
     try:
-        if pem := PEM_CSR_RE.search(data):
-            data = base64.b64decode(pem.group(1))
+        if pem := PEM_CSR_RE.fullmatch(data):
+            data = base64.b64decode(b"".join(pem[2].split()), validate=True)
         return x509.load_der_x509_csr(_drop_null_parameter(data))
     except ValueError as exc:
         raise PkiError(f"cannot parse CSR: {exc}") from exc
@@ -314,7 +337,7 @@ def _set_mode(target: Path | int, mode: int) -> None:
         if actual & 0o077 & ~mode:
             print(
                 f"warning: the file system does not support mode {mode:04o}; "
-                f"private files are accessible with mode {actual:04o}",
+                f"the result is accessible with mode {actual:04o}",
                 file=sys.stderr,
             )
 

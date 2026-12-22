@@ -140,6 +140,27 @@ def test_csr_with_null_signature_parameter(ca):
         cert = pki.sign_csr(ca[1], pki.load_csr(data))
         assert cert.public_key() == csr.public_key()
 
+    for data in (
+        b"\x31" + modem[1:],
+        b"\x30\x80" + body,
+        modem + b"\x00",
+        pem.replace(b"END CERTIFICATE REQUEST", b"END PRIVATE KEY"),
+        pem.replace(b"\n", b"\n!", 1),
+        b"junk" + pem,
+    ):
+        with pytest.raises(pki.PkiError, match="cannot parse"):
+            pki.load_csr(data)
+
+
+def test_null_parameter_bytes_in_an_extension_stay():
+    extension = x509.UnrecognizedExtension(x509.ObjectIdentifier("1.2.3"), pki.ECDSA_SHA256_NULL)
+    csr = (
+        x509.CertificateSigningRequestBuilder(x509.Name([]))
+        .add_extension(extension, critical=False)
+        .sign(pki.generate_key(), hashes.SHA256())
+    )
+    assert pki.load_csr(csr.public_bytes(serialization.Encoding.DER)) == csr
+
 
 def test_cli_end_to_end(tmp_path):
     ca_dir = tmp_path / "ca"
