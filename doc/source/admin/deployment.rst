@@ -155,7 +155,9 @@ manual steps:
 The playbook configures ``ufw`` and starts all services (see
 :ref:`sec-boundaries` for firewall ports and :ref:`ref-config-ansible` to keep
 an existing firewall). Migrations run in a one-off ``migrate`` container before
-services restart.
+services restart. The playbook stops Leshan before Django and starts it after
+Django is healthy, because Leshan acknowledges data before Django stores it.
+Devices without an acknowledgement send their data again after the deployment.
 
 After the first deployment, complete the first-boot checklist in
 :ref:`sec-secrets` (change the default ``admin`` password immediately) and
@@ -294,9 +296,9 @@ directly.
 
 The playbook does not reverse database migrations. If an older release cannot
 read the migrated schema, restore the pre-migration backup. If a backup or
-migration fails mid-deploy, the playbook stops with Django and Celery stopped
-while quadlets already reference the new images; roll back to the previous tag
-and restore the backup if the migration altered the database.
+migration fails mid-deploy, the playbook stops with Leshan, Django, and Celery
+stopped while quadlets already reference the new images; roll back to the
+previous tag and restore the backup if the migration altered the database.
 
 Backups and Restore
 ...................
@@ -318,7 +320,7 @@ To restore a custom-format dump on the server:
 
 .. code-block:: console
 
-   vserver:~$ systemctl --user stop flownexus-celery flownexus-celery-beat flownexus-django
+   vserver:~$ systemctl --user stop flownexus-leshan flownexus-celery flownexus-celery-beat flownexus-django
    vserver:~$ podman exec flownexus-timescaledb sh -c \
        'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 \
        -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\";" \
@@ -333,7 +335,7 @@ To restore a custom-format dump on the server:
    vserver:~$ podman exec flownexus-timescaledb sh -c \
        'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
        -c "SELECT timescaledb_post_restore();"'
-   vserver:~$ systemctl --user start flownexus-django flownexus-celery flownexus-celery-beat
+   vserver:~$ systemctl --user start flownexus-django flownexus-leshan flownexus-celery flownexus-celery-beat
 
 .. _admin-sqlite-migration:
 

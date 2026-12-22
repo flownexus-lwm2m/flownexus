@@ -6,7 +6,7 @@
 {{ ansible_managed | comment }}
 [Unit]
 Description=flownexus Leshan LwM2M server
-After=network-online.target
+After=flownexus-django.service network-online.target
 
 [Container]
 ContainerName=flownexus-leshan

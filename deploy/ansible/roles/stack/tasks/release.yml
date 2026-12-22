@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-- name: Stop the services that write the database
+- name: Stop Leshan before the services that write the database
   ansible.builtin.systemd_service:
     name: flownexus-{{ item }}
     scope: user
     state: stopped
-  loop: [celery, celery-beat, django]
+  loop: [leshan, celery, celery-beat, django]
 
 - name: Inspect existing TimescaleDB container
   ansible.builtin.command:
@@ -158,12 +158,12 @@
     rsync -a --delete --chmod=Du=rwx,Dg=rxs,Do=rx,Fu=rw,Fg=r,Fo=r "$tmp/" "{{ flownexus_web_root }}/static/"
   changed_when: true
 
-- name: Start the application services
+- name: Start Valkey and Django
   ansible.builtin.systemd_service:
     name: flownexus-{{ item }}
     scope: user
     state: restarted
-  loop: "{{ flownexus_units | reject('equalto', 'timescaledb') | list }}"
+  loop: [valkey, django]
 
 - name: Wait for Django
   ansible.builtin.uri:
@@ -172,6 +172,13 @@
   until: stack_health.status == 200
   retries: 30
   delay: 5
+
+- name: Start Leshan and Celery
+  ansible.builtin.systemd_service:
+    name: flownexus-{{ item }}
+    scope: user
+    state: restarted
+  loop: [leshan, celery, celery-beat]
 
 - name: Wait for the Celery worker
   ansible.builtin.command: podman exec flownexus-django celery -A core inspect ping --timeout=5

@@ -99,6 +99,8 @@ done
 assert_absent "$rendered/flownexus-leshan.container" "pki:/etc"
 assert_absent "$rendered/flownexus-leshan.container" "fw.key"
 assert_contains "$rendered/flownexus-leshan.container" "Environment=FLOWNEXUS_ALLOW_PLAINTEXT_COAP=false"
+assert_contains "$rendered/flownexus-leshan.container" "After=flownexus-django.service"
+assert_absent "$rendered/flownexus-django.container" "flownexus-leshan.service"
 assert_contains "$rendered/django.env" "FLOWNEXUS_ALLOW_PLAINTEXT_COAP=false"
 assert_contains "$rendered/django.env" "FLOWNEXUS_FW_REQUIRE_MTLS=true"
 assert_contains "$rendered/flownexus-django.container" "MemoryMax=384M"
