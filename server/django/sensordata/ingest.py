@@ -190,7 +190,8 @@ def ingest_timestamped(
     if transport_security is not None:
         # Lock a row even on first contact, so a concurrent registration cannot slip in.
         endpoint, _ = Endpoint.objects.select_for_update().get_or_create(
-            endpoint=ep, defaults={"site": Site.default}
+            endpoint=ep,
+            defaults={"site": Site.default, "transport_security": transport_security},
         )
         check_transport(endpoint, transport_security)
         if endpoint.transport_security != transport_security:
