@@ -19,7 +19,7 @@ def security_warnings() -> list[dict[str, str]]:
     if settings.ALLOW_PLAINTEXT_COAP:
         warnings.append(
             {
-                "title": _("Plaintext CoAP is enabled."),
+                "title": _("Unencrypted CoAP is enabled."),
                 "text": _(
                     "Devices can register without DTLS on port 5683. Disable it once all "
                     "devices use DTLS."

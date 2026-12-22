@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 19:08+0000\n"
+"POT-Creation-Date: 2026-12-22 08:03+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -28,8 +28,8 @@ msgid "%(count)d day"
 msgid_plural "%(count)d days"
 msgstr[0] "%(count)d 天"
 
-msgid "Plaintext CoAP is enabled."
-msgstr "已启用明文 CoAP。"
+msgid "Unencrypted CoAP is enabled."
+msgstr "已启用未加密的 CoAP。"
 
 msgid ""
 "Devices can register without DTLS on port 5683. Disable it once all devices "
@@ -1135,6 +1135,9 @@ msgstr "打开"
 msgid "Select %(name)s"
 msgstr "选择 %(name)s"
 
+msgid "Connected over CoAP without encryption or authentication"
+msgstr "通过 CoAP 连接，无加密和认证"
+
 msgid "Never seen: the endpoint has not registered yet"
 msgstr "从未发现：Endpoint 尚未注册"
 
@@ -1588,11 +1591,8 @@ msgstr "通过 DTLS 和 X.509 客户端证书连接"
 msgid "DTLS"
 msgstr "DTLS"
 
-msgid "Connected over plaintext CoAP without encryption or authentication"
-msgstr "通过明文 CoAP 连接，无加密和认证"
-
-msgid "Plaintext"
-msgstr "明文"
+msgid "Unencrypted"
+msgstr "未加密"
 
 msgid "Completed"
 msgstr "已完成"

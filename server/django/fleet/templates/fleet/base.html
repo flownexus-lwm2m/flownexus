@@ -9,6 +9,8 @@
 
 {% block banner %}{% if ui_all_sites %}
 <div class="fnx-scope-banner" role="note">{% icon "lock" %}<span><strong>{% translate "All sites (read-only)." %}</strong> {% translate "Select a site to make changes." %}</span></div>
-{% endif %}{% for warning in security_warnings %}
-<div class="fnx-scope-banner" role="note">{% icon "alert-triangle" %}<span><strong>{{ warning.title }}</strong> {{ warning.text }}</span></div>
+{% endif %}{% endblock %}
+
+{% block sidebar_notes %}{% for warning in security_warnings %}
+<details class="fnx-sidebar-note"><summary>{% icon "alert-triangle" "fnx-tone-warning" %}<span>{{ warning.title }}</span></summary>{{ warning.text }}</details>
 {% endfor %}{% endblock %}

@@ -680,20 +680,22 @@ def test_endpoint_query_is_lenient():
 
 
 class TestTransportSecurity:
-    def test_badges_in_list_and_detail(self, client, resource_types):
+    def test_list_marks_unencrypted_and_detail_shows_badge(self, client, resource_types):
         site = SiteFactory()
         login(client, site=site)
         EndpointFactory(endpoint="secure", site=site, transport_security="dtls_x509")
         EndpointFactory(endpoint="legacy", site=site, transport_security="plaintext")
         page = client.get(LIST).content.decode()
-        assert ">DTLS</span>" in page and ">Plaintext</span>" in page
+        assert ">DTLS</span>" not in page and ">Unencrypted</span>" not in page
+        assert page.count('aria-label="Connected over CoAP without encryption') == 1
         assert ">DTLS</span>" in client.get(detail("secure")).content.decode()
+        assert ">Unencrypted</span>" in client.get(detail("legacy")).content.decode()
 
     @pytest.mark.parametrize(
         ("plaintext", "mtls", "expected"),
         [
             (False, True, []),
-            (True, True, ["Plaintext CoAP is enabled."]),
+            (True, True, ["Unencrypted CoAP is enabled."]),
             (False, False, ["The firmware host does not require client certificates."]),
         ],
     )
@@ -701,5 +703,6 @@ class TestTransportSecurity:
         settings.ALLOW_PLAINTEXT_COAP = plaintext
         settings.FW_REQUIRE_MTLS = mtls
         login(client)
-        warnings = client.get(LIST).context["security_warnings"]
-        assert [w["title"] for w in warnings] == expected
+        response = client.get(LIST)
+        assert [w["title"] for w in response.context["security_warnings"]] == expected
+        assert response.content.decode().count("fnx-sidebar-note") == len(expected)
