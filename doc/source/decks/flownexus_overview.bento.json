@@ -760,7 +760,7 @@
           "h": 400,
           "rotation": 0,
           "opacity": 1,
-          "html": "• Two-tier PKI per deployment<br>• On-device keys signed via CSR<br>• DTLS 1.2 + CID, CN = endpoint<br>• Plaintext downgrade blocked<br>• Firmware over mTLS (same cert)<br>• Separate offline MCUboot key",
+          "html": "• Two-tier PKI per deployment<br>• On-device keys signed via CSR<br>• DTLS 1.2 with Connection ID:<br>&nbsp;&nbsp;no new handshake after sleep<br>• Certificate CN = endpoint<br>• Plaintext downgrade blocked<br>• Firmware over mTLS (same cert)<br>• Separate offline MCUboot key",
           "fontSize": 24,
           "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
           "fontWeight": 400,
