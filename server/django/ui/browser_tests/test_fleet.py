@@ -158,6 +158,7 @@ def test_endpoint_list_selection_under_strict_csp(
     page.get_by_role("link", name="Name").click()
     expect(page).to_have_url(f"{url}?sort=name")
     expect(page.locator("th[aria-sort=ascending]")).to_have_text("Name")
+    page.wait_for_load_state("load")
 
     rows.nth(2).locator("td").nth(4).click()
     expect(page).to_have_url(f"{url}charlie/")
@@ -178,6 +179,7 @@ def test_endpoint_detail_reboot_dialog_under_strict_csp(
     page.locator(".fnx-tabs").get_by_role("link", name="Config").click()
     expect(page).to_have_url(f"{url}config/")
     expect(page.locator(".fnx-empty-icon")).to_be_visible()
+    page.wait_for_load_state("load")
 
     page.get_by_role("button", name="Reboot").click()
     dialog = page.get_by_role("dialog", name="Reboot the endpoint?")

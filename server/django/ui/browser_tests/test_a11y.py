@@ -21,6 +21,7 @@ from sensordata.factories import (
     UserFactory,
 )
 from sensordata.models import Endpoint, EndpointOperation, ResourceType, SiteMembership
+from ui.browser_tests.settle import wait_for_settled
 from ui.browser_tests.test_fleet import _with_strict_csp
 
 expect = pytest.importorskip("playwright.sync_api").expect
@@ -165,6 +166,7 @@ def test_endpoints_keyboard_sort_selection_and_focus(
     page.keyboard.press("Enter")
     expect(page).to_have_url(re.compile(r"sort=name"))
     expect(page.locator("th[aria-sort=ascending]")).to_have_text("Name")
+    wait_for_settled(page)
 
     search = page.get_by_role("searchbox", name="Filter by name")
     search.focus()
