@@ -525,6 +525,7 @@ class TestImageDownload:
         assert response.status_code == 200
         assert b"".join(response.streaming_content) == b"binary content"
         assert "attachment" in response["Content-Disposition"]
+        assert response["Content-Type"] == "application/octet-stream"
         assert response["Cache-Control"] == "private, no-store"
 
     def test_anonymous_is_redirected_to_login(self, client):

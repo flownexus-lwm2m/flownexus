@@ -192,7 +192,12 @@ def firmware_download(request, pk: int):
         handle = image.binary.open("rb")
     except OSError as err:
         raise Http404 from err
-    response = FileResponse(handle, as_attachment=True, filename=Path(image.binary.name).name)
+    response = FileResponse(
+        handle,
+        as_attachment=True,
+        filename=Path(image.binary.name).name,
+        content_type="application/octet-stream",
+    )
     response["Cache-Control"] = "private, no-store"
     return response
 
