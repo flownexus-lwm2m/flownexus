@@ -86,6 +86,8 @@
       - verify
       - -purpose
       - sslserver
+      - -no-CApath
+      - -no-CAstore
       - -CAfile
       - "{{ flownexus_pki_dir }}/ca-root.pem"
       - -untrusted
