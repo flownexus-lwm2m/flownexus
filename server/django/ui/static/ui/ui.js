@@ -307,6 +307,15 @@
   // Runs before the first paint of new content: on the parsed page (this script is deferred)
   // and, with defaultSettleDelay 0, in the same task as every htmx swap.
   const finished = new WeakSet();
+  const collapsedGroups = new Map();
+  function setCollapsed(group, collapsed) {
+    group.classList.toggle("fnx-collapsed", collapsed);
+    group.querySelector("[data-ui-collapse]")?.setAttribute("aria-expanded", String(!collapsed));
+    if (group.id) {
+      collapsedGroups.set(group.id, collapsed);
+    }
+  }
+
   function finish(element) {
     if (finished.has(element)) {
       return;
@@ -317,6 +326,11 @@
     applyWidths(element);
     initPeriods(element);
     within(element, "[data-ui-selection]").forEach(syncSelection);
+    for (const group of within(element, "[data-ui-collapsible]")) {
+      if (collapsedGroups.has(group.id)) {
+        setCollapsed(group, collapsedGroups.get(group.id));
+      }
+    }
   }
 
   finish(document.body);
@@ -907,13 +921,12 @@
 
   // ---------- collapsible groups and dialogs ----------
 
-  // A [data-ui-collapse] button folds the rest of its [data-ui-collapsible] group.
+  // A [data-ui-collapse] button folds the rest of its [data-ui-collapsible] group. A group with
+  // an id keeps its state over live refreshes.
   document.addEventListener("click", (event) => {
-    const toggle = event.target.closest?.("[data-ui-collapse]");
-    const group = toggle?.closest("[data-ui-collapsible]");
+    const group = event.target.closest?.("[data-ui-collapse]")?.closest("[data-ui-collapsible]");
     if (group) {
-      const collapsed = group.classList.toggle("fnx-collapsed");
-      toggle.setAttribute("aria-expanded", String(!collapsed));
+      setCollapsed(group, !group.classList.contains("fnx-collapsed"));
     }
   });
 

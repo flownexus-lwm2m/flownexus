@@ -1,8 +1,9 @@
-{% load i18n ui %}{# Body of an update list: table and pager; expects page (ui.listing.CursorList) and update_rows (fleet.firmware.UpdateRow). The Firmware page adds show_endpoint (Endpoint column), show_site ("All sites"), update_sort (fleet.firmware.SortHeader), filtered, and reset_url; a row with cancel opens #fleet-cancel-dialog. #}
+{% load i18n ui %}{# Body of an update list: table and pager; expects page (ui.listing.CursorList) and update_rows (fleet.firmware.UpdateRow). The Firmware page adds show_endpoint (Endpoint column), show_site ("All sites"), update_sort (fleet.firmware.SortHeader), filtered, and reset_url; a row with cancel opens #fleet-cancel-dialog. Each update is a tbody that unfolds its timeline. #}
 <div class="table-responsive">
   <table class="table table-vcenter card-table fnx-table">
     <thead>
       <tr>
+        <th class="w-1"><span class="visually-hidden">{% translate "Timeline" %}</span></th>
         <th>{% translate "Status" %}</th>
         {% if show_endpoint %}<th>{% translate "Endpoint" %}</th>{% endif %}
         <th>{% translate "Target" %}</th>
@@ -13,10 +14,11 @@
         <th class="w-1"><span class="visually-hidden">{% translate "Actions" %}</span></th>
       </tr>
     </thead>
-    <tbody>
-      {% translate "Version before the update is unknown" as no_from %}{% translate "Not completed" as not_completed %}
-      {% for row in update_rows %}{% with update=row.update %}
-      <tr>
+    {% translate "Version before the update is unknown" as no_from %}{% translate "Not completed" as not_completed %}{% translate "The endpoint reported no reason." as no_reason %}
+    {% for row in update_rows %}{% with update=row.update %}
+    <tbody class="fnx-raw-obj fnx-collapsed" id="update-{{ update.pk }}" data-ui-collapsible>
+      <tr class="fnx-raw-objrow">
+        <td><button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" id="update-{{ update.pk }}-toggle" data-ui-collapse aria-expanded="false" aria-controls="update-{{ update.pk }}-timeline" aria-label="{% blocktranslate with name=update.endpoint.endpoint version=update.firmware.version %}Timeline of the update of {{ name }} to {{ version }}{% endblocktranslate %}">{% icon "chevron-right" "fnx-raw-caret" %}</button></td>
         <td class="fnx-u-statuscell">{% state_badge "update" update.status wait=row.wait target=update.firmware.version reason=update.failure_reason %}</td>
         {% if show_endpoint %}<td>{% url "fleet:endpoint-tab" update.endpoint.endpoint "firmware" as ep_url %}<a class="fnx-ep-name text-truncate-name" href="{{ ep_url }}" title="{{ update.endpoint.endpoint }}">{{ update.endpoint.endpoint }}</a>{% if show_site %}<span class="fnx-muted d-block small text-truncate-name fnx-site-cell" title="{{ update.endpoint.site.name }}">{{ update.endpoint.site.name }}</span>{% endif %}</td>{% endif %}
         <td><span class="fnx-code"{% if update.firmware.is_deleted %} title="{% translate 'Image deleted since' %}"{% endif %}>{{ update.firmware.version }}</span></td>
@@ -26,14 +28,28 @@
         <td class="text-nowrap{% if show_endpoint %} d-none d-xl-table-cell{% endif %}">{% if update.completed_at %}{% ui_time update.completed_at "event" %}{% else %}{% missing not_completed %}{% endif %}</td>
         <td class="fnx-row-actions">{% if row.retry and start and not start.busy %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog" data-fleet-image="{{ update.firmware.version }}" data-fleet-endpoint="{{ update.endpoint.endpoint }}" aria-label="{% blocktranslate with name=update.endpoint.endpoint version=update.firmware.version %}Retry update of {{ name }} to {{ version }}{% endblocktranslate %}">{% icon "refresh" %}{% translate "Retry…" %}</button>{% endif %}{% if row.cancel and start %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#fleet-cancel-dialog" data-endpoint="{{ update.endpoint.endpoint }}" data-update="{{ update.pk }}" data-target="{{ update.firmware.version }}" aria-label="{% blocktranslate with name=update.endpoint.endpoint version=update.firmware.version %}Cancel update of {{ name }} to {{ version }}{% endblocktranslate %}">{% icon "x" %}{% translate "Cancel…" %}</button>{% endif %}</td>
       </tr>
-      {% endwith %}{% empty %}
-      {% if filtered %}{% translate "No updates match these filters" as title %}{% translate "Try another status, target, or period, or reset the filters." as text %}{% translate "Reset filters" as reset %}
-      {% empty_state "filter-off" title text size="row" colspan=colspan|default:7 action_url=reset_url action_label=reset %}
-      {% else %}{% translate "No earlier updates" as title %}{% translate "Finished, failed, and cancelled updates appear here." as text %}
-      {% empty_state "package" title text size="row" colspan=colspan|default:7 %}
-      {% endif %}
-      {% endfor %}
+      <tr id="update-{{ update.pk }}-timeline">
+        <td class="p-0" colspan="{{ colspan|default:8 }}">
+          <div class="fnx-update-timeline">
+            {% if update.status == "FAILED" %}<div class="fnx-callout fnx-tone-error">{% icon "alert-triangle" %}<div class="fnx-callout-body">{% firstof update.failure_reason no_reason %}</div></div>{% endif %}
+            {% include "fleet/partials/update_steps.html" with timeline=row.timeline %}
+            <ol class="fnx-update-log">
+              {% for message in row.timeline.messages %}<li>{% ui_time message.at "event" "fnx-muted" %}<span>{{ message.label }}{% if message.path %} <span class="fnx-path">{{ message.path }}</span>{% endif %}</span><span>{{ message.detail }}</span></li>
+              {% endfor %}
+            </ol>
+          </div>
+        </td>
+      </tr>
     </tbody>
+    {% endwith %}{% empty %}
+    <tbody>
+      {% if filtered %}{% translate "No updates match these filters" as title %}{% translate "Try another status, target, or period, or reset the filters." as text %}{% translate "Reset filters" as reset %}
+      {% empty_state "filter-off" title text size="row" colspan=colspan|default:8 action_url=reset_url action_label=reset %}
+      {% else %}{% translate "No earlier updates" as title %}{% translate "Finished, failed, and cancelled updates appear here." as text %}
+      {% empty_state "package" title text size="row" colspan=colspan|default:8 %}
+      {% endif %}
+    </tbody>
+    {% endfor %}
   </table>
 </div>
 {% if update_rows %}{% include "ui/partials/list_pager.html" %}{% endif %}

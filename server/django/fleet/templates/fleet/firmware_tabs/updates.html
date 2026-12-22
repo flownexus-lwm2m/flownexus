@@ -37,7 +37,7 @@
   </form>
   <div id="update-list">
     {% if updates.rows or updates.filtered %}
-    {% include "fleet/partials/update_list.html" with page=updates.page update_rows=updates.rows show_endpoint=True show_site=all_sites update_sort=updates.sort colspan=8 filtered=updates.filtered reset_url=updates.reset_url %}
+    {% include "fleet/partials/update_list.html" with page=updates.page update_rows=updates.rows show_endpoint=True show_site=all_sites update_sort=updates.sort colspan=9 filtered=updates.filtered reset_url=updates.reset_url %}
     {% elif has_endpoints %}{% translate "No firmware updates yet" as title %}{% blocktranslate asvar text with scope=scope_name %}Updates started for endpoints in {{ scope }} are listed here, with their progress and result.{% endblocktranslate %}
     <div class="card-body">{% empty_state "refresh" title text size="widget" %}</div>
     {% else %}{% translate "No firmware updates yet" as title %}{% translate "There are no endpoints here yet. Updates appear once endpoints have registered and an update was started." as text %}

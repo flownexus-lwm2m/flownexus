@@ -408,7 +408,7 @@ def test_firmware_image_dialogs_under_strict_csp(
     expect(delete.get_by_role("button", name="Delete image")).to_be_hidden()
     delete.get_by_role("button", name="View active updates in all sites").click()
     expect(page).to_have_url(re.compile(r"/fleet/firmware/updates/\?status=active&fw=v1\.0\.0$"))
-    expect(page.locator(".fnx-table tbody tr")).to_contain_text("busy")
+    expect(page.locator("#update-list .fnx-raw-objrow")).to_contain_text("busy")
     page.goto(url)
     page.wait_for_load_state("load")
 
@@ -471,6 +471,39 @@ def test_firmware_updates_start_and_cancel_under_strict_csp(
     endpoint.select_option("bravo")
     expect(image).to_have_value("v1.10.0")
     expect(dialog.get_by_role("button", name="Start update")).to_be_enabled()
+    assert console_errors == []
+
+
+def test_update_timeline_stays_open_over_a_live_refresh(
+    page, console_errors, live_server, operator_fleet
+):
+    FirmwareUpdate.objects.create(
+        endpoint=Endpoint.objects.get(endpoint="alpha"),
+        firmware=FirmwareFactory(version="v1.2.0"),
+        status=FirmwareUpdate.Status.FAILED,
+        failure_reason="Flash is full",
+        completed_at=timezone.now(),
+    )
+    page.route(f"{live_server.url}/fleet/**", _with_strict_csp)
+    page.goto(f"{live_server.url}{reverse('fleet:firmware-updates')}")
+    wait_for_settled(page)
+
+    toggle = page.get_by_role("button", name="Timeline of the update of alpha to v1.2.0")
+    reason = page.locator("#update-list").get_by_text("Flash is full", exact=True)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(reason).to_be_hidden()
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(reason).to_be_visible()
+
+    live = page.locator("#fw-live")
+    live.evaluate("element => { element.dataset.beforeSwap = '1'; }")
+    page.evaluate("htmx.trigger(document.querySelector('[data-ui-live-target]'), 'ui:refresh')")
+    expect(live).not_to_have_attribute("data-before-swap", "1")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(toggle).to_be_focused()
+    expect(reason).to_be_visible()
     assert console_errors == []
 
 

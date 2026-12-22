@@ -974,6 +974,41 @@ def query_updates(
     return Listing(query.filter(updates), query.ordering())
 
 
+def update_reports(
+    principal: Principal, updates: Iterable[FirmwareUpdate]
+) -> dict[int, list[Resource]]:
+    """Map each update id to its 3/0/3, 5/0/3, and 5/0/5 reports from start to end, oldest first."""
+    updates = list(updates)
+    if not updates:
+        return {}
+    now = timezone.now()
+    periods = {u.pk: (u.timestamp_created, u.completed_at or now) for u in updates}
+    during = Q()
+    for update in updates:
+        during |= Q(endpoint=update.endpoint_id, timestamp_created__range=periods[update.pk])
+    rows = (
+        Resource.objects.filter(
+            during,
+            Q(resource_type__object_id=3, resource_type__resource_id=3)
+            | Q(resource_type__object_id=5, resource_type__resource_id__in=(3, 5)),
+            endpoint__in=principal.endpoints(Capability.READ),
+            instance_id=0,
+            resource_instance_id=-1,
+        )
+        .select_related("resource_type")
+        .order_by("timestamp_created", "resource_type")
+    )
+    return {
+        u.pk: [
+            row
+            for row in rows
+            if row.endpoint_id == u.endpoint_id
+            and periods[u.pk][0] <= row.timestamp_created <= periods[u.pk][1]
+        ]
+        for u in updates
+    }
+
+
 def start_update(principal: Principal, name: str, version: str) -> FirmwareUpdate:
     """Start a firmware update of an endpoint to the image with this version.
 

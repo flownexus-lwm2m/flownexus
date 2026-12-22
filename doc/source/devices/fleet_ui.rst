@@ -150,7 +150,10 @@ Firmware
   version, and the reported result (``/5/0/5``). **Start update…** asks for
   one endpoint and an image; for a sleeping or offline endpoint the update
   starts at its next wake-up or registration. **Cancel…** stops an active
-  update. See :doc:`fota` for the lifecycle and failure handling.
+  update. Expand a row, here or in the **Firmware** tab of an endpoint, to see
+  when the update reached each step, the LwM2M messages, and the failure
+  reason. A step has no time if the endpoint did not report it. See
+  :doc:`fota` for the lifecycle and failure handling.
 - **Rollouts:** Not available yet.
 
 Settings

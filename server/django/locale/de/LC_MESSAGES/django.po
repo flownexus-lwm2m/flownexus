@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 08:03+0000\n"
+"POT-Creation-Date: 2026-12-22 10:19+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -101,6 +101,36 @@ msgstr "Nicht unterstütztes Protokoll"
 
 msgid "Unknown"
 msgstr "Unbekannt"
+
+msgid "Sent"
+msgstr "Gesendet"
+
+msgid "Attempted, not confirmed"
+msgstr "Versucht, nicht bestätigt"
+
+msgid "Confirmed"
+msgstr "Bestätigt"
+
+msgid "Update started"
+msgstr "Update gestartet"
+
+msgid "System"
+msgstr "System"
+
+msgid "Write package URI"
+msgstr "Package URI schreiben"
+
+msgid "Execute update"
+msgstr "Update ausführen"
+
+msgid "State"
+msgstr "Zustand"
+
+msgid "Result"
+msgstr "Ergebnis"
+
+msgid "Version"
+msgstr "Version"
 
 msgid "Active"
 msgstr "Aktiv"
@@ -238,9 +268,6 @@ msgstr "Einstellungen"
 msgid "Pending"
 msgstr "Ausstehend"
 
-msgid "Confirmed"
-msgstr "Bestätigt"
-
 msgid "Unconfirmed"
 msgstr "Unbestätigt"
 
@@ -263,9 +290,6 @@ msgstr "API-Token %(name)s"
 #, python-format
 msgid "%(name)s, %(role)s when the operation was created"
 msgstr "%(name)s, %(role)s beim Erstellen der Operation"
-
-msgid "System"
-msgstr "System"
 
 msgid "Created by flownexus, not by a user"
 msgstr "Von flownexus erstellt, nicht von einem Benutzer"
@@ -577,9 +601,6 @@ msgstr "Erneut versuchen…"
 msgid "Installed firmware"
 msgstr "Installierte Firmware"
 
-msgid "Version"
-msgstr "Version"
-
 msgid "Newest image"
 msgstr "Neuestes Image"
 
@@ -603,9 +624,6 @@ msgstr ""
 msgid "Queued. The package URI is being sent."
 msgstr "Eingereiht. Die Package URI wird gerade gesendet."
 
-msgid "Update steps"
-msgstr "Update-Schritte"
-
 msgid "Target"
 msgstr "Ziel"
 
@@ -617,12 +635,6 @@ msgstr "Gestartet"
 
 msgid "Last change"
 msgstr "Letzte Änderung"
-
-msgid "State"
-msgstr "Zustand"
-
-msgid "Result"
-msgstr "Ergebnis"
 
 msgid "Started by"
 msgstr "Gestartet von"
@@ -1705,11 +1717,18 @@ msgstr "DTLS"
 msgid "Unencrypted"
 msgstr "Unverschlüsselt"
 
+msgid "Timeline"
+msgstr "Zeitverlauf"
+
 msgid "Completed"
 msgstr "Abgeschlossen"
 
 msgid "Not completed"
 msgstr "Nicht abgeschlossen"
+
+#, python-format
+msgid "Timeline of the update of %(name)s to %(version)s"
+msgstr "Zeitverlauf des Updates von %(name)s auf %(version)s"
 
 msgid "Image deleted since"
 msgstr "Image gelöscht seit"
@@ -1739,6 +1758,9 @@ msgstr "Keine früheren Updates"
 msgid "Finished, failed, and cancelled updates appear here."
 msgstr ""
 "Abgeschlossene, fehlgeschlagene und abgebrochene Updates erscheinen hier."
+
+msgid "Update steps"
+msgstr "Update-Schritte"
 
 msgid "You"
 msgstr "Du"

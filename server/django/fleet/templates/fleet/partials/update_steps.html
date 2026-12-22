@@ -1,0 +1,4 @@
+{% load i18n ui %}{# Steps of a firmware update; expects update and timeline (fleet.firmware.Timeline). #}
+<ol class="steps fnx-fota-steps{% if update.status == 'PENDING' %} fnx-steps-pending{% elif not update.is_active %} fnx-tone-ok{% endif %}" aria-label="{% translate 'Update steps' %}">
+  {% for step in timeline.steps %}<li class="step-item{% if step.current %} active{% if timeline.stopped %} fnx-tone-{{ timeline.stopped.tone }}{% endif %}{% endif %}"{% if step.current and update.is_active %} aria-current="step"{% endif %}><span class="fnx-step-label">{% if step.current and timeline.stopped %}{% icon timeline.stopped.icon "" timeline.stopped.label %} {% endif %}{{ step.label }}</span>{% ui_time step.at "clock" "fnx-step-time" %}</li>{% endfor %}
+</ol>

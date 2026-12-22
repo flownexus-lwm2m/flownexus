@@ -35,7 +35,14 @@ from ui.listing import CUSTOM_PERIOD, Period, cursor_list, query_url
 
 from ..access import capabilities, fleet_access_required, fleet_role_required, scoped_endpoints
 from ..endpoints import endpoint_url, fota_badge
-from ..firmware import RESULT_LABELS, STATE_LABELS, start_dialog, steps, update_rows
+from ..firmware import (
+    OPERATIONS,
+    RESULT_LABELS,
+    STATE_LABELS,
+    start_dialog,
+    timeline,
+    update_rows,
+)
 from ..live import site_live_url
 from ..lwm2m import FIRMWARE_ERROR, current_values, history_chart, is_firmware_path, write_form
 from ..operations import operation_list
@@ -429,22 +436,23 @@ def _operations(request, endpoint, detail) -> dict:
 
 def _firmware(request, endpoint, detail) -> dict:
     principal = Principal.for_user(request.user)
-    updates = services.list_updates(principal, endpoint.endpoint)
+    updates = services.list_updates(principal, endpoint.endpoint).select_related(*OPERATIONS)
     active = updates.filter(status__in=FirmwareUpdate.ACTIVE_STATUSES).first()
     newest = detail["update"]
     failed = newest if newest and newest.status == FirmwareUpdate.Status.FAILED else None
     page = cursor_list(
         request, Listing(updates.exclude(status__in=FirmwareUpdate.ACTIVE_STATUSES), UPDATES_ORDER)
     )
+    reports = services.update_reports(principal, [*page.items, *([active] if active else [])])
     images = services.list_firmware(principal)
     return {
         "active": active,
-        "active_steps": steps(active) if active else [],
+        "active_timeline": timeline(active, reports[active.pk]) if active else None,
         "active_state": STATE_LABELS.get(active.state, "") if active else "",
         "active_result": RESULT_LABELS.get(active.result, "") if active else "",
         "failed": failed,
         "page": page,
-        "update_rows": update_rows(page.items, failed.pk if failed else None),
+        "update_rows": update_rows(page.items, reports, failed.pk if failed else None),
         "newest_image": images[0].version if images else "",
         "newest_installed": bool(images)
         and normalize_version(images[0].version) == normalize_version(endpoint.firmware_version),

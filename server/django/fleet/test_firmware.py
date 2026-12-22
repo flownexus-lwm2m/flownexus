@@ -10,19 +10,25 @@ from unittest import mock
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from fleet.firmware import timeline
 from fleet.test_endpoints import HOSTILE, login, no_dispatch, resource_types, use_site
 from sensordata import services
 from sensordata.factories import (
     EndpointFactory,
+    EndpointOperationFactory,
     FirmwareFactory,
+    ResourceFactory,
     SiteFactory,
     SiteMembershipFactory,
     UserFactory,
 )
-from sensordata.models import Firmware, FirmwareUpdate, SiteMembership
+from sensordata.models import Firmware, FirmwareUpdate, ResourceType, SiteMembership
+from sensordata.services import Principal
 
 Role = SiteMembership.Role
 Status = FirmwareUpdate.Status
@@ -420,6 +426,120 @@ class TestUpdates:
         assert "fnx-site-cell" in page
         assert "fleet-cancel-dialog" not in page
         assert "fleet-start-dialog" not in page
+
+
+def rt(object_id, resource_id):
+    return ResourceType.objects.get(object_id=object_id, resource_id=resource_id)
+
+
+def timed_update(endpoint, status, confirmed=(None, None), reports=()):
+    """An update to v2.0.0 that ran for 12 minutes; other times are minutes after its start."""
+    start = timezone.now() - timedelta(hours=1)
+
+    def at(minute):
+        return None if minute is None else start + timedelta(minutes=minute)
+
+    write, execute = (
+        EndpointOperationFactory(
+            endpoint=endpoint,
+            resource_type=rt(5, resource_id),
+            status="CONFIRMED" if minute else "FAILED",
+            last_attempt=at(minute),
+            timestamp_confirmed=at(minute),
+        )
+        for resource_id, minute in zip((1, 2), confirmed, strict=True)
+    )
+    image = Firmware.objects.filter(version="v2.0.0").first() or FirmwareFactory(version="v2.0.0")
+    fw = update(
+        endpoint,
+        image,
+        status,
+        send_uri_operation=write,
+        execute_operation=execute,
+        completed_at=at(12) if status in FirmwareUpdate.TERMINAL_STATUSES else None,
+    )
+    FirmwareUpdate.objects.filter(pk=fw.pk).update(timestamp_created=start)
+    fw.refresh_from_db()
+    for minute, path, reported in reports:
+        object_id, _, resource_id = map(int, path.split("/"))
+        ResourceFactory(
+            endpoint=endpoint,
+            resource_type=rt(object_id, resource_id),
+            timestamp_created=at(minute),
+            **{"str_value" if object_id == 3 else "int_value": reported},
+        )
+    return fw, at
+
+
+BEFORE = [(-5, "5/0/3", 2), (-4, "3/0/3", "v1.0.0")]
+DOWNLOAD = [(2, "5/0/3", 1), (2, "5/0/5", 0), (3, "5/0/3", 1), (7, "5/0/3", 2)]
+REBOOT = [(9, "5/0/3", 3), (10, "5/0/3", 0), (10, "5/0/5", 0)]
+
+
+class TestTimeline:
+    @pytest.mark.parametrize(
+        ("status", "confirmed", "reports", "current", "times"),
+        [
+            pytest.param(
+                Status.SUCCEEDED,
+                (1, 8),
+                [*DOWNLOAD, *REBOOT, (10, "3/0/3", "V2.0.0"), (11, "5/0/5", 1)],
+                5,
+                [1, 2, 7, 9, 10, 12],
+                id="succeeded",
+            ),
+            pytest.param(
+                Status.FAILED,
+                (1, 8),
+                [*DOWNLOAD, *REBOOT, (11, "3/0/3", "v1.0.0")],
+                3,
+                [1, 2, 7, 9, None, None],
+                id="old version after reboot",
+            ),
+            pytest.param(
+                Status.CANCELLED,
+                (1, None),
+                [(0, "5/0/3", 0), (2, "5/0/3", 1)],
+                1,
+                [1, 2, None, None, None, None],
+                id="cancelled in download",
+            ),
+            pytest.param(
+                Status.SUCCEEDED, (1, 8), [], 5, [1, None, None, 8, None, 12], id="missing rows"
+            ),
+            pytest.param(
+                Status.FAILED, (None, None), [], 0, [None] * 6, id="package URI never confirmed"
+            ),
+            pytest.param(
+                Status.DOWNLOADED, (1, None), DOWNLOAD, 2, [1, 2, 7, None, None, None], id="active"
+            ),
+        ],
+    )
+    def test_steps(self, endpoint, status, confirmed, reports, current, times):
+        fw, at = timed_update(endpoint, status, confirmed, [*BEFORE, *reports])
+        principal = Principal.for_user(UserFactory(is_superuser=True))
+        steps = timeline(fw, services.update_reports(principal, [fw])[fw.pk]).steps
+        assert [step.at for step in steps] == [at(minute) for minute in times]
+        assert [step.current for step in steps] == [i == current for i in range(6)]
+        assert [step.done for step in steps] == [i < current for i in range(6)]
+
+    def test_updates_page_has_a_timeline_per_row_without_extra_queries(
+        self, client, endpoint, django_assert_num_queries
+    ):
+        first, at = timed_update(endpoint, Status.SUCCEEDED, (1, 8), DOWNLOAD)
+        login(client, Role.VIEWER, site=endpoint.site)
+        client.get(UPDATES)
+        with CaptureQueriesContext(connection) as captured:
+            client.get(UPDATES)
+        for _ in range(3):
+            other = EndpointFactory(site=endpoint.site)
+            timed_update(other, Status.CANCELLED, (1, None), [(4, "5/0/3", 1)])
+        with django_assert_num_queries(len(captured)):
+            response = client.get(UPDATES)
+        rows = {row.update: row.timeline for row in response.context["updates"].rows}
+        assert rows[first].steps[1].at == at(2)
+        assert [t.steps[1].current for t in rows.values()] == [True, True, True, False]
+        assert html(response).count("data-ui-collapsible") == 4
 
 
 class TestStartFromFirmware:

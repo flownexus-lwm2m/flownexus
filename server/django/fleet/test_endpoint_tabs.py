@@ -662,7 +662,7 @@ class TestFirmwareTab:
         fw = update(endpoint, status=FirmwareUpdate.Status.DOWNLOADED)
         response = client.get(detail("ep", "firmware"))
         assert response.context["active"].from_version == "v1.0.0"
-        assert [s.current for s in response.context["active_steps"]] == [
+        assert [s.current for s in response.context["active_timeline"].steps] == [
             False,
             False,
             True,
@@ -671,6 +671,47 @@ class TestFirmwareTab:
             False,
         ]
         assert fw.firmware.version in html(response)
+
+    def test_failed_update_shows_its_timeline(self, client, endpoint, operator):
+        start = timezone.now() - timedelta(hours=1)
+        write = EndpointOperationFactory(
+            endpoint=endpoint,
+            resource_type=rt(5, 1),
+            operation_type="write",
+            str_value="coap://host/secret.bin",
+            status=Status.CONFIRMED,
+            last_attempt=start + timedelta(minutes=1),
+            timestamp_confirmed=start + timedelta(minutes=2),
+        )
+        fw = update(
+            endpoint,
+            status=FirmwareUpdate.Status.FAILED,
+            send_uri_operation=write,
+            state=1,
+            result=5,
+            failure_reason="<b>Bad</b> image",
+            completed_at=start + timedelta(minutes=5),
+        )
+        FirmwareUpdate.objects.filter(pk=fw.pk).update(timestamp_created=start)
+        for minute, resource, code in ((3, 3, 1), (3, 5, 0), (4, 3, 1), (5, 5, 5)):
+            at = start + timedelta(minutes=minute)
+            value(endpoint, 5, resource, int_value=code, timestamp_created=at)
+
+        response = client.get(detail("ep", "firmware"))
+        row = response.context["update_rows"][0]
+        assert [(m.label, m.path, m.detail) for m in row.timeline.messages] == [
+            ("Update started", "", "System"),
+            ("Write package URI", "5/0/1", "Sent"),
+            ("Write package URI", "5/0/1", "Confirmed"),
+            ("State", "5/0/3", "Downloading (1)"),
+            ("Result", "5/0/5", "Integrity check failure (5)"),
+            ("Failed", "", ""),
+        ]
+        page = html(response)
+        assert f'aria-expanded="false" aria-controls="update-{fw.pk}-timeline"' in page
+        assert '<div class="fnx-callout-body">&lt;b&gt;Bad&lt;/b&gt; image</div>' in page
+        assert '<li class="step-item active fnx-tone-error">' in page
+        assert "secret.bin" not in page
 
     def test_overview_links_land(self, client, endpoint, operator):
         update(endpoint)

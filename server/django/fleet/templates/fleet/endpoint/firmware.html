@@ -33,9 +33,7 @@
         {% if active.status == "PENDING" %}
         <p class="fnx-muted">{% if wait == "wakeup" %}{% translate "Queued. The package URI is sent at the next wake-up." %}{% elif wait == "registration" %}{% translate "Queued. The package URI is sent when the endpoint registers." %}{% else %}{% translate "Queued. The package URI is being sent." %}{% endif %}</p>
         {% endif %}
-        <ol class="steps fnx-fota-steps{% if active.status == 'PENDING' %} fnx-steps-pending{% endif %}" aria-label="{% translate 'Update steps' %}">
-          {% for step in active_steps %}<li class="step-item{% if step.current %} active{% endif %}"{% if step.current %} aria-current="step"{% endif %}><span class="fnx-step-label">{{ step.label }}</span></li>{% endfor %}
-        </ol>
+        {% include "fleet/partials/update_steps.html" with update=active timeline=active_timeline %}
         <div class="datagrid fnx-datagrid mt-3">
           <div class="datagrid-item"><div class="datagrid-title">{% translate "Target" %}</div><div class="datagrid-content"><span class="fnx-code">{{ active.firmware.version }}</span></div></div>
           <div class="datagrid-item"><div class="datagrid-title">{% translate "From" %}</div><div class="datagrid-content">{% if active.from_version %}<span class="fnx-code">{{ active.from_version }}</span>{% else %}{% missing %}{% endif %}</div></div>

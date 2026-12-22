@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 08:03+0000\n"
+"POT-Creation-Date: 2026-12-22 10:19+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -100,6 +100,36 @@ msgstr "不支持的协议"
 
 msgid "Unknown"
 msgstr "未知"
+
+msgid "Sent"
+msgstr "已发送"
+
+msgid "Attempted, not confirmed"
+msgstr "已尝试，未确认"
+
+msgid "Confirmed"
+msgstr "已确认"
+
+msgid "Update started"
+msgstr "更新已开始"
+
+msgid "System"
+msgstr "系统"
+
+msgid "Write package URI"
+msgstr "Write Package URI"
+
+msgid "Execute update"
+msgstr "Execute 更新"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Result"
+msgstr "结果"
+
+msgid "Version"
+msgstr "版本"
 
 msgid "Active"
 msgstr "活跃"
@@ -234,9 +264,6 @@ msgstr "设置"
 msgid "Pending"
 msgstr "待处理"
 
-msgid "Confirmed"
-msgstr "已确认"
-
 msgid "Unconfirmed"
 msgstr "未确认"
 
@@ -259,9 +286,6 @@ msgstr "API Token %(name)s"
 #, python-format
 msgid "%(name)s, %(role)s when the operation was created"
 msgstr "%(name)s，创建 Operation 时的角色为 %(role)s"
-
-msgid "System"
-msgstr "系统"
 
 msgid "Created by flownexus, not by a user"
 msgstr "由 flownexus 创建，而非用户"
@@ -554,9 +578,6 @@ msgstr "重试…"
 msgid "Installed firmware"
 msgstr "已安装的 Firmware"
 
-msgid "Version"
-msgstr "版本"
-
 msgid "Newest image"
 msgstr "最新 Image"
 
@@ -578,9 +599,6 @@ msgstr "已排队。Package URI 将在 Endpoint 注册时发送。"
 msgid "Queued. The package URI is being sent."
 msgstr "已排队。Package URI 正在发送。"
 
-msgid "Update steps"
-msgstr "更新步骤"
-
 msgid "Target"
 msgstr "目标"
 
@@ -592,12 +610,6 @@ msgstr "开始时间"
 
 msgid "Last change"
 msgstr "最后变更"
-
-msgid "State"
-msgstr "状态"
-
-msgid "Result"
-msgstr "结果"
 
 msgid "Started by"
 msgstr "发起人"
@@ -1594,11 +1606,18 @@ msgstr "DTLS"
 msgid "Unencrypted"
 msgstr "未加密"
 
+msgid "Timeline"
+msgstr "时间线"
+
 msgid "Completed"
 msgstr "已完成"
 
 msgid "Not completed"
 msgstr "未完成"
+
+#, python-format
+msgid "Timeline of the update of %(name)s to %(version)s"
+msgstr "%(name)s 更新到 %(version)s 的时间线"
 
 msgid "Image deleted since"
 msgstr "Image 此后已删除"
@@ -1625,6 +1644,9 @@ msgstr "没有更早的更新"
 
 msgid "Finished, failed, and cancelled updates appear here."
 msgstr "已完成、失败和已取消的更新会显示在此处。"
+
+msgid "Update steps"
+msgstr "更新步骤"
 
 msgid "You"
 msgstr "你"

@@ -16,8 +16,9 @@ Updates: q (endpoint or target), status, fw (target version), period/from/to, so
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 
 from django.db.models import Count, QuerySet
@@ -26,7 +27,7 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 
 from sensordata import services
-from sensordata.models import Endpoint, Firmware, FirmwareUpdate
+from sensordata.models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, Resource
 from sensordata.services import Capability, Principal, UpdateQuery
 from sensordata.versions import normalize_version, version_key
 from ui import states
@@ -44,6 +45,12 @@ STEPS = (
     (FirmwareUpdate.Status.VERIFYING, _("Verifying")),
     (FirmwareUpdate.Status.SUCCEEDED, _("Done")),
 )
+# The step that a 5/0/3 State report proves.
+STATE_STEPS = {
+    1: FirmwareUpdate.Status.DOWNLOADING,
+    2: FirmwareUpdate.Status.DOWNLOADED,
+    3: FirmwareUpdate.Status.UPDATING,
+}
 # 5/0/3 State and 5/0/5 Update Result of LwM2M Object 5.
 STATE_LABELS = {0: _("Idle"), 1: _("Downloading"), 2: _("Downloaded"), 3: _("Updating")}
 RESULT_LABELS = {
@@ -58,20 +65,6 @@ RESULT_LABELS = {
     8: _("Firmware update failed"),
     9: _("Unsupported protocol"),
 }
-
-
-@dataclass(frozen=True)
-class Step:
-    label: str
-    done: bool
-    current: bool
-
-
-def steps(update: FirmwareUpdate) -> list[Step]:
-    """The steps of an active update; PENDING has no current step yet."""
-    keys = [key for key, _ in STEPS]
-    index = keys.index(update.status) if update.status in keys else -1
-    return [Step(label, done=i < index, current=i == index) for i, (_, label) in enumerate(STEPS)]
 
 
 @dataclass(frozen=True)
@@ -91,12 +84,114 @@ def result_code(value: int) -> Code:
 
 
 @dataclass(frozen=True)
+class Step:
+    """A step of an update; at is None if the time is unknown."""
+
+    label: str
+    done: bool
+    current: bool
+    at: datetime | None
+
+
+@dataclass(frozen=True)
+class Message:
+    at: datetime
+    label: str
+    path: str = ""
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Timeline:
+    """Steps and messages of an update; stopped is the state of a failed or cancelled one."""
+
+    steps: list[Step]
+    messages: list[Message]
+    stopped: states.State | None
+
+
+OPERATIONS = ("send_uri_operation", "execute_operation")
+
+
+def _operation_messages(operation: EndpointOperation | None, label: str, path: str):
+    if operation is None:
+        return
+    confirmed = operation.timestamp_confirmed
+    if operation.last_attempt:
+        detail = _("Sent") if confirmed else _("Attempted, not confirmed")
+        yield Message(operation.last_attempt, label, path, detail)
+    if confirmed:
+        yield Message(confirmed, label, path, _("Confirmed"))
+
+
+def timeline(update: FirmwareUpdate, reports: Iterable[Resource]) -> Timeline:
+    """Derive the timeline from the operations of the update and services.update_reports()."""
+    status = FirmwareUpdate.Status
+    write, execute = update.send_uri_operation, update.execute_operation
+    messages = [
+        Message(
+            update.timestamp_created,
+            _("Update started"),
+            detail=update.created_by.get_username() if update.created_by else _("System"),
+        ),
+        *_operation_messages(write, _("Write package URI"), "5/0/1"),
+        *_operation_messages(execute, _("Execute update"), "5/0/2"),
+    ]
+    times = {status.URI_SENT: write.timestamp_confirmed if write else None}
+    executed = execute.last_attempt if execute else None
+    target = normalize_version(update.firmware.version)
+    latest: dict[str, Any] = {}
+    for report in reports:
+        at, value = report.timestamp_created, report.get_value()
+        path = f"{report.resource_type.object_id}/0/{report.resource_type.resource_id}"
+        if path == "5/0/3":
+            label, detail = _("State"), f"{state_code(value).label} ({value})"
+            if value in STATE_STEPS:
+                times.setdefault(STATE_STEPS[value], at)
+        elif path == "5/0/5":
+            label, detail = _("Result"), f"{result_code(value).label} ({value})"
+        else:
+            label, detail = _("Version"), value
+            if executed and at >= executed and normalize_version(value) == target:
+                times.setdefault(status.VERIFYING, at)
+        initial_result = path == "5/0/5" and value == FirmwareUpdate.Result.RESULT_DEFAULT
+        if latest.get(path) != value and not initial_result:
+            messages.append(Message(at, label, path, detail))
+        latest[path] = value
+    if execute:
+        times.setdefault(status.UPDATING, execute.timestamp_confirmed)
+    if update.status == status.SUCCEEDED:
+        times[status.SUCCEEDED] = update.completed_at
+    final = None if update.is_active else states.resolve("update", update.status)
+    if final and update.completed_at:
+        user = update.cancelled_by.get_username() if update.cancelled_by else ""
+        messages.append(Message(update.completed_at, final.label, detail=user))
+
+    keys = [key for key, _ in STEPS]
+    stopped = update.status in (status.FAILED, status.CANCELLED)
+    if stopped:
+        reached = {key for key, at in times.items() if at} | {STATE_STEPS.get(update.state)}
+        index = max((i for i, key in enumerate(keys) if key in reached), default=0)
+    else:
+        index = keys.index(update.status) if update.status in keys else -1
+    return Timeline(
+        steps=[
+            Step(label, i < index, i == index, times.get(key) if i <= index else None)
+            for i, (key, label) in enumerate(STEPS)
+        ],
+        messages=sorted(messages, key=lambda message: message.at),
+        stopped=final if stopped else None,
+    )
+
+
+@dataclass(frozen=True)
 class UpdateRow:
     """A row of an update list; retry marks the newest failed update of its endpoint."""
 
     update: FirmwareUpdate
     result: Code | None
     retry: bool
+    timeline: Timeline
     wait: Wait | None = None
     cancel: bool = False
 
@@ -107,9 +202,14 @@ def _result(update: FirmwareUpdate) -> Code | None:
     return result_code(update.result)
 
 
-def update_rows(updates, retry_id: int | None = None) -> list[UpdateRow]:
+def update_rows(updates, reports, retry_id: int | None = None) -> list[UpdateRow]:
     return [
-        UpdateRow(update=update, result=_result(update), retry=update.pk == retry_id)
+        UpdateRow(
+            update=update,
+            result=_result(update),
+            retry=update.pk == retry_id,
+            timeline=timeline(update, reports[update.pk]),
+        )
         for update in updates
     ]
 
@@ -257,7 +357,9 @@ def update_list(
     period = Period.for_request(request)
     query = update_query(request.GET, period)
     listing = services.query_updates(principal, query, endpoints=endpoints)
+    listing = replace(listing, queryset=listing.queryset.select_related(*OPERATIONS))
     page = cursor_list(request, listing)
+    reports = services.update_reports(principal, page.items)
     pending = [u.endpoint_id for u in page.items if u.status == FirmwareUpdate.Status.PENDING]
     fleet_state = fleet_states(principal, pending)
     rows = [
@@ -268,6 +370,7 @@ def update_list(
             and update.status == FirmwareUpdate.Status.FAILED
             and update.pk == update.newest_id
             and not update.firmware.is_deleted,
+            timeline=timeline(update, reports[update.pk]),
             wait=states.wait_for(fleet_state.get(update.endpoint_id)),
             cancel=can_write and update.is_active,
         )
