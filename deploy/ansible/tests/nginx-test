@@ -361,8 +361,10 @@ if printf '%s\n' "$fw_block" | grep -qF 'http2 on;'; then
     printf '%s\n' "FAIL fw-mtls: HTTP/2 enabled on the firmware host" >&2
     exit 1
 fi
-grep -q '^ssl_session_tickets off;' "$work/fw-mtls.conf" \
-    || { printf '%s\n' "FAIL fw-mtls: TLS session tickets are enabled" >&2; exit 1; }
+for directive in 'ssl_session_tickets off;' 'ssl_session_cache off;'; do
+    grep -q "^$directive" "$work/fw-mtls.conf" \
+        || { printf 'FAIL fw-mtls: missing %s\n' "$directive" >&2; exit 1; }
+done
 expect_fw_mtls e2e-dtls-1 200
 expect_fw_mtls none 400
 expect_fw_mtls untrusted-ca 400

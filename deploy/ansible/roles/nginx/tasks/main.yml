@@ -48,6 +48,7 @@
       - --cert-name={{ flownexus_tls_cert_name }}
       - --domains={{ nginx_tls_names | join(',') }}
   changed_when: true
+  notify: Reload nginx
 
 - name: Create the certbot deploy hook directory
   become: true
