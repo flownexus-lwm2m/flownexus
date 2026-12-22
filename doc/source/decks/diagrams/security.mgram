@@ -1,0 +1,26 @@
+component horizontal
+size medium
+
+package offline col=0 row=0 : Offline & Provisioning {
+  component root col=0 row=0 : Root CA | ECDSA P-256
+  component inter col=0 row=1 : Intermediate CA | signs certs
+  component sign col=0 row=2 : MCUboot key | separate from PKI
+}
+
+node host col=1 row=0 : Production host {
+  component leshan col=0 row=0 : Leshan | DTLS 1.2 + CID
+  component fw col=0 row=1 : Firmware host | mTLS :443
+}
+
+node dev col=2 row=0 : LwM2M device {
+  component key col=0 row=0 : Hardware key | CN = endpoint
+  component boot col=0 row=1 : MCUboot | verifies image
+}
+
+uses root -> inter : signs
+uses inter -> leshan : server certs
+uses inter -> fw
+link leshan -> key : DTLS
+link fw -> key.w : mTLS
+uses inter -> key.s : device cert
+uses sign -> boot : signs image

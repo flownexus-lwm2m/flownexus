@@ -24,7 +24,7 @@
       "id": "s-title",
       "background": "#FFFFFF",
       "transition": "none",
-      "notes": "Overview of the December 2026 flownexus overhaul (v0.3.0 to v0.10.1).",
+      "notes": "Overview of the December 2026 flownexus overhaul (v0.3.0 to v0.13.0).",
       "elements": [
         {
           "id": "accent-bar",
@@ -87,7 +87,7 @@
           "h": 32,
           "rotation": 0,
           "opacity": 1,
-          "html": "v0.3.0 → v0.10.1",
+          "html": "v0.3.0 → v0.13.0",
           "fontSize": 20,
           "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
           "fontWeight": 500,
@@ -298,7 +298,7 @@
       "id": "s-api",
       "background": "#FFFFFF",
       "transition": "none",
-      "notes": "Public device API (P-007, v0.6.0).",
+      "notes": "Public device API (P-007, v0.6.0; FOTA endpoints in v0.11.1).",
       "elements": [
         {
           "id": "accent-bar",
@@ -355,7 +355,7 @@
           "h": 400,
           "rotation": 0,
           "opacity": 1,
-          "html": "• REST API under /api/v1<br>• Tokens per site, read or write<br>• Values, history, events<br>• Queue write and execute<br>• OpenAPI reference included",
+          "html": "• REST API under /api/v1<br>• Tokens per site, read or write<br>• Values, history, events<br>• Commands and FOTA updates<br>• OpenAPI reference included",
           "fontSize": 24,
           "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
           "fontWeight": 400,
@@ -700,6 +700,90 @@
       ]
     },
     {
+      "id": "s-security",
+      "background": "#FFFFFF",
+      "transition": "none",
+      "notes": "Device PKI, DTLS 1.2 + CID, and firmware mTLS (P-005, v0.13.0). Root CA, Intermediate CA, and MCUboot signing keys never reside on the production host (HSM-ready).",
+      "elements": [
+        {
+          "id": "accent-bar",
+          "type": "shape",
+          "shape": "rect",
+          "x": 96,
+          "y": 72,
+          "w": 48,
+          "h": 6,
+          "rotation": 0,
+          "opacity": 1,
+          "fill": "#F59D18",
+          "stroke": "transparent",
+          "strokeWidth": 0,
+          "radius": 3
+        },
+        {
+          "id": "title",
+          "type": "text",
+          "x": 96,
+          "y": 92,
+          "w": 1088,
+          "h": 64,
+          "rotation": 0,
+          "opacity": 1,
+          "html": "Device and firmware security",
+          "fontSize": 44,
+          "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
+          "fontWeight": 600,
+          "color": "#252422",
+          "align": "left",
+          "valign": "top",
+          "lineHeight": 1.25,
+          "letterSpacing": -0.5
+        },
+        {
+          "id": "logo",
+          "type": "image",
+          "x": 1064,
+          "y": 652,
+          "w": 120,
+          "h": 28,
+          "rotation": 0,
+          "opacity": 1,
+          "src": "asset:logo",
+          "fit": "contain"
+        },
+        {
+          "id": "body",
+          "type": "text",
+          "x": 96,
+          "y": 208,
+          "w": 424,
+          "h": 400,
+          "rotation": 0,
+          "opacity": 1,
+          "html": "• Two-tier PKI per deployment<br>• On-device keys signed via CSR<br>• DTLS 1.2 + CID, CN = endpoint<br>• Plaintext downgrade blocked<br>• Firmware over mTLS (same cert)<br>• Separate offline MCUboot key",
+          "fontSize": 24,
+          "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
+          "fontWeight": 400,
+          "color": "#656361",
+          "align": "left",
+          "valign": "top",
+          "lineHeight": 1.75
+        },
+        {
+          "id": "visual",
+          "type": "image",
+          "x": 544,
+          "y": 192,
+          "w": 640,
+          "h": 432,
+          "rotation": 0,
+          "opacity": 1,
+          "src": "asset:d-security",
+          "fit": "contain"
+        }
+      ]
+    },
+    {
       "id": "s-logs",
       "background": "#FFFFFF",
       "transition": "none",
@@ -844,7 +928,7 @@
           "h": 400,
           "rotation": 0,
           "opacity": 1,
-          "html": "• Every change tested automatically<br>• Real Zephyr firmware in tests<br>• FOTA tested in simulation<br>• Release tag builds and deploys<br>• 26 releases in two weeks,<br>&nbsp;&nbsp;no major stability bugs",
+          "html": "• Every change tested automatically<br>• Real Zephyr firmware in tests<br>• FOTA tested in simulation<br>• Release tag builds and deploys<br>• 30 releases in three weeks,<br>&nbsp;&nbsp;no major stability bugs",
           "fontSize": 24,
           "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
           "fontWeight": 400,
@@ -1114,7 +1198,7 @@
       "id": "s-next",
       "background": "#FFFFFF",
       "transition": "none",
-      "notes": "Closing slide with demo/docs links and open roadmap plans: P-005 (security/DTLS), P-034 (Thingy:91 waterlevel field readiness), P-015 (device observability), P-026 (fleet alerts), P-020/P-031/P-035 (SSE, Observe, on-demand Read).",
+      "notes": "Closing slide with demo/docs links and open roadmap plans: P-015 (device observability), P-026 (fleet alerts), P-020/P-031/P-035 (SSE, Observe, on-demand Read).",
       "elements": [
         {
           "id": "accent-bar",
@@ -1240,7 +1324,7 @@
           "h": 332,
           "rotation": 0,
           "opacity": 1,
-          "html": "• Production security: device PKI &amp; DTLS<br>• Thingy:91 field readiness &amp; low power<br>• Device observability (logs, coredumps)<br>• Fleet alerts &amp; notifications<br>• LwM2M Observe, Read &amp; SSE events",
+          "html": "• Device observability (logs, coredumps)<br>• Fleet alerts &amp; notifications<br>• LwM2M Observe, Read &amp; SSE events",
           "fontSize": 22,
           "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
           "fontWeight": 400,
@@ -1257,6 +1341,7 @@
     "logo": "_static/flownexus_logo_dark.svg",
     "shot-overview": "_static/fleet_ui/overview.webp",
     "d-timescaledb": "decks/diagrams/timescaledb.mgram",
+    "d-security": "decks/diagrams/security.mgram",
     "d-logging": "decks/diagrams/logging.mgram",
     "shot-waterlevel": "_static/customer_apps/waterlevel_overview.webp",
     "shot-api-tokens": "decks/images/api_tokens.webp"
