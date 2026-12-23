@@ -436,10 +436,6 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
   .fnx-fota-steps .step-item.active .fnx-step-label { white-space: nowrap; }
   .fnx-step-time { display: none; }
 }
-@media (max-width: 575.98px) {
-  .fnx-update-log { grid-template-columns: max-content 1fr; }
-  .fnx-update-log li > :last-child { grid-column: 2; }
-}
 .fnx-fota-steps.fnx-steps-pending .step-item { color: var(--tblr-secondary-color); }
 .fnx-fota-steps.fnx-steps-pending .step-item::before, .fnx-fota-steps.fnx-steps-pending .step-item::after { background: var(--tblr-steps-inactive-color); }
 
@@ -449,6 +445,10 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-update-log { display: grid; grid-template-columns: max-content max-content 1fr; gap: .25rem 1.5rem; margin: 0; padding: 0; font-size: .8125rem; list-style: none; }
 .fnx-update-log li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .fnx-update-log span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 575.98px) {
+  .fnx-update-log { grid-template-columns: max-content 1fr; }
+  .fnx-update-log li > :last-child { grid-column: 2; }
+}
 
 /* LwM2M tables: one table, a tbody per object with a toggle row, so columns align across objects. */
 .fnx-raw-table { table-layout: fixed; min-width: 52rem; }
