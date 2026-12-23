@@ -427,6 +427,11 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "static_collect"
 STATICFILES_DIRS = [BASE_DIR / "staticfiles"]
+# Hashed file names with DEBUG=False: nginx lets browsers cache /static/ for days.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"},
+}
 WHITENOISE_USE_FINDERS = DEBUG
 
 LOGIN_REDIRECT_URL = "/"

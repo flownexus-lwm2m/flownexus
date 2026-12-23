@@ -48,3 +48,9 @@ MIDDLEWARE = [
     for m in MIDDLEWARE  # noqa: F405
     if m != "whitenoise.middleware.WhiteNoiseMiddleware"
 ]
+
+# Tests run without collectstatic, so there is no manifest of hashed names
+STORAGES = {
+    **STORAGES,  # noqa: F405
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
