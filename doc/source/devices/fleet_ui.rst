@@ -116,7 +116,7 @@ The tabs are:
   the mean (booleans: the last value) per time bucket.
 
 .. figure:: /_static/fleet_ui/lwm2m.webp
-   :alt: LwM2M tab with the resources of object 3 and Write and Execute buttons
+   :alt: LwM2M tab with the resources of objects 1 and 3 and Write and Execute buttons
 
    LwM2M tab, current values
 
