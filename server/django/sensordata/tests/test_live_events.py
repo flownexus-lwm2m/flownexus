@@ -9,19 +9,21 @@ import contextlib
 import gc
 import json
 import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import redis
-from asgiref.sync import async_to_sync, sync_to_async
+from asgiref.current_thread_executor import CurrentThreadExecutor
+from asgiref.sync import ThreadSensitiveContext, async_to_sync, sync_to_async
 from django.conf import settings
 from django.core.handlers.asgi import ASGIHandler
 from django.core.management import call_command
 from django.db import connections, transaction
+from django.db.backends.postgresql.base import DatabaseWrapper
 from django.test import AsyncClient, Client
 from django.urls import reverse
 
-from core import events, sse
+from core import events, middleware, sse
 from core.db import release_db_connections
 from sensordata.factories import (
     EndpointFactory,
@@ -713,7 +715,7 @@ def test_stream_releases_db_and_unsubscribes_on_disconnect(admin_user, monkeypat
         release_db_connections()
         connection_states.append(is_open())
 
-    monkeypatch.setattr(sse, "release_db_connections", release_spy)
+    monkeypatch.setattr(middleware, "release_db_connections", release_spy)
     scope = _events_scope(admin_user)
 
     async def run():
@@ -736,6 +738,78 @@ def test_stream_releases_db_and_unsubscribes_on_disconnect(admin_user, monkeypat
     assert connection_states == [True, False]
     assert "site.7.data" not in events._hub._subscribers
     assert not sse._open_streams
+
+
+@pytest.fixture
+def opened_connections(monkeypatch):
+    opened = []
+    connect = DatabaseWrapper.get_new_connection
+
+    def spy(self, *args):
+        opened.append(self)
+        return connect(self, *args)
+
+    monkeypatch.setattr(DatabaseWrapper, "get_new_connection", spy)
+    return opened
+
+
+@pytest.mark.django_db(transaction=True)
+def test_disconnect_while_response_unwinds_releases_db(admin_user, monkeypatch, opened_connections):
+    scope = _events_scope(admin_user)
+    opened_connections.clear()
+    run_until_future = CurrentThreadExecutor.run_until_future
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        disconnect = asyncio.Event()
+
+        def unwind_slowly(self, future):
+            run_until_future(self, future)
+            loop.call_soon_threadsafe(disconnect.set)
+            time.sleep(0.1)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(CurrentThreadExecutor, "run_until_future", unwind_slowly)
+            with contextlib.suppress(RuntimeError):
+                await _serve(scope, AsyncMock(), disconnect)
+
+    asyncio.run(run())
+    assert opened_connections
+    assert all(conn.connection is None for conn in opened_connections)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("path", "last_message"),
+    [("/events/", "http.response.start"), ("/fleet/endpoints.csv", "http.response.body")],
+)
+def test_request_in_context_of_finished_request_releases_db(
+    admin_user, opened_connections, path, last_message
+):
+    """uvicorn can start a keep-alive request in the context of the previous one."""
+    EndpointFactory()
+    scope = _events_scope(admin_user) | {"path": path, "raw_path": path.encode()}
+    opened_connections.clear()
+
+    async def run():
+        started, previous_finished, disconnect = (asyncio.Event() for _ in range(3))
+
+        async def send(message):
+            if message["type"] != last_message:
+                return
+            started.set()
+            await previous_finished.wait()
+            disconnect.set()
+
+        async with ThreadSensitiveContext():
+            request = asyncio.ensure_future(_serve(scope, send, disconnect))
+            await started.wait()
+        previous_finished.set()
+        await request
+
+    asyncio.run(run())
+    assert opened_connections
+    assert all(conn.connection is None for conn in opened_connections)
 
 
 async def _noop():

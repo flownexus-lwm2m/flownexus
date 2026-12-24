@@ -8,7 +8,6 @@ import asyncio
 import json
 import random
 
-from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
 from django.http import (
@@ -20,7 +19,6 @@ from django.http import (
 from django.views.decorators.http import require_GET
 
 from core import events
-from core.db import release_db_connections
 from sensordata.models import SiteMembership
 
 HEARTBEAT_SECONDS = 15.0
@@ -72,7 +70,6 @@ async def _stream(topics: list[str]):
     global _open_streams
     _open_streams += 1
     try:
-        await sync_to_async(release_db_connections)()
         loop = asyncio.get_running_loop()
         end = loop.time() + settings.EVENTS_STREAM_MAX_SECONDS * random.uniform(0.9, 1.1)
         async with events.subscribe(topics) as subscription:

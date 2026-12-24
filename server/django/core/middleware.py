@@ -10,6 +10,7 @@ import time
 
 from django.utils import translation
 
+from core.db import release_db_connections
 from core.logging import (
     actor_from_user,
     client_ip,
@@ -21,6 +22,23 @@ from core.logging import (
 from sensordata.models import Site, SiteMembership, UserProfile
 
 log = get_logger("core.request_logging")
+
+
+class DbConnectionMiddleware:
+    """Return DB connections to the pool in the thread that opened them.
+
+    Django does this on request_finished, which can be skipped or run in another
+    thread after a client disconnect or on a reused keep-alive connection.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        try:
+            return self.get_response(request)
+        finally:
+            release_db_connections()
 
 
 class RequestLoggingMiddleware:

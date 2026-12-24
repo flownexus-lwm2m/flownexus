@@ -19,6 +19,7 @@ from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
+from core.db import release_db_connections
 from sensordata import services
 from sensordata.pagination import Listing
 from sensordata.services import Principal
@@ -180,21 +181,24 @@ class _Echo:
 def _csv_lines(endpoints):
     writer = csv.writer(_Echo())
     yield "\ufeff" + writer.writerow(CSV_HEADER)
-    for endpoint in endpoints.iterator(chunk_size=500):
-        fota = endpoint_fota(endpoint)
-        last_seen = endpoint.last_seen_at
-        yield writer.writerow(
-            csv_cell(value)
-            for value in (
-                endpoint.endpoint,
-                endpoint.site.name if endpoint.site else "",
-                endpoint.fleet_state,
-                endpoint.firmware_version,
-                fota.key if fota else "",
-                endpoint.binding_mode,
-                last_seen.astimezone(UTC).isoformat() if last_seen else "",
+    try:
+        for endpoint in endpoints.iterator(chunk_size=500):
+            fota = endpoint_fota(endpoint)
+            last_seen = endpoint.last_seen_at
+            yield writer.writerow(
+                csv_cell(value)
+                for value in (
+                    endpoint.endpoint,
+                    endpoint.site.name if endpoint.site else "",
+                    endpoint.fleet_state,
+                    endpoint.firmware_version,
+                    fota.key if fota else "",
+                    endpoint.binding_mode,
+                    last_seen.astimezone(UTC).isoformat() if last_seen else "",
+                )
             )
-        )
+    finally:
+        release_db_connections()
 
 
 @require_http_methods(["GET", "POST"])
