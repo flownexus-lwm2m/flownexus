@@ -92,21 +92,25 @@ openapi_specs = {
         "Interactive ReDoc reference for the flownexus internal Django OpenAPI "
         "schema, covering ingest, device operations, and fleet management routes.",
         "../build/generated/openapi-schema.yaml",
+        [{"url": "http://127.0.0.1:8000", "description": "Host-local Django ingest endpoint"}],
     ),
     "reference/public_api_redoc": (
         "Public Device API",
         "Interactive ReDoc reference for the flownexus public device API, covering "
         "endpoints, values, history, firmware updates, and LwM2M operations.",
         "../build/generated/openapi-public-schema.yaml",
+        [{"url": "https://dashboard.example.com", "description": "flownexus dashboard"}],
     ),
 }
 redoc_uri = "../_static/vendor/redoc/redoc.standalone.js"
 
 
 def redoc_pages(app):
-    for page, (title, description, path) in openapi_specs.items():
+    for page, (title, description, path, servers) in openapi_specs.items():
         with open(os.path.join(app.confdir, path), encoding="utf-8") as f:
-            spec = json.dumps(yaml.safe_load(f)).replace("</", "<\\/")
+            schema = yaml.safe_load(f)
+        schema.setdefault("servers", servers)
+        spec = json.dumps(schema).replace("</", "<\\/")
         context = {
             "spec": spec,
             "redoc_uri": redoc_uri,

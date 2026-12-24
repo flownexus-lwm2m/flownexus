@@ -29,9 +29,9 @@ flownexus constructs the ``5/0/1`` Package URI from ``MEDIA_URL`` (default
 ``/binaries/``) and ``FIRMWARE_BASE_URL`` (see :ref:`ref-config-env`):
 
 - **Absolute URI (production default):** When ``FIRMWARE_BASE_URL`` is set (for
-  example ``https://fw.flownexus.org`` via Ansible, or
+  example ``https://fw.example.com`` via Ansible, or
   ``http://127.0.0.1:<port>`` in End-to-End (E2E) tests), Django sends an
-  absolute URI such as ``https://fw.flownexus.org/binaries/v1.2.0.bin``. The
+  absolute URI such as ``https://fw.example.com/binaries/v1.2.0.bin``. The
   dashboard serves its own download links to logged-in users.
 - **Relative URI (legacy firmware):** When ``FIRMWARE_BASE_URL`` is empty (set
   ``FLOWNEXUS_FIRMWARE_RELATIVE_URI=true`` in GitHub variables; also the

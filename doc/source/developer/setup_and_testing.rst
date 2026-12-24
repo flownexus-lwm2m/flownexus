@@ -303,7 +303,7 @@ Both ``native_sim`` and Renode nodes register against Leshan over UDP port 5683
    supports plain ``http://`` without DNS or TLS. End-to-end Renode MCUboot
    FOTA works against a local stack with
    ``FIRMWARE_BASE_URL=http://192.0.2.2:8000``; against an HTTPS deployment
-   (``fw.flownexus.org``), Renode nodes still exercise LwM2M registration,
+   (``fw.example.com``), Renode nodes still exercise LwM2M registration,
    telemetry, and operations, while FOTA download requires a local HTTP server.
 
 .. _dev-release-flow:
