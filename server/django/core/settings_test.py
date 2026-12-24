@@ -10,9 +10,15 @@ These settings are optimized for test execution speed while maintaining
 correctness. They should NOT be used in production.
 """
 
+from tempfile import TemporaryDirectory
+
 from .settings import *  # noqa: F403
 
 LESHAN_TOKEN = "test-leshan-token"
+
+# Keep uploaded firmware out of the source tree
+_media_dir = TemporaryDirectory(prefix="flownexus_test_media_")
+MEDIA_ROOT = _media_dir.name
 
 # Disable backend pooling in unit tests so pytest-xdist workers do not keep
 # idle pool threads attached to test databases during teardown.
