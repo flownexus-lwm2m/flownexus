@@ -32,8 +32,10 @@
     {% if metric_filter %}<a class="badge fnx-chip fnx-chip-link fnx-filter-chip" href="{{ metric_reset_url }}" title="{% translate 'Remove this filter' %}">{{ metric_filter }} {% icon "x" %}</a>{% endif %}
     <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
     {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
-    <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=result_count count total=counts.total %}{{ shown }} of {{ total }} endpoint{% plural %}{{ shown }} of {{ total }} endpoints{% endblocktranslate %}{% else %}{% blocktranslate count total=counts.total %}{{ total }} endpoint{% plural %}{{ total }} endpoints{% endblocktranslate %}{% endif %}</span>
-    <a class="btn fnx-export" href="{{ export_url }}" download title="{% blocktranslate count total=result_count %}Export the {{ total }} endpoint in this list as CSV{% plural %}Export the {{ total }} endpoints in this list as CSV{% endblocktranslate %}">{% icon "download" %}{% translate "Export CSV" %}</a>
+    <div class="fnx-filterbar-end">
+      <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=result_count count total=counts.total %}{{ shown }} of {{ total }} endpoint{% plural %}{{ shown }} of {{ total }} endpoints{% endblocktranslate %}{% else %}{% blocktranslate count total=counts.total %}{{ total }} endpoint{% plural %}{{ total }} endpoints{% endblocktranslate %}{% endif %}</span>
+      <a class="btn fnx-export" href="{{ export_url }}" download title="{% blocktranslate count total=result_count %}Export the {{ total }} endpoint in this list as CSV{% plural %}Export the {{ total }} endpoints in this list as CSV{% endblocktranslate %}">{% icon "download" %}{% translate "Export CSV" %}</a>
+    </div>
   </form>
   <div id="ep-list">{% include "fleet/partials/endpoint_list.html" %}</div>
 </div>

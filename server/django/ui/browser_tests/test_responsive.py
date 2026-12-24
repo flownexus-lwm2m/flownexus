@@ -192,6 +192,16 @@ def test_fleet_page_no_horizontal_overflow(
     assert console_errors == []
 
 
+def test_wrapped_filter_bar_keeps_the_action_next_to_the_count(page, live_server, fleet_pages):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(f"{live_server.url}{reverse('fleet:firmware-updates')}?status=succeeded")
+    wait_for_settled(page, quiet_ms=LAYOUT_QUIET_MS)
+    count = page.locator(".fnx-filterbar .fnx-result-count").bounding_box()
+    action = page.locator(".fnx-filterbar .fnx-export").bounding_box()
+    assert action["y"] <= count["y"] < action["y"] + action["height"]
+    assert action["x"] > count["x"]
+
+
 @pytest.mark.parametrize("viewport", VIEWPORTS)
 def test_operations_endpoint_name_stays_in_its_column(
     page, console_errors, live_server, fleet_pages, viewport

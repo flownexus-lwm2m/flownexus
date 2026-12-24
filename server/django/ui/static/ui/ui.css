@@ -288,6 +288,7 @@ a:not([class]):hover, .btn-link:hover { color: var(--fnx-link-hover-text); text-
 .fnx-filterbar .input-icon { flex: 1 1 14rem; max-width: 20rem; }
 .fnx-filterbar .form-select { width: auto; min-width: 9rem; }
 .fnx-filterbar .fnx-result-count { margin-inline-start: auto; font-size: .8125rem; color: var(--tblr-secondary-color); white-space: nowrap; }
+.fnx-filterbar-end { display: flex; align-items: center; gap: .5rem; margin-inline-start: auto; }
 .fnx-export { gap: .35rem; white-space: nowrap; }
 .fnx-export .icon { margin: 0; }
 @media (max-width: 767.98px) {
@@ -297,6 +298,7 @@ a:not([class]):hover, .btn-link:hover { color: var(--fnx-link-hover-text); text-
   .fnx-filterbar .form-select { width: 100%; min-width: 0; padding-inline-end: 1.75rem; background-position: right .5rem center; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
   .fnx-filterbar .fnx-filter-reset { justify-self: start; }
   .fnx-filterbar .fnx-filter-wide { grid-column: 1 / -1; }
+  .fnx-filterbar-end { display: contents; }
   .fnx-filterbar .fnx-result-count { justify-self: start; align-self: center; }
   .fnx-filterbar .fnx-export { justify-self: end; max-width: 100%; white-space: normal; text-align: start; }
 }

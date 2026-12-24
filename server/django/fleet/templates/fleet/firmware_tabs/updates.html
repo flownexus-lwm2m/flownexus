@@ -32,8 +32,10 @@
     {% include "ui/partials/period_filter.html" with period=updates.period %}
     <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
     {% if updates.filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{{ updates.reset_url }}">{% translate "Reset filters" %}</a>{% endif %}
-    <span class="fnx-result-count" aria-live="polite">{% blocktranslate count total=updates.count %}{{ total }} update{% plural %}{{ total }} updates{% endblocktranslate %}</span>
-    {% if start and has_endpoints %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog">{% icon "refresh" %}{% translate "Start update…" %}</button>{% endif %}
+    <div class="fnx-filterbar-end">
+      <span class="fnx-result-count" aria-live="polite">{% blocktranslate count total=updates.count %}{{ total }} update{% plural %}{{ total }} updates{% endblocktranslate %}</span>
+      {% if start and has_endpoints %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#fleet-start-dialog">{% icon "refresh" %}{% translate "Start update…" %}</button>{% endif %}
+    </div>
   </form>
   <div id="update-list">
     {% if updates.rows or updates.filtered %}

@@ -28,8 +28,10 @@
     </select>
     <noscript><button type="submit" class="btn">{% translate "Apply" %}</button></noscript>
     {% if filtered %}<a class="btn btn-link px-2 fnx-filter-reset" href="{% url 'fleet:settings' %}">{% translate "Reset filters" %}</a>{% endif %}
-    <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=rows|length count total=total %}{{ shown }} of {{ total }} member{% plural %}{{ shown }} of {{ total }} members{% endblocktranslate %}{% else %}{% blocktranslate count total=total %}{{ total }} member{% plural %}{{ total }} members{% endblocktranslate %}{% endif %}</span>
-    {% if writable %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#st-member-dialog">{% icon "user-plus" %}{% translate "Add member…" %}</button>{% endif %}
+    <div class="fnx-filterbar-end">
+      <span class="fnx-result-count" aria-live="polite">{% if filtered %}{% blocktranslate with shown=rows|length count total=total %}{{ shown }} of {{ total }} member{% plural %}{{ shown }} of {{ total }} members{% endblocktranslate %}{% else %}{% blocktranslate count total=total %}{{ total }} member{% plural %}{{ total }} members{% endblocktranslate %}{% endif %}</span>
+      {% if writable %}<button type="button" class="btn btn-primary fnx-export" data-bs-toggle="modal" data-bs-target="#st-member-dialog">{% icon "user-plus" %}{% translate "Add member…" %}</button>{% endif %}
+    </div>
   </form>
   <div class="table-responsive">
     <table class="table table-vcenter card-table fnx-table">
