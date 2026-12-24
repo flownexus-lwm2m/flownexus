@@ -38,6 +38,7 @@ valkey_started = False
 observability_started = False
 observability_log_dir: Path | None = None
 customer_models_dir: Path | None = None
+media_dir: Path | None = None
 timescaledb_container: str | None = None
 container_runtime: str | None = None
 compose_cmd: list[str] | None = None
@@ -311,8 +312,9 @@ def shutdown(signum=None, frame=None):
             stderr=subprocess.DEVNULL,
         )
 
-    if customer_models_dir is not None:
-        shutil.rmtree(customer_models_dir, ignore_errors=True)
+    for temp_path in (customer_models_dir, media_dir):
+        if temp_path is not None:
+            shutil.rmtree(temp_path, ignore_errors=True)
 
     if timescaledb_container and container_runtime:
         subprocess.run(
@@ -430,14 +432,14 @@ def wait_for_victorialogs():
 
 def main():
     global valkey_started, observability_started, observability_log_dir
-    global customer_models_dir, compose_cmd
+    global customer_models_dir, media_dir, compose_cmd
 
     parser = argparse.ArgumentParser(description="Run the flownexus mock environment")
     parser.add_argument("--scenario", default="default", help="Scenario config name")
     parser.add_argument(
         "--fresh",
         action="store_true",
-        help="Run TimescaleDB on tmpfs for a clean database",
+        help="Run TimescaleDB on tmpfs and keep media files in a temporary directory",
     )
     parser.add_argument(
         "--no-observability",
@@ -475,6 +477,9 @@ def main():
     if customer_apps:
         customer_models_dir = prepare_customer_models(customer_apps, args.scenario, temp_dir)
         env["FLOWNEXUS_LWM2M_MODELS_DIR"] = str(customer_models_dir)
+    if args.fresh and "MEDIA_ROOT" not in env:
+        media_dir = Path(tempfile.mkdtemp(prefix="flownexus_mock_media_"))
+        env["MEDIA_ROOT"] = str(media_dir)
     quiet = not args.verbose
 
     django_log_path = None
