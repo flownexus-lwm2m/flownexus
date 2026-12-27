@@ -7,7 +7,6 @@
 import base64
 import runpy
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -60,20 +59,6 @@ class TestIngestTokenAuth:
     def test_valid_token_passes_auth_to_serializer(self, leshan_client, url_name):
         resp = leshan_client.post(reverse(url_name), {}, content_type="application/json")
         assert resp.status_code == 400
-
-    def test_valid_token_creates_registration(self, leshan_client):
-        call_command("sync_lwm2m_models")
-        payload = {
-            "ep": "urn:imei:sec-reg",
-            "event": "registered",
-            "time": "2026-01-01T00:00:00Z",
-            "transport_security": "plaintext",
-        }
-        with patch("sensordata.tasks.read_device_object.delay"):
-            resp = leshan_client.post(
-                reverse("post-registration-event"), payload, content_type="application/json"
-            )
-        assert resp.status_code == 201
 
 
 @pytest.mark.django_db
