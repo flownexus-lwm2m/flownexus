@@ -79,9 +79,19 @@ assert resp.status_code == want, f"{method} {url}: got {resp.status_code}, expec
 ' "$1" "$2" "$3"
 }
 
+run_container() {
+    # Podman defaults to journald, which rate-limits under parallel test runs
+    # and can drop startup logs checked below.
+    if [ "$runtime" = podman ]; then
+        "$runtime" run -d --log-driver=k8s-file "$@" > /dev/null
+    else
+        "$runtime" run -d "$@" > /dev/null
+    fi
+}
+
 "$runtime" network create "$network" > /dev/null
 
-"$runtime" run -d --name "$timescaledb" --network "$network" \
+run_container --name "$timescaledb" --network "$network" \
     --shm-size=256m \
     --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=512m \
     -e POSTGRES_DB=flownexus \
@@ -105,7 +115,7 @@ assert resp.status_code == want, f"{method} {url}: got {resp.status_code}, expec
     -c max_parallel_workers=1 \
     -c timescaledb.max_background_workers=6 \
     -c timescaledb.telemetry_level=off \
-    -c log_min_duration_statement=1000 > /dev/null
+    -c log_min_duration_statement=1000
 
 printf '%s\n' "Waiting for TimescaleDB..."
 elapsed=0
@@ -122,16 +132,16 @@ until "$runtime" exec "$timescaledb" pg_isready -h 127.0.0.1 -U flownexus -d flo
     sleep 1
 done
 
-"$runtime" run -d --name "$valkey" --network "$network" "$valkey_image" > /dev/null
-"$runtime" run -d --name "$leshan" --network "$network" \
+run_container --name "$valkey" --network "$network" "$valkey_image"
+run_container --name "$leshan" --network "$network" \
     -e DATA_SENDER_URI="http://$django:8000" \
     -e FLOWNEXUS_LESHAN_TOKEN="$leshan_token" \
     -v "$repo_root/devtools/test-pki/server:/etc/flownexus/pki:ro,z" \
-    "$leshan_image" > /dev/null
+    "$leshan_image"
 django_run() {
     name="$1"
     shift
-    "$runtime" run -d --name "$name" --network "$network" \
+    run_container --name "$name" --network "$network" \
         --tmpfs /var/www/flownexus/binaries:rw,noexec,nosuid,mode=1777 \
         -e LESHAN_URI="http://$leshan:8080" \
         -e CELERY_BROKER_URL="redis://$valkey:6379/0" \
@@ -147,7 +157,7 @@ django_run() {
         -e DJANGO_SECRET_KEY=image-smoke-test \
         -e DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1 \
         -e FLOWNEXUS_LESHAN_TOKEN="$leshan_token" \
-        "$django_image" "$@" > /dev/null
+        "$django_image" "$@"
 }
 
 django_run "$django" migrate web
