@@ -43,16 +43,6 @@
     "license": "LICENSE"
   },
   {
-    "package": "vanilla-calendar-pro",
-    "version": "3.4.3",
-    "integrity": "sha512-OoaZ/gsNlX7Ldv8kDrHRgiMvepPlaC10O5IZys5UWjxYJSJ0l7ouHlxkCKwSvQFZa7iNtcWlMGRVb4hL6jveew==",
-    "dir": "vanilla-calendar-pro",
-    "files": [
-      "index.js"
-    ],
-    "license": "LICENSE"
-  },
-  {
     "package": "@tabler/icons",
     "version": "3.57.0",
     "integrity": "sha512-hopwQR9//iYIT/f6eyoDuXRkE2T9HuaX7EnAWytzEXlzCDll4OC676pPLiUsnNwg0WuLO1YHPvkUlDZ3wwE3Ow==",
