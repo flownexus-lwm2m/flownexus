@@ -22,6 +22,16 @@ urlpatterns = [
     re_path(rf"^endpoints/{NAME}/reboot/$", views.endpoint_reboot, name="endpoint-reboot"),
     re_path(rf"^endpoints/{NAME}/lwm2m/write/$", views.endpoint_write, name="endpoint-write"),
     re_path(rf"^endpoints/{NAME}/lwm2m/execute/$", views.endpoint_execute, name="endpoint-execute"),
+    re_path(
+        rf"^endpoints/{NAME}/observations/create/$",
+        views.observation_create,
+        name="observation-create",
+    ),
+    re_path(
+        rf"^endpoints/{NAME}/observations/cancel/$",
+        views.observation_cancel,
+        name="observation-cancel",
+    ),
     re_path(rf"^endpoints/{NAME}/(?P<tab>{TAB_PATTERN})/$", views.endpoint, name="endpoint-tab"),
     path("firmware/", views.firmware, name="firmware"),
     path("firmware/upload/", views.firmware_upload, name="firmware-upload"),

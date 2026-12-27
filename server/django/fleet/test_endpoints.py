@@ -446,7 +446,15 @@ class TestEndpointDetail:
         assert response.status_code == 200
         assert '<li class="breadcrumb-item"><a href="/fleet/endpoints/">Endpoints</a></li>' in html
         assert "Depot" in html and "v1.2.3" in html
-        for tab in ("lwm2m", "operations", "firmware", "config", "logs", "coredumps"):
+        for tab in (
+            "lwm2m",
+            "observations",
+            "operations",
+            "firmware",
+            "config",
+            "logs",
+            "coredumps",
+        ):
             assert f'href="{detail("online-a", tab)}"' in html
         assert re.search(r'href="/fleet/endpoints/online-a/" aria-current="page"', html)
         assert html.count('class="fnx-tab-soon"') == 3

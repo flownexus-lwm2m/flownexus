@@ -1,0 +1,52 @@
+{% load i18n ui %}{# Observe and Cancel dialogs of the Observations tab. A rejected request renders its input and errors in observe_fields and opens the Observe dialog. #}
+<div class="modal modal-blur fade" id="fleet-observe-dialog" tabindex="-1" aria-labelledby="fleet-observe-title" aria-hidden="true"{% if observe_rejected %} data-ui-open{% endif %}>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:observation-create' endpoint.endpoint %}">
+      {% csrf_token %}
+      <div class="modal-header">
+        <h2 class="modal-title" id="fleet-observe-title">{% translate "Observe a path" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          {% for field in observe_fields %}
+          <div class="{% if field.name == 'path' %}col-12{% else %}col-sm-6{% endif %}">
+            <label class="form-label" for="fleet-observe-{{ field.name }}">{{ field.label }}{% if field.name != "path" %} <span class="fnx-path">{{ field.name }}</span>{% endif %}</label>
+            <input class="form-control{% if field.error %} is-invalid{% endif %}" id="fleet-observe-{{ field.name }}" name="{{ field.name }}" value="{{ field.value }}" autocomplete="off"{% if field.name == "path" %} required{% else %} type="number" step="{{ field.step }}"{% endif %}{% if field.error %} aria-invalid="true"{% endif %} aria-describedby="fleet-observe-{{ field.name }}-error fleet-observe-{{ field.name }}-hint">
+            <div class="invalid-feedback" id="fleet-observe-{{ field.name }}-error">{{ field.error }}</div>
+            <div class="form-hint" id="fleet-observe-{{ field.name }}-hint">{{ field.hint }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% if wait == "wakeup" %}
+        <div class="fnx-callout fnx-tone-sleeping mt-3 mb-0">{% icon "zzz" %}<div class="fnx-callout-body">{% translate "The endpoint is sleeping. The observation starts at its next wake-up." %}</div></div>
+        {% elif wait == "registration" %}
+        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is offline. The observation starts when it registers." %}</div></div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% icon "activity" %}{% translate "Observe" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal modal-blur fade" id="fleet-unobserve-dialog" tabindex="-1" aria-labelledby="fleet-unobserve-title" aria-hidden="true" data-fleet-fill>
+  <div class="modal-dialog modal-sm modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:observation-cancel' endpoint.endpoint %}">
+      {% csrf_token %}
+      <input type="hidden" name="observation" data-fleet-field="observation">
+      <div class="modal-header">
+        <h2 class="modal-title" id="fleet-unobserve-title">{% translate "Cancel the observation?" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">{% blocktranslate %}The endpoint no longer reports changes of <span class="fnx-code" data-fleet-text="observed"></span>. Stored values are kept.{% endblocktranslate %}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Keep observation" %}</button>
+        <button type="submit" class="btn btn-danger">{% icon "x" %}{% translate "Cancel observation" %}</button>
+      </div>
+    </form>
+  </div>
+</div>

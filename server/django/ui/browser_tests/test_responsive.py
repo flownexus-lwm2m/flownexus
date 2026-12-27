@@ -54,6 +54,7 @@ PAGES = [
     pytest.param("fleet:endpoint-tab", ["alpha", "firmware"], id="endpoint-firmware"),
     pytest.param("fleet:endpoint-tab", ["alpha", "operations"], id="endpoint-operations"),
     pytest.param("fleet:endpoint-tab", ["alpha", "lwm2m"], id="endpoint-lwm2m"),
+    pytest.param("fleet:endpoint-tab", ["alpha", "observations"], id="endpoint-observations"),
     pytest.param("fleet:endpoint-tab", ["alpha", "config"], id="endpoint-config"),
     pytest.param("fleet:firmware", None, id="firmware-images"),
     pytest.param("fleet:firmware-updates", None, id="firmware-updates"),

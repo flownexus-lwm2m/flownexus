@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 10:19+0000\n"
+"POT-Creation-Date: 2026-12-27 13:21+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -649,6 +649,42 @@ msgstr "它不存在，或属于你无法查看的站点。"
 msgid "Back to endpoints"
 msgstr "返回 Endpoints"
 
+msgid "Observations"
+msgstr "Observation"
+
+msgid "Observe…"
+msgstr "Observe…"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Attributes"
+msgstr "属性"
+
+msgid "Last notification"
+msgstr "最近通知"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "No notification yet"
+msgstr "暂无通知"
+
+msgid "Default notification behavior of the device"
+msgstr "设备的默认通知行为"
+
+msgid "Cancel…"
+msgstr "取消…"
+
+msgid "No observations yet"
+msgstr "暂无 Observation"
+
+msgid "The endpoint reports an observed resource when its value changes."
+msgstr "被 Observe 的 Resource 的值发生变化时，Endpoint 会报告。"
+
 msgid "Never registered"
 msgstr "从未注册"
 
@@ -720,9 +756,6 @@ msgstr "Resource"
 
 msgid "Value"
 msgstr "值"
-
-msgid "Path"
-msgstr "路径"
 
 msgid "Updated"
 msgstr "更新时间"
@@ -873,9 +906,6 @@ msgstr "大小"
 msgid "Uploaded"
 msgstr "上传时间"
 
-msgid "Actions"
-msgstr "操作"
-
 msgid "Deleted: hidden from new updates; the update history keeps it"
 msgstr "已删除：不会用于新的更新；更新历史仍保留它"
 
@@ -985,9 +1015,6 @@ msgstr "筛选更新"
 
 msgid "Filter by endpoint or version"
 msgstr "按 Endpoint 或版本筛选"
-
-msgid "Status"
-msgstr "状态"
 
 msgid "All statuses"
 msgstr "所有状态"
@@ -1376,6 +1403,34 @@ msgstr "请尝试其他路径或时间段，或重置筛选。"
 msgid "Values appear here once the endpoint reports resources."
 msgstr "Endpoint 报告 Resource 后，值会显示在此处。"
 
+msgid "Observe a path"
+msgstr "Observe 路径"
+
+msgid "The endpoint is sleeping. The observation starts at its next wake-up."
+msgstr "Endpoint 处于休眠状态。Observation 将在下次唤醒时开始。"
+
+msgid "The endpoint is offline. The observation starts when it registers."
+msgstr "Endpoint 已离线。Observation 将在其注册时开始。"
+
+msgid "Observe"
+msgstr "Observe"
+
+msgid "Cancel the observation?"
+msgstr "取消 Observation？"
+
+msgid ""
+"The endpoint no longer reports changes of <span class=\"fnx-code\" data-"
+"fleet-text=\"observed\"></span>. Stored values are kept."
+msgstr ""
+"Endpoint 将不再报告 <span class=\"fnx-code\" data-fleet-text=\"observed\"></"
+"span> 的变化。已存储的值会保留。"
+
+msgid "Keep observation"
+msgstr "保留 Observation"
+
+msgid "Cancel observation"
+msgstr "取消 Observation"
+
 msgid "Filter operations"
 msgstr "筛选 Operation"
 
@@ -1629,9 +1684,6 @@ msgstr "重试更新 %(name)s 到 %(version)s"
 #, python-format
 msgid "Cancel update of %(name)s to %(version)s"
 msgstr "取消 %(name)s 到 %(version)s 的更新"
-
-msgid "Cancel…"
-msgstr "取消…"
 
 msgid "No updates match these filters"
 msgstr "没有符合这些筛选条件的更新"
@@ -2267,6 +2319,36 @@ msgstr "硬件版本"
 msgid "Battery"
 msgstr "电池"
 
+msgid "Object instance or resource, for example /3303/0 or /3303/0/5700."
+msgstr "Object Instance 或 Resource，例如 /3303/0 或 /3303/0/5700。"
+
+msgid "Minimum period"
+msgstr "最小间隔"
+
+msgid "Seconds between two reports."
+msgstr "两次报告之间的秒数。"
+
+msgid "Maximum period"
+msgstr "最大间隔"
+
+msgid "Reports at least once in this many seconds."
+msgstr "至少每隔这么多秒报告一次。"
+
+msgid "Upper threshold"
+msgstr "上限阈值"
+
+msgid "Reports when crossed."
+msgstr "值越过该阈值时报告。"
+
+msgid "Lower threshold"
+msgstr "下限阈值"
+
+msgid "Step"
+msgstr "步长"
+
+msgid "Reports a change of at least this size."
+msgstr "变化达到该幅度时报告。"
+
 msgid "UDP"
 msgstr "UDP"
 
@@ -2444,6 +2526,21 @@ msgid "Execute of %(path)s queued. It is sent when the endpoint registers."
 msgstr "已排队对 %(path)s 的 Execute。将在 Endpoint 注册时发送。"
 
 #, python-format
+msgid "Observation of %(path)s requested."
+msgstr "已请求对 %(path)s 的 Observation。"
+
+#, python-format
+msgid "Observation of %(path)s starts at the next wake-up."
+msgstr "对 %(path)s 的 Observation 将在下次唤醒时开始。"
+
+#, python-format
+msgid "Observation of %(path)s starts when the endpoint registers."
+msgstr "对 %(path)s 的 Observation 将在 Endpoint 注册时开始。"
+
+msgid "Observation cancelled."
+msgstr "Observation 已取消。"
+
+#, python-format
 msgid "%(metric)s below %(limit)s"
 msgstr "%(metric)s 低于 %(limit)s"
 
@@ -2601,6 +2698,37 @@ msgstr "默认站点无法停用。"
 msgid "Choose a valid time zone."
 msgstr "请选择有效的时区。"
 
+msgid "The maximum period is shorter than the minimum period."
+msgstr "最大间隔小于最小间隔。"
+
+msgid "The step must be greater than 0."
+msgstr "步长必须大于 0。"
+
+msgid "Must be greater than the lower threshold plus two steps."
+msgstr "必须大于下限阈值加两个步长。"
+
+msgid "Observe Object 5 as /5/0, without attributes."
+msgstr "Object 5 只能以 /5/0 进行 Observe，且不带属性。"
+
+msgid "Unknown object."
+msgstr "未知的 Object。"
+
+msgid "Unknown resource."
+msgstr "未知的 Resource。"
+
+msgid "This resource cannot be read."
+msgstr "此 Resource 无法读取。"
+
+msgid "Only for a numeric resource."
+msgstr "仅适用于数值型 Resource。"
+
+msgid ""
+"Enter an object instance or a resource, such as /3303/0 or /3303/0/5700."
+msgstr "请输入 Object Instance 或 Resource，例如 /3303/0 或 /3303/0/5700。"
+
+msgid "This path is already observed."
+msgstr "此路径已在 Observe。"
+
 msgid "The request failed. The page shows the last loaded data."
 msgstr "请求失败。页面显示上次加载的数据。"
 
@@ -2744,6 +2872,15 @@ msgstr "失败：%(reason)s"
 
 msgid "Cancelled by a user"
 msgstr "已由用户取消"
+
+msgid "The endpoint has not accepted the observation yet"
+msgstr "Endpoint 尚未接受 Observation"
+
+msgid "Starts when the endpoint registers"
+msgstr "在 Endpoint 注册时开始"
+
+msgid "The endpoint reports changes of this path"
+msgstr "Endpoint 会报告此路径的变化"
 
 msgid "The API accepts this token"
 msgstr "API 接受此 Token"

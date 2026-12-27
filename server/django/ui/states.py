@@ -7,9 +7,10 @@
 
 Kinds: ``reachability`` (fleet state of an endpoint), ``fota`` (active firmware
 update of an endpoint), ``operation`` (EndpointOperation.status), ``update``
-(FirmwareUpdate.status), and ``token`` (API token). Labels and help texts may contain
-named placeholders (``%(target)s``, ``%(reason)s``); a ``wait`` context selects the variant of
-a request that waits for the endpoint's next wake-up or registration.
+(FirmwareUpdate.status), ``observation`` (Observation.status), and ``token`` (API token).
+Labels and help texts may contain named placeholders (``%(target)s``, ``%(reason)s``); a
+``wait`` context selects the variant of a request that waits for the endpoint's next wake-up
+or registration.
 """
 
 from __future__ import annotations
@@ -178,6 +179,33 @@ STATES: dict[str, dict[str, tuple]] = {
         ),
         "FAILED": (_("Failed"), "alert-triangle", Tone.ERROR, _("Failed: %(reason)s")),
         "CANCELLED": (_("Cancelled"), "ban", Tone.UNKNOWN, _("Cancelled by a user")),
+    },
+    "observation": {
+        "PENDING": (
+            _("Pending"),
+            "hourglass",
+            Tone.UNKNOWN,
+            _("The endpoint has not accepted the observation yet"),
+        ),
+        "PENDING:wakeup": (
+            _("Waits for wake-up"),
+            "zzz",
+            Tone.SLEEPING,
+            _("Starts at the next wake-up"),
+        ),
+        "PENDING:registration": (
+            _("Waits until online"),
+            "hourglass",
+            Tone.UNKNOWN,
+            _("Starts when the endpoint registers"),
+        ),
+        "ACTIVE": (
+            _("Active"),
+            "circle-check",
+            Tone.OK,
+            _("The endpoint reports changes of this path"),
+        ),
+        "FAILED": (_("Failed"), "alert-triangle", Tone.ERROR, _("Failed: %(reason)s")),
     },
     "token": {
         "active": (_("Active"), "circle-check", Tone.OK, _("The API accepts this token")),

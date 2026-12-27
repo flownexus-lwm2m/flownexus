@@ -6,7 +6,14 @@
 """Fleet views, one module per area."""
 
 from .diagnostics import issues, logs
-from .endpoint import endpoint, endpoint_execute, endpoint_reboot, endpoint_write
+from .endpoint import (
+    endpoint,
+    endpoint_execute,
+    endpoint_reboot,
+    endpoint_write,
+    observation_cancel,
+    observation_create,
+)
 from .endpoints import endpoints, endpoints_export
 from .firmware import (
     firmware,
@@ -55,6 +62,8 @@ __all__ = [
     "logs",
     "member_remove",
     "member_save",
+    "observation_cancel",
+    "observation_create",
     "operations",
     "settings",
     "settings_sites",

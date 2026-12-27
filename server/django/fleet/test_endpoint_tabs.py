@@ -6,6 +6,7 @@
 """Endpoint detail tabs LwM2M, Operations, and Firmware, and the update actions (step 3.3b)."""
 
 from datetime import timedelta
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -30,6 +31,7 @@ from sensordata.factories import (
 from sensordata.models import (
     EndpointOperation,
     FirmwareUpdate,
+    Observation,
     Resource,
     ResourceType,
     SiteMembership,
@@ -42,9 +44,11 @@ __all__ = ["no_dispatch", "resource_types"]
 
 WRITE = reverse("fleet:endpoint-write", args=["ep"])
 EXECUTE = reverse("fleet:endpoint-execute", args=["ep"])
+OBSERVE = reverse("fleet:observation-create", args=["ep"])
+UNOBSERVE = reverse("fleet:observation-cancel", args=["ep"])
 START = reverse("fleet:update-start")
 CANCEL = reverse("fleet:update-cancel")
-TABS = ("lwm2m", "operations", "firmware")
+TABS = ("lwm2m", "observations", "operations", "firmware")
 
 
 def rt(object_id, resource_id):
@@ -416,6 +420,72 @@ class TestWriteExecute:
         assert client.post(WRITE, {"path": "/3/0/9", "value": "1"}).status_code == 403
         assert client.post(EXECUTE, {"path": "/3/0/4"}).status_code == 403
         assert not EndpointOperation.objects.exists()
+
+
+# --- Observations ---
+
+
+@pytest.fixture
+def no_reconcile():
+    with mock.patch("sensordata.tasks.reconcile_observations.delay") as delay:
+        yield delay
+
+
+@pytest.mark.usefixtures("no_reconcile")
+class TestObservations:
+    def test_lists_attributes_status_and_last_notification(self, client, endpoint, operator):
+        row = Observation.objects.create(
+            endpoint=endpoint, path="/3/0/9", pmax=60, gt=5.5, status="ACTIVE"
+        )
+        page = html(client.get(detail("ep", "observations")))
+        assert "/3/0/9" in page and "pmax=60" in page and "gt=5.5" in page
+        assert "No notification yet" in page and f'data-observation="{row.pk}"' in page
+
+        Observation.objects.update(status="FAILED", failure_reason="CoAP 4.05")
+        assert "Failed: CoAP 4.05" in html(client.get(detail("ep", "observations")))
+
+    def test_sleeping_endpoint_shows_what_a_pending_row_waits_for(self, client, endpoint, operator):
+        Observation.objects.create(endpoint=endpoint, path="/3/0/9")
+        endpoint.binding_mode = "UQ"
+        endpoint.last_seen_at = endpoint.last_registration_event_at = timezone.now() - timedelta(
+            hours=1
+        )
+        endpoint.save()
+        assert "Starts at the next wake-up" in html(client.get(detail("ep", "observations")))
+
+    def test_create_and_cancel(self, client, endpoint, operator):
+        response = client.post(OBSERVE, {"path": "/3/0/9", "pmin": "10", "gt": "50", "lt": ""})
+        assert response.status_code == 302 and response.url == detail("ep", "observations")
+        row = Observation.objects.get()
+        assert (row.path, row.pmin, row.pmax, row.gt, row.lt) == ("/3/0/9", 10, None, 50.0, None)
+        assert "Observation of /3/0/9 requested." in html(client.get(response.url))
+
+        for _attempt in range(2):
+            response = client.post(UNOBSERVE, {"observation": row.pk}, follow=True)
+            assert "Observation cancelled." in html(response)
+        assert not Observation.objects.exists()
+
+    def test_rejected_input_reopens_the_dialog(self, client, endpoint, operator):
+        response = client.post(OBSERVE, {"path": "/3/0", "gt": "abc"})
+        page = html(response)
+        assert response.status_code == 400
+        assert "data-ui-open" in page and 'value="abc"' in page
+        assert "Only for a numeric resource." in page
+        assert f'hx-get="{detail("ep", "observations")}"' in page
+        assert not Observation.objects.exists()
+
+    def test_viewer_all_sites_and_other_site_are_denied(self, client, endpoint):
+        row = Observation.objects.create(endpoint=endpoint, path="/3/0/9")
+        login(client, Role.VIEWER, site=endpoint.site)
+        page = html(client.get(detail("ep", "observations")))
+        assert "/3/0/9" in page and "fleet-observe-dialog" not in page
+        assert client.post(OBSERVE, {"path": "/3/0"}).status_code == 403
+        assert client.post(UNOBSERVE, {"observation": row.pk}).status_code == 403
+        all_sites(client, endpoint)
+        assert client.post(OBSERVE, {"path": "/3/0"}).status_code == 403
+        login(client, Role.OPERATOR)
+        assert client.post(UNOBSERVE, {"observation": row.pk}).status_code == 404
+        assert Observation.objects.get() == row
 
 
 # --- Operations ---
@@ -811,6 +881,7 @@ class TestReviewFixes:
             "firmware": {f"site.{sid}.{k}" for k in ("firmware", "endpoints")},
             "operations": {f"site.{sid}.{k}" for k in ("operations", "endpoints")},
             "lwm2m": {f"site.{sid}.{k}" for k in ("data", "operations", "endpoints")},
+            "observations": {f"site.{sid}.{k}" for k in ("data", "operations", "endpoints")},
             "config": {f"site.{sid}.{k}" for k in ("endpoints", "firmware")},
         }
         for tab, want in expected.items():
@@ -830,6 +901,9 @@ def test_hostile_values_are_escaped(client, endpoint, operator):
         endpoint=endpoint, resource_type=hostile_rt, str_value=HOSTILE, actor=f"user:{HOSTILE}"
     )
     update(endpoint, status=FirmwareUpdate.Status.FAILED, failure_reason=HOSTILE)
+    Observation.objects.create(
+        endpoint=endpoint, path="/40/0/1", status="FAILED", failure_reason=HOSTILE
+    )
     for response in (
         client.get(detail("ep", "lwm2m")),
         client.get(detail("ep", "lwm2m"), {"view": "history", "path": HOSTILE}),
@@ -837,6 +911,8 @@ def test_hostile_values_are_escaped(client, endpoint, operator):
         client.get(detail("ep", "operations")),
         client.get(detail("ep", "firmware")),
         client.post(WRITE, {"path": HOSTILE, "value": HOSTILE}),
+        client.get(detail("ep", "observations")),
+        client.post(OBSERVE, {"path": HOSTILE, "gt": HOSTILE}),
     ):
         assert HOSTILE not in html(response)
     assert "&lt;img src=x" in html(client.get(detail("ep", "firmware")))

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 10:19+0000\n"
+"POT-Creation-Date: 2026-12-27 13:21+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -678,6 +678,43 @@ msgstr ""
 msgid "Back to endpoints"
 msgstr "Zurück zu den Endpoints"
 
+msgid "Observations"
+msgstr "Observations"
+
+msgid "Observe…"
+msgstr "Observe…"
+
+msgid "Path"
+msgstr "Pfad"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Attributes"
+msgstr "Attribute"
+
+msgid "Last notification"
+msgstr "Letzte Benachrichtigung"
+
+msgid "Actions"
+msgstr "Aktionen"
+
+msgid "No notification yet"
+msgstr "Noch keine Benachrichtigung"
+
+msgid "Default notification behavior of the device"
+msgstr "Standardverhalten des Geräts"
+
+msgid "Cancel…"
+msgstr "Abbrechen…"
+
+msgid "No observations yet"
+msgstr "Noch keine Observations"
+
+msgid "The endpoint reports an observed resource when its value changes."
+msgstr ""
+"Der Endpoint meldet eine beobachtete Resource, wenn sich ihr Wert ändert."
+
 msgid "Never registered"
 msgstr "Nie registriert"
 
@@ -752,9 +789,6 @@ msgstr "Resource"
 
 msgid "Value"
 msgstr "Wert"
-
-msgid "Path"
-msgstr "Pfad"
 
 msgid "Updated"
 msgstr "Aktualisiert"
@@ -919,9 +953,6 @@ msgstr "Größe"
 msgid "Uploaded"
 msgstr "Hochgeladen"
 
-msgid "Actions"
-msgstr "Aktionen"
-
 msgid "Deleted: hidden from new updates; the update history keeps it"
 msgstr "Gelöscht: für neue Updates ausgeblendet; der Update-Verlauf behält es"
 
@@ -1043,9 +1074,6 @@ msgstr "Updates filtern"
 
 msgid "Filter by endpoint or version"
 msgstr "Nach Endpoint oder Version filtern"
-
-msgid "Status"
-msgstr "Status"
 
 msgid "All statuses"
 msgstr "Alle Status"
@@ -1465,6 +1493,35 @@ msgstr ""
 msgid "Values appear here once the endpoint reports resources."
 msgstr "Werte erscheinen hier, sobald der Endpoint Resources meldet."
 
+msgid "Observe a path"
+msgstr "Pfad beobachten"
+
+msgid "The endpoint is sleeping. The observation starts at its next wake-up."
+msgstr "Der Endpoint schläft. Die Observation startet beim nächsten Aufwachen."
+
+msgid "The endpoint is offline. The observation starts when it registers."
+msgstr ""
+"Der Endpoint ist offline. Die Observation startet, wenn er sich registriert."
+
+msgid "Observe"
+msgstr "Observe"
+
+msgid "Cancel the observation?"
+msgstr "Observation abbrechen?"
+
+msgid ""
+"The endpoint no longer reports changes of <span class=\"fnx-code\" data-"
+"fleet-text=\"observed\"></span>. Stored values are kept."
+msgstr ""
+"Der Endpoint meldet Änderungen von <span class=\"fnx-code\" data-fleet-"
+"text=\"observed\"></span> nicht mehr. Gespeicherte Werte bleiben erhalten."
+
+msgid "Keep observation"
+msgstr "Observation behalten"
+
+msgid "Cancel observation"
+msgstr "Observation abbrechen"
+
 msgid "Filter operations"
 msgstr "Operations filtern"
 
@@ -1740,9 +1797,6 @@ msgstr "Update von %(name)s auf %(version)s erneut versuchen"
 #, python-format
 msgid "Cancel update of %(name)s to %(version)s"
 msgstr "Update von %(name)s auf %(version)s abbrechen"
-
-msgid "Cancel…"
-msgstr "Abbrechen…"
 
 msgid "No updates match these filters"
 msgstr "Keine Updates passen zu diesen Filtern"
@@ -2436,6 +2490,36 @@ msgstr "Hardware-Version"
 msgid "Battery"
 msgstr "Batterie"
 
+msgid "Object instance or resource, for example /3303/0 or /3303/0/5700."
+msgstr "Object Instance oder Resource, zum Beispiel /3303/0 oder /3303/0/5700."
+
+msgid "Minimum period"
+msgstr "Mindestabstand"
+
+msgid "Seconds between two reports."
+msgstr "Sekunden zwischen zwei Meldungen."
+
+msgid "Maximum period"
+msgstr "Höchstabstand"
+
+msgid "Reports at least once in this many seconds."
+msgstr "Meldet spätestens nach so vielen Sekunden."
+
+msgid "Upper threshold"
+msgstr "Obere Schwelle"
+
+msgid "Reports when crossed."
+msgstr "Meldet, wenn der Wert sie kreuzt."
+
+msgid "Lower threshold"
+msgstr "Untere Schwelle"
+
+msgid "Step"
+msgstr "Schritt"
+
+msgid "Reports a change of at least this size."
+msgstr "Meldet eine Änderung ab dieser Größe."
+
 msgid "UDP"
 msgstr "UDP"
 
@@ -2636,6 +2720,21 @@ msgstr ""
 "registriert."
 
 #, python-format
+msgid "Observation of %(path)s requested."
+msgstr "Observation von %(path)s angefordert."
+
+#, python-format
+msgid "Observation of %(path)s starts at the next wake-up."
+msgstr "Observation von %(path)s startet beim nächsten Aufwachen."
+
+#, python-format
+msgid "Observation of %(path)s starts when the endpoint registers."
+msgstr "Observation von %(path)s startet, wenn sich der Endpoint registriert."
+
+msgid "Observation cancelled."
+msgstr "Observation abgebrochen."
+
+#, python-format
 msgid "%(metric)s below %(limit)s"
 msgstr "%(metric)s unter %(limit)s"
 
@@ -2814,6 +2913,39 @@ msgstr "Der Default-Standort kann nicht deaktiviert werden."
 msgid "Choose a valid time zone."
 msgstr "Wähle eine gültige Zeitzone."
 
+msgid "The maximum period is shorter than the minimum period."
+msgstr "Der Höchstabstand ist kürzer als der Mindestabstand."
+
+msgid "The step must be greater than 0."
+msgstr "Der Schritt muss größer als 0 sein."
+
+msgid "Must be greater than the lower threshold plus two steps."
+msgstr "Muss größer sein als die untere Schwelle plus zwei Schritte."
+
+msgid "Observe Object 5 as /5/0, without attributes."
+msgstr "Object 5 nur als /5/0 und ohne Attribute beobachten."
+
+msgid "Unknown object."
+msgstr "Unbekanntes Object."
+
+msgid "Unknown resource."
+msgstr "Unbekannte Resource."
+
+msgid "This resource cannot be read."
+msgstr "Diese Resource kann nicht gelesen werden."
+
+msgid "Only for a numeric resource."
+msgstr "Nur für eine numerische Resource."
+
+msgid ""
+"Enter an object instance or a resource, such as /3303/0 or /3303/0/5700."
+msgstr ""
+"Gib eine Object Instance oder Resource ein, zum Beispiel /3303/0 oder /"
+"3303/0/5700."
+
+msgid "This path is already observed."
+msgstr "Dieser Pfad wird bereits beobachtet."
+
 msgid "The request failed. The page shows the last loaded data."
 msgstr ""
 "Die Anfrage ist fehlgeschlagen. Die Seite zeigt die zuletzt geladenen Daten."
@@ -2961,6 +3093,15 @@ msgstr "Fehlgeschlagen: %(reason)s"
 
 msgid "Cancelled by a user"
 msgstr "Von einem Benutzer abgebrochen"
+
+msgid "The endpoint has not accepted the observation yet"
+msgstr "Der Endpoint hat die Observation noch nicht angenommen"
+
+msgid "Starts when the endpoint registers"
+msgstr "Startet, wenn sich der Endpoint registriert"
+
+msgid "The endpoint reports changes of this path"
+msgstr "Der Endpoint meldet Änderungen dieses Pfads"
 
 msgid "The API accepts this token"
 msgstr "Die API akzeptiert diesen Token"

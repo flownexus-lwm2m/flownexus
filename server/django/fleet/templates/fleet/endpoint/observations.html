@@ -1,0 +1,43 @@
+{% extends "fleet/endpoint/base.html" %}
+{% load i18n ui %}
+
+{% block tab %}
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">{% translate "Observations" %}</h2>
+    {% if can_write %}<div class="card-actions"><button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#fleet-observe-dialog">{% icon "activity" %}{% translate "Observe…" %}</button></div>{% endif %}
+  </div>
+  {% if observations %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table fnx-table">
+      <thead>
+        <tr>
+          <th>{% translate "Path" %}</th>
+          <th>{% translate "Status" %}</th>
+          <th>{% translate "Attributes" %}</th>
+          <th>{% translate "Last notification" %}</th>
+          {% if can_write %}<th><span class="visually-hidden">{% translate "Actions" %}</span></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% translate "No notification yet" as no_notification %}
+        {% translate "Default notification behavior of the device" as no_attributes %}
+        {% for row, attributes in observations %}
+        <tr>
+          <td><span class="fnx-code">{{ row.path }}</span></td>
+          <td>{% state_badge "observation" row.status wait=wait reason=row.failure_reason %}</td>
+          <td>{% for text in attributes %}<span class="fnx-code text-nowrap me-2">{{ text }}</span>{% empty %}{% missing no_attributes %}{% endfor %}</td>
+          <td class="text-nowrap">{% if row.last_notification_at %}{% ui_time row.last_notification_at "event" %}{% else %}{% missing no_notification %}{% endif %}</td>
+          {% if can_write %}<td class="text-end"><button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#fleet-unobserve-dialog" data-observation="{{ row.pk }}" data-observed="{{ row.path }}">{% icon "x" %}{% translate "Cancel…" %}</button></td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}{% translate "No observations yet" as title %}{% translate "The endpoint reports an observed resource when its value changes." as text %}
+  <div class="card-body">{% empty_state "activity" title text size="widget" %}</div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block dialogs %}{% if can_write %}{% include "fleet/partials/observation_dialogs.html" %}{% endif %}{% endblock %}

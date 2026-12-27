@@ -91,6 +91,12 @@ TABS = (
         "fleet/endpoint/lwm2m.html",
         ("data", "operations", "endpoints"),
     ),
+    Tab(
+        "observations",
+        gettext_lazy("Observations"),
+        "fleet/endpoint/observations.html",
+        ("operations", "data", "endpoints"),
+    ),
     Tab("config", gettext_lazy("Config"), SOON, soon=True),
     Tab("logs", gettext_lazy("Logs & Metrics"), SOON, soon=True),
     Tab("coredumps", gettext_lazy("Coredumps"), SOON, soon=True),
@@ -107,6 +113,25 @@ DEVICE_FIELDS = (
     (gettext_lazy("Hardware version"), 3, 18, ""),
     (gettext_lazy("Battery"), 3, 9, "%"),
     (gettext_lazy("Signal strength"), 4, 2, "dBm"),
+)
+# Fields of the Observe dialog: name, label, hint, and step of the number input.
+OBSERVE_FIELDS = (
+    (
+        "path",
+        gettext_lazy("Path"),
+        gettext_lazy("Object instance or resource, for example /3303/0 or /3303/0/5700."),
+        "",
+    ),
+    ("pmin", gettext_lazy("Minimum period"), gettext_lazy("Seconds between two reports."), "1"),
+    (
+        "pmax",
+        gettext_lazy("Maximum period"),
+        gettext_lazy("Reports at least once in this many seconds."),
+        "1",
+    ),
+    ("gt", gettext_lazy("Upper threshold"), gettext_lazy("Reports when crossed."), "any"),
+    ("lt", gettext_lazy("Lower threshold"), gettext_lazy("Reports when crossed."), "any"),
+    ("st", gettext_lazy("Step"), gettext_lazy("Reports a change of at least this size."), "any"),
 )
 BINDINGS = {
     "U": gettext_lazy("UDP"),
@@ -460,10 +485,36 @@ def _firmware(request, endpoint, detail) -> dict:
     }
 
 
+def _observe_fields(values=None, errors=None) -> list[dict]:
+    return [
+        {
+            "name": name,
+            "label": label,
+            "hint": hint,
+            "step": step,
+            "value": (values or {}).get(name, ""),
+            "error": (errors or {}).get(name, ""),
+        }
+        for name, label, hint, step in OBSERVE_FIELDS
+    ]
+
+
+def _observations(request, endpoint, detail) -> dict:
+    rows = services.list_observations(Principal.for_user(request.user), endpoint.endpoint)
+    return {
+        "observations": [
+            (row, [f"{key}={value}" for key, value in row.attributes.items() if value is not None])
+            for row in rows
+        ],
+        "observe_fields": _observe_fields(),
+    }
+
+
 TAB_CONTEXT = {
     "overview": _overview,
     "lwm2m": _lwm2m,
     "operations": _operations,
+    "observations": _observations,
     "firmware": _firmware,
     **dict.fromkeys(PLACEHOLDERS, _placeholder),
 }
@@ -649,3 +700,52 @@ def endpoint_execute(request, name):
         )
         messages.success(request, text % {"path": path})
     return redirect(_lwm2m_return(name, q))
+
+
+@require_POST
+@fleet_role_required(SiteMembership.Role.OPERATOR)
+def observation_create(request, name):
+    """Observe a path; a rejected request reopens the dialog with the input."""
+    values = {field: request.POST.get(field, "").strip() for field, *_rest in OBSERVE_FIELDS}
+    try:
+        principal, ep = _writable_endpoint(request, name)
+        services.create_observation(
+            principal, ep.endpoint, **{field: value or None for field, value in values.items()}
+        )
+    except services.NotFound:
+        return render(request, "fleet/endpoint/missing.html", status=404)
+    except services.PermissionDenied as exc:
+        raise PermissionDenied from exc
+    except services.InvalidRequest as exc:
+        extra = {
+            "observe_fields": _observe_fields(values, exc.errors),
+            "observe_rejected": True,
+            "refresh_url": tab_url(name, "observations"),
+        }
+        return _render_tab(request, name, "observations", extra, status=400)
+    text = _queued_text(
+        states.wait_for(ep.fleet_state),
+        _("Observation of %(path)s requested."),
+        _("Observation of %(path)s starts at the next wake-up."),
+        _("Observation of %(path)s starts when the endpoint registers."),
+    )
+    messages.success(request, text % {"path": values["path"]})
+    return redirect(tab_url(name, "observations"))
+
+
+@require_POST
+@fleet_role_required(SiteMembership.Role.OPERATOR)
+def observation_cancel(request, name):
+    """Cancel an observation; one that is already gone counts as cancelled."""
+    try:
+        principal, ep = _writable_endpoint(request, name)
+    except services.NotFound:
+        return render(request, "fleet/endpoint/missing.html", status=404)
+    try:
+        services.cancel_observation(principal, ep.endpoint, request.POST.get("observation", ""))
+    except services.PermissionDenied as exc:
+        raise PermissionDenied from exc
+    except services.NotFound:
+        pass
+    messages.success(request, _("Observation cancelled."))
+    return redirect(tab_url(name, "observations"))
