@@ -159,7 +159,7 @@ pki="$work/pki"
 check_pki() {
     (cd "$here/.." && uv run --only-group deploy ansible-playbook -i localhost, \
         -e "flownexus_pki_dir=$pki" -e "flownexus_user=$(id -un)" -e ansible_become=false \
-        -e flownexus_dashboard_host=dashboard.example.test -e flownexus_fw_host=fw.example.test \
+        -e flownexus_dashboard_host=flownexus-leshan -e flownexus_fw_host=flownexus-fw \
         -e flownexus_image_prefix=unused -e flownexus_image_tag=unused \
         -e flownexus_db_password=test-only "$@" tests/check-pki.yml \
         > "$work/check-pki.log" 2>&1)
@@ -181,6 +181,8 @@ install -d -m 700 "$pki"
 cp "$here/../../../devtools/test-pki/server/"* "$pki/"
 chmod 600 "$pki"/*.key
 expect_pki pass "complete bundle"
+expect_pki fail "leshan hostname mismatch" -e flownexus_dashboard_host=wrong.example.test
+expect_pki fail "fw hostname mismatch" -e flownexus_fw_host=wrong.example.test
 chmod 644 "$pki/leshan.key"
 expect_pki fail "readable leshan.key"
 chmod 600 "$pki/leshan.key"
@@ -196,7 +198,6 @@ cp "$pki/ca-root.pem" "$work/ca-root.pem"
 cp "$here/../../../devtools/test-pki/devices/untrusted-server/ca-root.pem" "$pki/ca-root.pem"
 expect_pki fail "chain of another Root CA"
 cp "$work/ca-root.pem" "$pki/ca-root.pem"
-expect_pki pass "restored bundle"
 rm "$pki/fw.key"
 expect_pki fail "missing fw.key with mTLS"
 expect_pki pass "missing fw.key without mTLS" -e flownexus_fw_require_mtls=false

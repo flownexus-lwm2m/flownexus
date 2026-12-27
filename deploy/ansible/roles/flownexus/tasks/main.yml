@@ -39,20 +39,35 @@
     path: "{{ flownexus_pki_dir }}"
   register: flownexus_pki_dir_stat
 
-- name: Require the deployment PKI with private permissions
+- name: Require the deployment PKI directory with private permissions
   ansible.builtin.assert:
     that:
       - flownexus_pki_dir_stat.stat.isdir | default(false)
       - flownexus_pki_dir_stat.stat.mode | default('0777') in ['0700', '0500']
       - flownexus_pki_dir_stat.stat.pw_name | default('') == flownexus_user
+    fail_msg: >-
+      {{ flownexus_pki_dir }} must exist as a directory owned by {{ flownexus_user }}
+      with mode 0700 (actual: exists={{ flownexus_pki_dir_stat.stat.exists | default(false) }},
+      owner={{ flownexus_pki_dir_stat.stat.pw_name | default('n/a') }},
+      mode={{ flownexus_pki_dir_stat.stat.mode | default('n/a') }}). Create the server
+      bundle offline with "uv run devtools/pki.py export-server-bundle --dir <ca dir> --out <bundle>",
+      copy it to {{ flownexus_pki_dir }}, and deploy again. See doc/source/admin/deployment.rst.
+    quiet: true
+
+- name: Require the deployment PKI files with private permissions
+  ansible.builtin.assert:
+    that:
       - item.stat.isreg | default(false)
       - item.stat.pw_name | default('') == flownexus_user
       - not item.item.endswith('.key') or item.stat.mode in ['0600', '0400']
     fail_msg: >-
-      {{ flownexus_pki_dir }}/{{ item.item }} is missing or not private. Create the server
-      bundle offline with "uv run devtools/pki.py export-server-bundle --dir <ca dir> --out <bundle>",
-      copy it to {{ flownexus_pki_dir }} owned by {{ flownexus_user }} (directory 0700, keys 0600),
-      and deploy again. See doc/source/admin/deployment.rst.
+      {{ flownexus_pki_dir }}/{{ item.item }} is missing or has wrong ownership/permissions
+      (exists={{ item.stat.exists | default(false) }},
+      owner={{ item.stat.pw_name | default('n/a') }},
+      mode={{ item.stat.mode | default('n/a') }}; expected owner={{ flownexus_user }},
+      keys 0600). Create the server bundle offline with
+      "uv run devtools/pki.py export-server-bundle --dir <ca dir> --out <bundle>",
+      copy it to {{ flownexus_pki_dir }}, and deploy again. See doc/source/admin/deployment.rst.
     quiet: true
   loop: "{{ flownexus_pki_files_stat.results }}"
   loop_control:
@@ -92,6 +107,8 @@
       - "{{ flownexus_pki_dir }}/ca-root.pem"
       - -untrusted
       - "{{ flownexus_pki_dir }}/{{ item }}-chain.pem"
+      - -verify_hostname
+      - "{{ flownexus_dashboard_host if item == 'leshan' else flownexus_fw_host }}"
       - "{{ flownexus_pki_dir }}/{{ item }}-chain.pem"
   loop: "{{ ['leshan'] + (['fw'] if flownexus_fw_require_mtls | bool else []) }}"
   changed_when: false
