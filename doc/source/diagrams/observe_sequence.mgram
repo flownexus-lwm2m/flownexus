@@ -1,0 +1,23 @@
+sequence
+size medium
+
+participant op : Operator | or API
+participant django : Django | & Celery
+participant leshan : Leshan
+participant dev : Device
+
+send op -> django : observe /3303/0/5700
+divider : PENDING (saved in DB)
+send dev -> leshan : Register / Update
+send leshan -> django : POST /registration
+call django -> leshan : PUT attributes, POST observe
+send leshan -> dev : Write-Attr & Observe (2.05)
+reply leshan -> django : 200 (initial value)
+divider : ACTIVE
+send dev -> leshan : Notify (value)
+send leshan -> django : POST timestamped (observe)
+divider : Cancel
+send op -> django : cancel observation
+call django -> leshan : DELETE observe
+send leshan -> dev : Cancel (or drop if sleeping)
+reply leshan -> django : 200 OK / 503

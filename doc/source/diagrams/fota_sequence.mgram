@@ -9,6 +9,9 @@ participant nginx : nginx | /binaries/
 
 send op -> django : start update
 divider : PENDING
+call django -> leshan : POST 5/0/observe
+send leshan -> dev : Observe 5/0 (2.05)
+reply leshan -> django : 200 OK
 call django -> leshan : PUT 5/0/1 (URI)
 send leshan -> dev : Write 5/0/1 (2.04)
 reply leshan -> django : 200 OK

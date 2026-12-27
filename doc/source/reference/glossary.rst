@@ -57,6 +57,12 @@ terms referenced across the documentation with the ``:term:`` role.
      Open Mobile Alliance (OMA) Lightweight Machine to Machine device
      management protocol.
 
+   Observation
+     LwM2M observation that a user or an API token requested for a resource or
+     object instance of an :term:`Endpoint`, with its notification attributes
+     (``pmin``, ``pmax``, ``gt``, ``lt``, ``st``) and ``status``. Cancelling it
+     deletes the record.
+
    Object
      Logical grouping of one or more :term:`Resource` definitions in LwM2M,
      identified by an integer Object ID (for example Object ``3`` for Device).

@@ -8,8 +8,8 @@ Public Device API
 
 .. meta::
    :description: Use the flownexus public device API at /api/v1/ to read
-      endpoint data, history, and values, and to send LwM2M write and execute
-      operations.
+      endpoint data, history, and values, to send LwM2M write and execute
+      operations, and to observe resources.
 
 The public device API at ``/api/v1/`` lets customer integrations, scripts,
 and AI agents read endpoint data and send Lightweight M2M (LwM2M) operations.
@@ -41,10 +41,10 @@ and agents conventionally read the token from ``FLOWNEXUS_API_TOKEN``:
   :ref:`access-control`). To inspect a new device via the API, use a token for
   ``Default`` or transfer the device to the token's site first.
 - The scope ``read`` allows all ``GET`` routes. The scope ``read+write`` also
-  allows ``write``, ``execute``, and starting or cancelling single-device
-  Firmware Over-the-Air (FOTA) updates; with ``read`` they return ``403``. The
-  scope ``read+write+firmware`` (superusers only) also allows uploading and
-  deleting global firmware images.
+  allows ``write``, ``execute``, creating or cancelling observations, and
+  starting or cancelling single-device Firmware Over-the-Air (FOTA) updates;
+  with ``read`` they return ``403``. The scope ``read+write+firmware``
+  (superusers only) also allows uploading and deleting global firmware images.
 - Django stores only the SHA-256 hash and the first 12 characters (prefix) of a
   token. A missing, unknown, revoked, or expired token, or a token of an
   inactive site, returns ``401``.
@@ -52,8 +52,8 @@ and agents conventionally read the token from ``FLOWNEXUS_API_TOKEN``:
   Forgery (CSRF) surface.
 - The audit log records token creation, revocation, rejected tokens
   (``auth.api_token_rejected``), firmware uploads and deletions, FOTA update
-  starts and cancellations, and each queued operation with the actor
-  ``token:<prefix>``.
+  starts and cancellations, created and cancelled observations, and each queued
+  operation with the actor ``token:<prefix>``.
 
 Site Admins and Global Admins create and revoke tokens in the fleet UI under
 **Settings → API tokens** (``/fleet/settings/tokens/``) after selecting a
@@ -126,6 +126,14 @@ optional.
        ``status``.
    * - ``GET /api/v1/endpoints/{name}/operations/{id}/``
      - One operation.
+   * - ``GET /api/v1/endpoints/{name}/observations/``
+     - LwM2M observations, oldest first.
+   * - ``POST /api/v1/endpoints/{name}/observations/``
+     - Observe an object instance or a resource: ``{"path": "/3303/0/5700",
+       "pmin": 10, "pmax": 300, "gt": 30, "lt": 5, "st": 0.5}``. All fields
+       except ``path`` are optional. Returns ``202``.
+   * - ``DELETE /api/v1/endpoints/{name}/observations/{id}/``
+     - Cancel and delete an observation. Returns ``204``.
    * - ``GET /api/v1/endpoints/{name}/updates/``
      - FOTA updates of the endpoint, newest first. Optional ``status``
        (``active``, ``succeeded``, ``failed``, ``cancelled``, or an individual
@@ -239,6 +247,25 @@ or ``system``. For a user, ``actor_role`` gives the role at that time
 (``viewer``, ``operator``, ``admin``, or ``superuser``); else it is ``null``.
 FOTA operations have the actor of their firmware update. ``confirmed_at`` is
 the time the device accepted the operation.
+
+Observations
+------------
+
+An observation has the ``status`` ``pending``, ``active``, or ``failed`` (with
+``failure_reason``). It is ``pending`` until the endpoint accepts it: at once if
+the endpoint is online, else at its next contact. Each registration sets it to
+``pending`` again, also after ``failed``. ``last_notification_at`` is the time
+of the last observed value, which ``values/`` and ``history/`` return like any
+other value.
+
+- ``pmin`` and ``pmax``: minimum and maximum time between two notifications in
+  seconds.
+- ``gt`` and ``lt``: notify when the value crosses the limit.
+- ``st``: notify when the value changes by at least this step.
+
+``gt``, ``lt``, and ``st`` need a numeric resource. To change an attribute,
+cancel the observation and create a new one. Object 5 can be observed only as
+``/5/0`` and without attributes.
 
 Errors
 ------

@@ -43,9 +43,10 @@ network (see :ref:`sec-boundaries`).
 Ingest API
 ----------
 
-Leshan sends only two types of requests. Both are ``POST`` requests with a JSON
-body. Leshan does not observe resources, so device values reach Django only
-through a Lightweight M2M (LwM2M) Send or a read through the command API.
+Leshan sends registration events and device values, both as ``POST`` requests
+with a JSON body. Device values reach Django through a Lightweight M2M (LwM2M)
+Send, a notification of an observed path, or the answer to a read or Observe
+request of the command API. Leshan observes only the paths that Django requests.
 
 Registration Events
 ...................
@@ -61,9 +62,9 @@ them on the endpoint and derives the reachability of the
 ``"transport_security"``: ``"dtls_x509"`` for a registration over DTLS with
 an X.509 client certificate on port ``5684``, ``"plaintext"`` for plaintext
 CoAP on port ``5683`` (see :ref:`sec-device`). If Django answers a
-plaintext ``registered`` event, ``updated`` event, or Send with HTTP
-``403`` and ``"code": "transport_downgrade"``, Leshan removes the registration from its
-store without an ``unregistered`` event and logs
+plaintext ``registered`` event, ``updated`` event, Send, or notification with
+HTTP ``403`` and ``"code": "transport_downgrade"``, Leshan removes the
+registration from its store without an ``unregistered`` event and logs
 ``security.registration_evicted``. Django stores ``transport_security`` on the
 endpoint and answers a plaintext registration event or Send of an
 endpoint recorded as ``dtls_x509`` with this ``403``, logs the audit event
@@ -93,18 +94,21 @@ Golden file:
      - LwM2M Register; registration time
      - Marks the endpoint registered, reads ``/3`` via ``read_device_object``,
        reads ``/5`` via ``read_firmware_object`` for active non-``PENDING``
-       FOTA updates, and dispatches pending operations.
+       FOTA updates, sets all observations to ``PENDING``, and dispatches
+       pending operations and observations.
    * - ``updated``
      - LwM2M Update; time of the update
      - Reads ``/5`` for active non-``PENDING`` FOTA updates, retries ``/3``
        while ``UPDATING``, ``VERIFYING``, or ``DOWNLOADED`` with an
-       ``AMBIGUOUS`` execute, and dispatches pending operations.
+       ``AMBIGUOUS`` execute, and dispatches pending operations and
+       observations.
    * - ``unregistered``
      - LwM2M De-register or expired registration; Leshan time of the event.
        Includes ``"expired": true`` on lifetime expiry and ``"expired": false``
        on explicit de-registration. Not sent when a new registration replaces
        the old one (device reboot).
-     - Marks the endpoint not registered.
+     - Marks the endpoint not registered and sets its observations to
+       ``PENDING``.
 
 Django creates an unknown :term:`Endpoint` on the first event. It stores each
 event as a resource of the internal object ``10240`` (see
@@ -168,8 +172,30 @@ Leshan sends ``OBJLNK`` values as ``"<object id>:<instance id>"`` strings.
      - Send of Firmware Update state (``5/0/3``)
    * - ``send_fota_state_and_result.json``
      - Co-reported Firmware Update state (``5/0/3``) and result (``5/0/5``)
+   * - ``notify_resource.json``
+     - Notification of an observed resource
+   * - ``notify_object_instance.json``
+     - Notification of an observed object instance (``5/0``)
    * - ``dtls_registration_and_send.json``
      - Registration, Send, and De-register over DTLS
+
+Notifications
+.............
+
+Leshan posts each notification of an observed path to
+``/flownexus/ingest/resource/timestamped`` with the body of a Send plus
+``"source": "observe"``. Django treats a missing ``source`` as ``"device"``
+(Send). For an observed object instance, Leshan splits the instance, so the keys
+of ``nodes`` are always resource paths. As for a Send, Leshan marks a Queue Mode
+registration awake, refreshes the registration, and applies the
+``transport_downgrade`` rule.
+
+Leshan does not forward an error notification. It drops the observation, and
+Django observes the path again at the next contact with the endpoint. Golden
+files: ``notify_resource.json`` and ``notify_object_instance.json``.
+
+Events and Duplicates
+.....................
 
 Django creates an :term:`Event` when a Send contains more than one path or more
 than one timestamp and links each stored :term:`Resource` directly through
@@ -211,8 +237,11 @@ response as follows:
   the first one, after which Leshan drops the request.
 
 Each attempt has an HTTP timeout of 10 s. Leshan keeps pending retries in
-memory only, up to 10000 at a time, so a Leshan restart loses them. Delivery
-order is not guaranteed: a retried request can arrive after later requests.
+memory only, up to 10000 at a time, so a Leshan restart loses them.
+
+Leshan sends the requests of one device one at a time, in the order in which it
+handled the messages. Later requests do not wait for a retry, so a retried
+request can arrive after them.
 
 All four ingest endpoints run inside a single database transaction and schedule
 Celery tasks with ``transaction.on_commit``, so an HTTP ``500`` rolls back
@@ -246,6 +275,23 @@ Django sends commands to ``/api/clients/{endpoint}/{path}`` on Leshan.
    * - ``POST``
      - Execute
      - Resource path. An optional plain-text body holds the execute arguments.
+   * - ``POST`` ``{path}/observe``
+     - Observe
+     - Object instance or resource path. No body. The answer contains the
+       current value in ``content``, as for a read.
+   * - ``DELETE`` ``{path}/observe``
+     - Cancel Observation
+     - Observed path. No body. Leshan drops the observation even if the device
+       does not answer.
+   * - ``PUT`` ``{path}/attributes``
+     - Write-Attributes
+     - Object instance or resource path. The body holds ``pmin``, ``pmax``,
+       ``gt``, ``lt``, and ``st``, all optional. ``null`` removes the attribute
+       from the device.
+   * - ``GET`` ``observations``
+     - None
+     - Lists the observed paths of the current registration:
+       ``{"observations": ["/3303/0/5700"]}``. Sends nothing to the device.
 
 The command API accepts three query parameters:
 
@@ -283,14 +329,15 @@ device error message, if sent).
      - Invalid path, body, query parameter, or request.
      - ``error``
    * - ``404``
-     - No registered client with this endpoint name, or none over the required
-       ``transport``.
+     - No registered client with this endpoint name, none over the required
+       ``transport``, or no observation of the path to cancel.
      - ``error``
    * - ``502``
      - Device answered with an error (CoAP ``4.xx`` or ``5.xx``).
      - ``status``, ``code``, ``error``
    * - ``502``
-     - Device response is invalid.
+     - Device response is invalid, or the device answered an Observe request
+       without observing the path.
      - ``error`` (no ``code``)
    * - ``503``
      - Client sleeps, or Leshan rejected or cancelled the request.
@@ -327,6 +374,14 @@ device error message, if sent).
      - Command for an unregistered endpoint, ``404``
    * - ``transport_mismatch.json``
      - Command that requires DTLS for a plaintext registration, ``404``
+   * - ``observe_resource.json``, ``observe_object_instance.json``
+     - Observe of a resource and of ``5/0``, ``200``
+   * - ``observe_rejected.json``
+     - Observe of an unknown object instance, ``502`` with code ``4.04``
+   * - ``cancel_observation.json``
+     - Observe, list, cancel, and list again, ``200``
+   * - ``write_attributes.json``
+     - Accepted Write-Attributes, ``200``
    * - ``invalid_request.json``
      - Unknown format and mismatched resource ID, ``400``
 
@@ -378,6 +433,47 @@ Operations stuck in ``SENDING`` longer than ``STALE_SENDING_SECONDS`` (35 s,
 ``DEVICE_TIMEOUT + 30``) after a worker crash are recovered on the next
 ``process_pending_operations`` run using the same rules: ``AMBIGUOUS`` for
 execute or ``5/0/1``, ``FAILED`` at 3 attempts, or ``QUEUED`` otherwise.
+
+.. _ref-observe-reconcile:
+
+Observations
+............
+
+Leshan keeps observations in memory only and drops them when the registration
+ends. Django stores the wanted observations of an endpoint as
+:term:`Observation` rows. While a FOTA update is active, Django also wants
+``/5/0``, without a row. The Celery task ``reconcile_observations`` reads the
+``observations`` list of Leshan and removes the difference:
+
+- For a ``PENDING`` row, or an ``ACTIVE`` row that Leshan does not list, it
+  sends Write-Attributes and then Observe.
+- It cancels each observation in the list that Django does not want.
+- During a FOTA update, it dispatches the queued ``5/0/1`` write only after the
+  Observe attempt on ``/5/0`` ended. A failed attempt does not stop the update,
+  but after ``404`` or ``503`` the write waits for the next contact.
+
+The task runs when an observation is created or cancelled, when a FOTA update
+ends, and with each dispatch of pending operations. A Send or notification of a
+Queue Mode device triggers the dispatch only if an operation or observation is
+pending.
+
+.. list-table:: Command Response to Observation Status Mapping
+   :header-rows: 1
+   :widths: 40 18 42
+
+   * - Leshan Response or Error
+     - New Status
+     - Behavior
+   * - HTTP ``200`` for Observe
+     - ``ACTIVE``
+     - Stores the value in the answer like a notification.
+   * - HTTP ``400`` or ``502``
+     - ``FAILED``
+     - Stores the reason. Django tries again after the next registration. A
+       rejected Write-Attributes counts only if the row has attributes.
+   * - Any other status, timeout, or connection error
+     - ``PENDING``
+     - The task stops. Django tries again at the next contact.
 
 .. _ref-leshan-timeouts:
 

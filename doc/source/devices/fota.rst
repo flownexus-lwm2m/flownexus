@@ -124,7 +124,10 @@ Normal Progression
 ..................
 
 1. An operator starts an update. The server creates it in ``PENDING`` and
-   queues a ``5/0/1`` write.
+   queues a ``5/0/1`` write. The server observes ``/5/0`` before it sends the
+   write and cancels the observation when the update ends. If the device does
+   not accept the Observe, the update continues with the reports the device
+   sends (see :ref:`lwm2m-observe`).
 2. When the device confirms ``5/0/1``, status advances to ``URI_SENT``.
 3. The device downloads the binary over HTTP(S) and reports ``5/0/3=1``
    (``DOWNLOADING``). Co-reporting ``5/0/5=0`` (``DEFAULT``) with ``5/0/3``
@@ -142,11 +145,11 @@ Normal Progression
    LwM2M Object 5 state; it allows devices to run self-tests or wait for
    acknowledged traffic before confirming an MCUboot test-swap image.
 7. Once the device confirms the image and reports ``5/0/5=1`` (``SUCCESS``)
-   via LwM2M ``Send`` or a server ``GET /5`` read, status advances to
-   ``SUCCEEDED``. If ``5/0/5=1`` arrives while status is ``URI_SENT``,
-   ``DOWNLOADED``, or ``UPDATING`` (for example in an in-place update or if
-   ``Send`` races ahead of ``GET /3``), the server records ``5/0/5=1`` and
-   reads ``/3`` before marking ``SUCCEEDED``.
+   via LwM2M ``Send``, a notification, or a server ``GET /5`` read, status
+   advances to ``SUCCEEDED``. If ``5/0/5=1`` arrives while status is
+   ``URI_SENT``, ``DOWNLOADED``, or ``UPDATING`` (for example in an in-place
+   update or if ``Send`` races ahead of ``GET /3``), the server records
+   ``5/0/5=1`` and reads ``/3`` before marking ``SUCCEEDED``.
 
 .. _lwm2m-fota-failures:
 
@@ -159,7 +162,11 @@ cases:
 - The device reports ``5/0/5`` in ``2–9`` once ``5/0/1`` is in flight or
   confirmed (including while status is ``PENDING``). While ``5/0/1`` is still
   queued or ambiguous, the server ignores ``5/0/5`` in ``2–9`` so stale result
-  codes from earlier updates do not abort a new update.
+  codes from earlier updates do not abort a new update. The
+  server also ignores observed Object 5 values that are left over from an
+  earlier update: all values while ``5/0/1`` is queued, and then, while
+  status is ``PENDING`` or ``URI_SENT``, the old values until the device has
+  reported a different one.
 - The device reports ``5/0/3=0`` (``IDLE``) while status is ``DOWNLOADING``, or
   while status is ``DOWNLOADED`` before ``5/0/2`` is sent.
 - The device reports a mismatched ``3/0/3`` version on a ``/3`` read while
@@ -183,9 +190,9 @@ combines three server-side safeguards:
   ``/5`` to catch missed ``5/0/3=2`` or ``5/0/5=1`` reports. While status is
   ``UPDATING`` or ``VERIFYING``, registration updates also retry ``GET /3``
   until the version is verified or confirmed.
-- **Queue Mode Send dispatch:** Incoming LwM2M ``Send`` messages from a Queue
-  Mode device trigger dispatch of queued operations (including ``5/0/2``
-  Execute and configuration writes) while the device is awake. Set
+- **Queue Mode dispatch:** Incoming LwM2M ``Send`` messages and notifications
+  from a Queue Mode device trigger dispatch of queued operations (including
+  ``5/0/2`` Execute and configuration writes) while the device is awake. Set
   ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS`` identically in Django and Leshan (see
   :ref:`ref-config-env`) to match the fleet's receive window.
 - **Inactivity deadlines:** A periodic Celery beat task

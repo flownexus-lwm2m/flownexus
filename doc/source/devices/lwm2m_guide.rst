@@ -8,8 +8,8 @@ LwM2M Device Guide
 
 .. meta::
    :description: Supported LwM2M operations and limits in flownexus:
-      registration, Send telemetry, Read, Write, Execute, Queue Mode, and
-      Firmware Update over Object 5.
+      registration, Send telemetry, Observe, Read, Write, Execute, Queue Mode,
+      and Firmware Update over Object 5.
 
 Device communication with Leshan follows the Open Mobile Alliance (OMA)
 Lightweight M2M (LwM2M) v1.1.1 specifications (`LwM2M core specification
@@ -48,9 +48,10 @@ Supported Operations and Limits
      - Primary telemetry uplink, encoded as Sensor Measurement Lists (SenML)
        Concise Binary Object Representation (CBOR).
    * - LwM2M Observe
-     - Not supported
-     - Neither Leshan nor Django creates observations; devices must push values
-       with LwM2M Send.
+     - Supported
+     - Object instances and resources, with the attributes ``pmin``, ``pmax``,
+       ``gt``, ``lt``, and ``st``. See :ref:`lwm2m-observe` and
+       :ref:`ref-limitations`.
    * - Read (Downlink)
      - Partial
      - Django reads ``/3`` after registration and ``/5`` when reconciling
@@ -97,6 +98,34 @@ single LwM2M Send:
 - Leshan rejects a Send with two values for the same path and identical
   timestamp with CoAP ``4.00`` (see :ref:`ref-ingest-api` for the Zephyr data
   cache one-second granularity caveat).
+
+.. _lwm2m-observe:
+
+Observe
+-------
+
+Users and API tokens can observe an object instance or a resource (see
+:doc:`fleet_ui` and :ref:`ref-public-api`). During each Firmware Over-the-Air
+(FOTA) update, flownexus also observes ``/5/0``, so a device whose LwM2M client
+supports only Observe can complete an update without LwM2M Send. A device that
+rejects this Observe must report ``5/0/3`` and ``5/0/5`` with Send.
+
+- **Attributes:** Sent with Write-Attributes before the Observe. ``gt``, ``lt``,
+  and ``st`` need a numeric resource. ``/5/0`` accepts no attributes, because
+  ``pmin`` delays the state changes of an update.
+- **Registration:** Observations end with the registration. Django observes the
+  paths again after each Register.
+- **Queue Mode:** A sleeping device receives a new observation at its next
+  contact. A cancelled observation ends in Leshan at once.
+- **Send and Observe:** Do not report the same telemetry path with both, because
+  flownexus stores both values. For Object 5, both are allowed: repeated states
+  do not repeat update steps.
+- **Events:** A notification of an object instance with several resources
+  creates one :term:`Event`. A notification of a resource creates no Event.
+- **Composite Observe:** Out of scope; see :ref:`ref-limitations`.
+
+.. mgram:: ../diagrams/observe_sequence.mgram
+   :caption: LwM2M Observe lifecycle: persisted desire in Django, reconciliation on registration or wake-up, notification ingest, and cancellation
 
 .. _lwm2m-queue-mode:
 

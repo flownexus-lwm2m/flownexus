@@ -97,6 +97,7 @@ Choose the section that matches your role:
    reference/lwm2m_objects
    reference/firmware_compatibility
    reference/configuration
+   reference/limitations
    reference/glossary
 
 .. toctree::

@@ -66,6 +66,12 @@ class site col=3 row=2 : Site
   | name: str
   | is_active: bool
 
+class observation col=0 row=1 : Observation
+  | path: str
+  | pmin, pmax: int
+  | gt, lt, st: float
+  | status: Status
+
 class firmware col=3 row=3 : Firmware
   | version: str
   | binary: File
@@ -90,6 +96,7 @@ directed fw_update.w -> operation.e to=0..2 : uri | exec
 directed fw_update.n -> endpoint.s to=1
 directed fw_update.e -> firmware.w to=1
 directed endpoint.e -> site.w to=0..1
+directed observation -> endpoint to=1
 directed membership -> site to=1
 directed membership -> user to=1
 directed profile -> user to=1

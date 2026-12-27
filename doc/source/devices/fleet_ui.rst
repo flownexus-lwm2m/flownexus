@@ -14,15 +14,15 @@ Fleet UI
 The fleet UI at ``/fleet/`` shows the endpoints of your sites and queues
 operations and firmware updates for them. What you can change depends on your
 role in the site: Viewer reads and exports CSV, Operator also writes, executes,
-reboots, and starts and cancels firmware updates, Admin also manages members and
-API tokens (see :doc:`access_control`).
+reboots, observes, and starts and cancels firmware updates, Admin also manages
+members and API tokens (see :doc:`access_control`).
 
 Sites and Navigation
 --------------------
 
 - **Site switcher (top bar):** Selects the site that all pages show. Users with
   more than one site also get **All sites**, which is read-only: switch to a
-  single site to write, execute, reboot, or start updates.
+  single site to write, execute, reboot, observe, or start updates.
 - **Soon:** Pages and tabs with this label (Issues, Logs & Metrics, Rollouts,
   and the endpoint tabs Config, Logs & Metrics, Coredumps) are not available
   yet.
@@ -114,6 +114,10 @@ The tabs are:
   one integer, float, or boolean resource, **History** also shows a chart of
   its values in the selected period. A series of more than 200 values shows
   the mean (booleans: the last value) per time bucket.
+- **Observations:** The LwM2M observations of the endpoint with attributes,
+  status, and last notification. **Observe…** requests a new one and **Cancel…**
+  removes one (see :ref:`lwm2m-observe`). The observation that a firmware update
+  uses internally is not listed.
 
 .. figure:: /_static/fleet_ui/lwm2m.webp
    :alt: LwM2M tab with the resources of objects 1 and 3 and Write and Execute buttons
@@ -213,6 +217,22 @@ Status Reference
        applied the operation; check the reported value.
    * - Cancelled
      - Cancelled before it was sent.
+
+.. list-table:: Observation status
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Status
+     - Meaning
+   * - Pending
+     - The endpoint has not accepted the observation yet. Shown as **Waits for
+       wake-up** or **Waits until online** when the endpoint sleeps or is
+       offline.
+   * - Active
+     - The endpoint reports changes of the path.
+   * - Failed
+     - The endpoint rejected the observation or its attributes; the reason is
+       shown. flownexus tries again after the next registration.
 
 .. list-table:: Firmware update status
    :header-rows: 1

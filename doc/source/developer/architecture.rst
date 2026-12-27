@@ -133,7 +133,8 @@ event.
 HTTP request to Leshan's command API, and writes the final status only if the
 row is still ``SENDING`` (preserving mid-flight operator cancellations). For
 the exact HTTP/CoAP response mapping, retry counts, and timeouts, see
-:ref:`ref-command-mapping`.
+:ref:`ref-command-mapping`. The same dispatch runs ``reconcile_observations``,
+which makes Leshan observe the wanted paths (see :ref:`ref-observe-reconcile`).
 
 If a worker crashes mid-request, ``process_pending_operations`` recovers rows
 stuck in ``SENDING`` longer than ``STALE_SENDING_SECONDS`` (35 s) using the

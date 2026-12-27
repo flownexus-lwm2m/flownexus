@@ -115,7 +115,8 @@ flownexus emits ``category: "audit"`` events for five domains:
   SHA-256), ``firmware.deleted``, ``firmware.restored``, and
   ``firmware.delete_blocked``.
 - **Device commands:** ``command.queued``, ``command.confirmed``,
-  ``command.rejected``, ``command.ambiguous``, and ``command.failed``.
+  ``command.rejected``, ``command.ambiguous``, ``command.failed``,
+  ``observation.created``, and ``observation.cancelled``.
 - **Access and administration:** ``auth.login_succeeded``,
   ``auth.login_failed``, ``auth.logout``, ``auth.permission_denied`` (HTTP
   403), ``auth.password_changed``, ``admin.user_created``,

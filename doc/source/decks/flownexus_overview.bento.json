@@ -1198,7 +1198,7 @@
       "id": "s-next",
       "background": "#FFFFFF",
       "transition": "none",
-      "notes": "Closing slide with demo/docs links and open roadmap plans: P-015 (device observability), P-026 (fleet alerts), P-020/P-031/P-035 (SSE, Observe, on-demand Read).",
+      "notes": "Closing slide with demo/docs links and open roadmap plans: P-015 (device observability), P-026 (fleet alerts), P-020/P-035 (SSE, on-demand Read).",
       "elements": [
         {
           "id": "accent-bar",
@@ -1324,7 +1324,7 @@
           "h": 332,
           "rotation": 0,
           "opacity": 1,
-          "html": "• Device observability (logs, coredumps)<br>• Fleet alerts &amp; notifications<br>• LwM2M Observe, Read &amp; SSE events",
+          "html": "• Device observability (logs, coredumps)<br>• Fleet alerts &amp; notifications<br>• LwM2M Read &amp; SSE events",
           "fontSize": 22,
           "fontFamily": "'Inter Variable', -apple-system, 'Segoe UI', Roboto, sans-serif",
           "fontWeight": 400,
