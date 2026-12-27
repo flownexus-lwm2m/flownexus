@@ -102,6 +102,58 @@ SCENARIOS = {
             ("flownexus fota report 0 5",),
         ),
     ),
+    "notify_resource": Scenario(
+        "Notification of an observed resource after its value changed.",
+        steps=(
+            (
+                f"http POST {DEVICE}/3303/0/5700/observe?timeout=5",
+                "lwm2m write /3303/0/5700 -f 22.5",
+            ),
+        ),
+    ),
+    "notify_object_instance": Scenario(
+        "Notification of the observed Firmware Update object instance (5/0); "
+        "Leshan splits the instance into its resources.",
+        steps=((f"http POST {DEVICE}/5/0/observe?timeout=5", "lwm2m write /5/0/3 -u8 1"),),
+    ),
+    "observe_resource": Scenario(
+        "Observe of one resource; Leshan answers with the initial value.",
+        steps=((f"http POST {DEVICE}/3303/0/5700/observe?timeout=5",),),
+        kind="command",
+    ),
+    "observe_object_instance": Scenario(
+        "Observe of the Firmware Update object instance (5/0), as Django requests "
+        "it for a FOTA update.",
+        steps=((f"http POST {DEVICE}/5/0/observe?timeout=5",),),
+        kind="command",
+    ),
+    "observe_rejected": Scenario(
+        "Observe of an object instance that the device does not have; the device answers 4.04.",
+        steps=((f"http POST {DEVICE}/3303/9/observe?timeout=5",),),
+        kind="command",
+    ),
+    "cancel_observation": Scenario(
+        "List of the active observations before and after a cancel.",
+        steps=(
+            (
+                f"http POST {DEVICE}/3303/0/5700/observe?timeout=5",
+                f"http GET {DEVICE}/observations?timeout=5",
+                f"http DELETE {DEVICE}/3303/0/5700/observe?timeout=5",
+                f"http GET {DEVICE}/observations?timeout=5",
+            ),
+        ),
+        kind="command",
+    ),
+    "write_attributes": Scenario(
+        "Write of notification attributes; null removes an attribute.",
+        steps=(
+            (
+                f"http PUT {DEVICE}/3303/0/5700/attributes?timeout=5 "
+                '{"pmin": 10, "pmax": 60, "gt": 25.5, "lt": null, "st": null}',
+            ),
+        ),
+        kind="command",
+    ),
     "read_device_object": Scenario(
         "Read of the Device object, as Django requests it after a registration.",
         steps=((f"http GET {DEVICE}/3?timeout=5",),),

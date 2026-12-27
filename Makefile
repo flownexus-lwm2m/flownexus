@@ -231,11 +231,14 @@ image-smoke-test: $(IMAGES)
 test-e2e: $(SIM_BINARY) $(LESHAN_IMAGE)
 	$(SYSTEM_TEST) devtools.zephyr.e2e.test_scenarios devtools.zephyr.e2e.test_dtls
 
-# Build signed nucleo_h753zi MCUboot images (v1, v2, v2-unconfirmed) for Tier-2 Renode E2E
+# Build signed nucleo_h753zi MCUboot images (v1, v2, v2-unconfirmed and the
+# Observe-only v1, v2) for Tier-2 Renode E2E
 build-renode:
 	$(TWISTER) -p nucleo_h753zi -O $(TWISTER_OUT)/renode && \
 	$(call zephyr_link,renode,flownexus.client.renode.v1,build-renode-v1) && \
 	$(call zephyr_link,renode,flownexus.client.renode.v2,build-renode-v2) && \
+	$(call zephyr_link,renode,flownexus.client.renode.v1_observe,build-renode-v1-observe) && \
+	$(call zephyr_link,renode,flownexus.client.renode.v2_observe,build-renode-v2-observe) && \
 	$(call zephyr_link,renode,flownexus.client.renode.v2_unconfirmed,build-renode-v2-unconfirmed)
 
 # Run the Tier-2 Renode + MCUboot FOTA E2E scenarios

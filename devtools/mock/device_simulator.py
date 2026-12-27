@@ -57,13 +57,41 @@ def firmware_object(state=0, result=0):
     }
 
 
+def float_resource(value):
+    return {"kind": "singleResource", "id": 5700, "type": "FLOAT", "value": value}
+
+
 class MockLeshanHandler(http.server.BaseHTTPRequestHandler):
+    def _answer(self, status, body):
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def _observe_target(self, action):
+        """Return endpoint and LwM2M path of /api/clients/{ep}/{path}/{action}, else None."""
+        parts = urlparse(self.path).path.strip("/").split("/")
+        if parts[:2] == ["api", "clients"] and len(parts) in (6, 7) and parts[-1] == action:
+            return parts[2], "/" + "/".join(parts[3:-1])
+        return None
+
+    def do_DELETE(self):
+        target = self._observe_target("observe")
+        if target and self.server.mock_backend.cancel_observation(*target):
+            self._answer(200, {})
+        else:
+            self._answer(404, {"error": "no observation"})
+
     def do_GET(self):
         # Handle /api/clients/{ep}/3 and /5 (Django reads Device and Firmware objects)
         path_parts = urlparse(self.path).path.strip("/").split("/")
         if len(path_parts) == 4 and path_parts[:2] == ["api", "clients"]:
             mock_backend = getattr(self.server, "mock_backend", None)
             ep = path_parts[2]
+            if path_parts[3] == "observations":
+                observed = sorted(mock_backend.observed.get(ep, ()))
+                self._answer(200, {"observations": observed})
+                return
             info = mock_backend.fota_states.get(ep, {}) if mock_backend is not None else {}
             if path_parts[3] == "3":
                 version = info.get("installed_version", "v0.0.1")
@@ -77,10 +105,7 @@ class MockLeshanHandler(http.server.BaseHTTPRequestHandler):
             else:
                 body = None
             if body is not None:
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps(body).encode())
+                self._answer(200, body)
                 return
         self.send_response(404)
         self.end_headers()
@@ -90,6 +115,9 @@ class MockLeshanHandler(http.server.BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         content_length = int(self.headers.get("Content-Length", 0))
         post_data = self.rfile.read(content_length).decode("utf-8")
+        if self._observe_target("attributes"):
+            self._answer(200, {"status": "CHANGED", "code": "2.04"})  # accepted, but ignored
+            return
 
         print(f"Mock Leshan received PUT: {path}")
 
@@ -132,6 +160,14 @@ class MockLeshanHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if target := self._observe_target("observe"):
+            content = self.server.mock_backend.observe(*target)
+            if content is None:
+                self._answer(502, {"status": "NOT_FOUND", "code": "4.04"})
+            else:
+                self._answer(200, {"status": "CONTENT", "code": "2.05", "content": content})
+            return
+
         # Handle /api/clients/{ep}/5/0/2 (Execute Update)
         path = urlparse(self.path).path
         print(f"Mock Leshan received POST: {path}")
@@ -181,6 +217,8 @@ class MockBackend:
         self.endpoints = []
         # start_time is set in start() after registration completes
         self.fota_states = {}  # ep -> current_fota_info
+        self.telemetry = {}  # ep -> latest value per object
+        self.observed = {}  # ep -> observed paths
         self.enable_leshan_api = config.get("enable_leshan_api", True)
         self.leshan_api_port = config.get("leshan_api_port", 8081)
         token = (
@@ -191,8 +229,50 @@ class MockBackend:
         self._session = requests.Session()
         self._session.headers["X-Flownexus-Token"] = token
 
+    def _value(self, endpoint, path):
+        """Return the value of an observable path as Leshan encodes it, None if unknown."""
+        if path == "/5/0":
+            info = self.fota_states.get(endpoint, {})
+            return firmware_object(info.get("state", 0), info.get("result", 0))["instances"][0]
+        for object_id, value in self.telemetry.get(endpoint, {3303: 20.0, 3304: 40.0}).items():
+            if path == f"/{object_id}/0/5700":
+                return float_resource(value)
+            if path == f"/{object_id}/0":
+                return {"kind": "instance", "id": 0, "resources": [float_resource(value)]}
+        return None
+
+    def observe(self, endpoint, path):
+        content = self._value(endpoint, path)
+        if content is not None:
+            self.observed.setdefault(endpoint, set()).add(path)
+        return content
+
+    def cancel_observation(self, endpoint, path):
+        observed = self.observed.get(endpoint, set())
+        found = path in observed
+        observed.discard(path)
+        return found
+
+    def _notify(self, endpoint, path):
+        """Forward the value of an observed path like the ObservationListener of Leshan."""
+        content = self._value(endpoint, path)
+        nodes = {path: content}
+        if content["kind"] == "instance":
+            nodes = {f"{path}/{node['id']}": node for node in content["resources"]}
+        payload = {
+            "ep": endpoint,
+            "transport_security": "dtls_x509",
+            "source": "observe",
+            "val": [{"null": {"nodes": nodes}}],
+        }
+        try:
+            self._session.post(f"{self.target_url}/resource/timestamped", json=payload, timeout=5)
+        except Exception as e:
+            logger.error(f"Error sending notification for {endpoint}: {e}")
+
     def _register_device(self, imei):
         urn = f"urn:imei:{imei}"
+        self.observed.pop(urn, None)
         payload = {
             "ep": urn,
             "event": "registered",
@@ -223,30 +303,24 @@ class MockBackend:
         temp = 20 + 5 * math.sin(tick / 10.0 + int(imei) % 10)
         # Random humidity (Object 3304, Resource 5700)
         hum = 40 + 20 * random.random()
+        self.telemetry[urn] = {3303: round(temp, 2), 3304: round(hum, 2)}
+
+        # An observed value is reported by a notification only, not also by a Send
+        observed = self.observed.get(urn, set()) - {"/5/0"}
+        for path in sorted(observed):
+            self._notify(urn, path)
+        nodes = {
+            f"/{object_id}/0/5700": float_resource(value)
+            for object_id, value in self.telemetry[urn].items()
+            if not observed & {f"/{object_id}/0", f"/{object_id}/0/5700"}
+        }
+        if not nodes:
+            return
 
         payload = {
             "ep": urn,
             "transport_security": "dtls_x509",
-            "val": [
-                {
-                    "null": {
-                        "nodes": {
-                            "/3303/0/5700": {
-                                "kind": "singleResource",
-                                "id": 5700,
-                                "type": "FLOAT",
-                                "value": round(temp, 2),
-                            },
-                            "/3304/0/5700": {
-                                "kind": "singleResource",
-                                "id": 5700,
-                                "type": "FLOAT",
-                                "value": round(hum, 2),
-                            },
-                        }
-                    }
-                }
-            ],
+            "val": [{"null": {"nodes": nodes}}],
         }
         try:
             url = f"{self.target_url}/resource/timestamped"
@@ -272,6 +346,8 @@ class MockBackend:
             logger.info(f"Reported FOTA state {state} for {endpoint}")
         except Exception as e:
             logger.error(f"Error reporting FOTA state: {e}")
+        if "/5/0" in self.observed.get(endpoint, set()):
+            self._notify(endpoint, "/5/0")
 
     def process_fota(self, endpoint, uri):
         logger.info(f"Processing FOTA for {endpoint} with URI: {uri}")
@@ -326,6 +402,7 @@ class MockBackend:
         info["installed_version"] = version
         info["state"] = 0
         info["result"] = 0
+        self.observed.pop(endpoint, None)
         print(f"Mock device '{endpoint}' rebooting and reporting version: {version}")
         reg_payload = {
             "ep": endpoint,
@@ -364,6 +441,8 @@ class MockBackend:
             self._session.post(
                 f"{self.target_url}/resource/timestamped", json=confirm_payload, timeout=5
             )
+            if "/5/0" in self.observed.get(endpoint, set()):
+                self._notify(endpoint, "/5/0")
             logger.info(f"Reported new version {version} and 5/0/5=1 for {endpoint}")
         except Exception as e:
             logger.error(f"Error reporting FOTA completion: {e}")

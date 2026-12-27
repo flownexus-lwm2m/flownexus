@@ -265,6 +265,44 @@ def test_exact_telemetry_and_event_delivery(e2e_context: E2EContext) -> None:
     assert any(event["type"] in {"3303", "3304"} for event in events[len(initial_events) :])
 
 
+@pytest.mark.parametrize(
+    ("target", "resource"),
+    [("/3303/0/5700", "/3303/0/5700"), ("/3304/0", "/3304/0/5700")],
+    ids=["resource", "instance"],
+)
+def test_observed_value_change_is_ingested(
+    e2e_context: E2EContext, target: str, resource: str
+) -> None:
+    """A changed value arrives through Observe, without an LwM2M Send."""
+
+    api, device, config = e2e_context.api, e2e_context.device, e2e_context.config
+    log_path = target.strip("/")
+    e2e_context.wait_registered(True)
+    observation = api.observe(target)
+    device.logs.wait_for(rf"Observer added for {log_path}\b", timeout=config.timeout)
+    poll_until(
+        api.observations,
+        lambda rows: any(
+            row["id"] == observation["id"] and row["status"] == "active" for row in rows
+        ),
+        timeout=config.timeout,
+        description=f"active observation of {target}",
+    )
+
+    for value in (41.25, 42.5):
+        device.shell.command(ShellContract.write_float(resource, value))
+        poll_until(
+            lambda: api.resources(resource),
+            lambda rows, value=value: matching_resource(rows, resource, value),
+            timeout=config.timeout,
+            description=f"notification {resource}={value}",
+        )
+
+    api.cancel_observation(observation["id"])
+    device.logs.wait_for(rf"Observer removed for {log_path}\b", timeout=config.timeout)
+    assert api.observations() == []
+
+
 def test_object_model_multi_instance_and_signal_resources(e2e_context: E2EContext) -> None:
     """Objects 3 and 4 as typed by the OMA models: multi-instance resources and /4/0/2."""
     api = e2e_context.api
@@ -345,12 +383,19 @@ def test_fota_through_firmware_object(e2e_context: E2EContext) -> None:
 
 
 def test_fota_lost_downloaded_send_reconciles_on_update(e2e_context: E2EContext) -> None:
-    """F2: a lost 5/0/3=2 Send is recovered via GET /5 on the next registration update."""
+    """F2: a lost 5/0/3=2 report is recovered via GET /5 on the next registration update."""
 
     version = e2e_context.version("2.7.0")
     update = e2e_context.start_manual_downloading(version, b"fota-f2-payload")
 
-    # Set 5/0/3=2 locally without sending it, simulating a dropped LwM2M Send.
+    # Set 5/0/3=2 locally without Send or observation, simulating a lost report.
+    response = requests.delete(
+        f"http://127.0.0.1:{e2e_context.config.leshan_http_port}"
+        f"/api/clients/{e2e_context.config.endpoint}/5/0/observe",
+        params={"timeout": 5},
+        timeout=10,
+    )
+    response.raise_for_status()
     e2e_context.device.shell.command(ShellContract.write_uint("/5/0/3", 2, bits=8))
     e2e_context.device.shell.command(ShellContract.update())
 

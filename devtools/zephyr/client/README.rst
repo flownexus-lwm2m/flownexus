@@ -67,6 +67,9 @@ Overlays:
 - ``overlay-bootstrap.conf``: bootstrap server
 - ``overlay-queue.conf``: Queue Mode
 
+Set ``CONFIG_FLOWNEXUS_FOTA_SEND_REPORT=n`` to report ``5/0/3`` and ``5/0/5``
+only through Observe, without LwM2M Send.
+
 Set ``CONFIG_LWM2M_APP_AUTOSTART=y`` to register with ``CONFIG_LWM2M_APP_ID``
 at boot.
 

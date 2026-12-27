@@ -11,6 +11,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/logging/log_ctrl.h>
 #if defined(CONFIG_BOOTLOADER_MCUBOOT)
 #include <zephyr/dfu/flash_img.h>
 #include <zephyr/dfu/mcuboot.h>
@@ -70,6 +71,9 @@ static int report(bool with_result)
 		LWM2M_OBJ(LWM2M_OBJECT_FIRMWARE_ID, 0, 5),
 	};
 
+	if (!IS_ENABLED(CONFIG_FLOWNEXUS_FOTA_SEND_REPORT)) {
+		return 0;
+	}
 	if (ctx == NULL) {
 		return -ENOTCONN;
 	}
@@ -91,11 +95,15 @@ int fota_set_result(uint8_t result)
 
 int fota_report_state_result(uint8_t state, uint8_t result)
 {
-	int ret = lwm2m_set_u8(&LWM2M_OBJ(LWM2M_OBJECT_FIRMWARE_ID, 0, 3), state);
+	int ret;
 
+	/* Keep both resources in one notification */
+	lwm2m_registry_lock();
+	ret = lwm2m_set_u8(&LWM2M_OBJ(LWM2M_OBJECT_FIRMWARE_ID, 0, 3), state);
 	if (ret == 0) {
 		ret = lwm2m_set_u8(&LWM2M_OBJ(LWM2M_OBJECT_FIRMWARE_ID, 0, 5), result);
 	}
+	lwm2m_registry_unlock();
 	return ret < 0 ? ret : report(true);
 }
 
@@ -332,6 +340,7 @@ static void fota_apply_update(const struct download_ctx *ctx)
 	}
 	LOG_INF("MCUboot upgrade requested; rebooting");
 	k_msleep(200);
+	LOG_PANIC();
 	sys_reboot(SYS_REBOOT_COLD);
 }
 #else

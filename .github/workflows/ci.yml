@@ -222,7 +222,9 @@ jobs:
           path: |
             flownexus/devtools/zephyr/client/build-renode-v1/mcuboot/zephyr/zephyr.hex
             flownexus/devtools/zephyr/client/build-renode-v1/client/zephyr/zephyr.signed.hex
+            flownexus/devtools/zephyr/client/build-renode-v1-observe/client/zephyr/zephyr.signed.hex
             flownexus/devtools/zephyr/client/build-renode-v2/client/zephyr/zephyr.signed.bin
+            flownexus/devtools/zephyr/client/build-renode-v2-observe/client/zephyr/zephyr.signed.bin
             flownexus/devtools/zephyr/client/build-renode-v2-unconfirmed/client/zephyr/zephyr.signed.bin
           if-no-files-found: error
 

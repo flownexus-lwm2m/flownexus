@@ -40,6 +40,10 @@ Tier-2 Renode + MCUboot FOTA tests (``test_fota_renode.py``, emulated
    make build-renode
    make test-fota-renode
 
+``make build-renode`` also builds the client with
+``CONFIG_FLOWNEXUS_FOTA_SEND_REPORT=n`` for the test that reports Object 5 only
+through Observe.
+
 Fast harness unit tests (``test_harness.py``) run under ``make test-unit``
 without starting the stack.
 

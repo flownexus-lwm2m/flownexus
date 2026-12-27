@@ -632,6 +632,16 @@ class DjangoApi:
     def execute(self, path: str) -> dict:
         return self._post("execute", {"path": path})
 
+    def observations(self) -> list[dict]:
+        return self._all_pages("observations/")
+
+    def observe(self, path: str) -> dict:
+        return self._post("observations/", {"path": path})
+
+    def cancel_observation(self, observation_id: int) -> None:
+        response = self._session.delete(self._url(f"observations/{observation_id}/"), timeout=10)
+        response.raise_for_status()
+
     def _firmware_url(self) -> str:
         endpoint = quote(self.endpoint, safe=":")
         return f"{self.base_url}/flownexus/ingest/endpoints/{endpoint}/firmware/"

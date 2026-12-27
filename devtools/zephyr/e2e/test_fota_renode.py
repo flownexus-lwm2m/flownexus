@@ -34,18 +34,22 @@ ROOT = Path(__file__).resolve().parents[3]
 CLIENT_DIR = ROOT / "devtools/zephyr/client"
 
 
-def _require_renode_artifacts() -> tuple[Path, Path, Path, Path]:
-    mcuboot_hex = CLIENT_DIR / "build-renode-v1/mcuboot/zephyr/zephyr.hex"
-    v1_hex = CLIENT_DIR / "build-renode-v1/client/zephyr/zephyr.signed.hex"
-    v2_bin = CLIENT_DIR / "build-renode-v2/client/zephyr/zephyr.signed.bin"
-    v2_unconfirmed_bin = CLIENT_DIR / "build-renode-v2-unconfirmed/client/zephyr/zephyr.signed.bin"
-    missing = [p for p in (mcuboot_hex, v1_hex, v2_bin, v2_unconfirmed_bin) if not p.is_file()]
+MCUBOOT_HEX = CLIENT_DIR / "build-renode-v1/mcuboot/zephyr/zephyr.hex"
+V1_HEX = CLIENT_DIR / "build-renode-v1/client/zephyr/zephyr.signed.hex"
+V1_OBSERVE_HEX = CLIENT_DIR / "build-renode-v1-observe/client/zephyr/zephyr.signed.hex"
+V2_BIN = CLIENT_DIR / "build-renode-v2/client/zephyr/zephyr.signed.bin"
+V2_OBSERVE_BIN = CLIENT_DIR / "build-renode-v2-observe/client/zephyr/zephyr.signed.bin"
+V2_UNCONFIRMED_BIN = CLIENT_DIR / "build-renode-v2-unconfirmed/client/zephyr/zephyr.signed.bin"
+ARTIFACTS = (MCUBOOT_HEX, V1_HEX, V1_OBSERVE_HEX, V2_BIN, V2_OBSERVE_BIN, V2_UNCONFIRMED_BIN)
+
+
+def _require_renode_artifacts() -> None:
+    missing = [p for p in ARTIFACTS if not p.is_file()]
     if missing:
         msg = f"Missing Renode MCUboot build artifacts (run make build-renode): {missing}"
         if os.environ.get("FLOWNEXUS_RUN_RENODE") == "1":
             pytest.fail(msg)
         pytest.skip(msg)
-    return mcuboot_hex, v1_hex, v2_bin, v2_unconfirmed_bin
 
 
 @dataclass
@@ -57,8 +61,6 @@ class RenodeEnv:
     server: str
     device: RenodeDevice
     api: DjangoApi
-    v2_bin: Path
-    v2_unconfirmed_bin: Path
     _boot_count: int = 0
 
     def wait_boot(self, *patterns: str) -> None:
@@ -98,7 +100,7 @@ class RenodeEnv:
 def renode_stack(tmp_path_factory: pytest.TempPathFactory):
     if os.getenv("FLOWNEXUS_RUN_RENODE") != "1":
         pytest.skip("set FLOWNEXUS_RUN_RENODE=1 to run Renode + MCUboot FOTA E2E tests")
-    artifacts = _require_renode_artifacts()
+    _require_renode_artifacts()
     artifact_root = Path(
         os.getenv("FLOWNEXUS_E2E_ARTIFACT_ROOT", tmp_path_factory.mktemp("renode"))
     )
@@ -111,16 +113,15 @@ def renode_stack(tmp_path_factory: pytest.TempPathFactory):
     )
     try:
         stack.start()
-        yield config, stack, artifacts
+        yield config, stack
     finally:
         stack.stop()
 
 
 @pytest.fixture
 def renode_env(renode_stack, request: pytest.FixtureRequest):
-    config, stack, artifacts = renode_stack
-    mcuboot_hex, v1_hex, v2_bin, v2_unconfirmed_bin = artifacts
-    tag = request.node.name.rsplit("_", 1)[-1][:6]
+    config, stack = renode_stack
+    tag = request.node.originalname.rsplit("_", 1)[-1][:6]
     endpoint = f"{config.endpoint}-{tag}"
     supervisor = ProcessSupervisor(config.artifact_dir)
     device: RenodeDevice | None = None
@@ -128,8 +129,8 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
         device = RenodeDevice(
             supervisor,
             config.artifact_dir,
-            mcuboot_hex=mcuboot_hex,
-            app_signed_hex=v1_hex,
+            mcuboot_hex=MCUBOOT_HEX,
+            app_signed_hex=getattr(request, "param", V1_HEX),
             runtime=stack._runtime or "docker",
             tcp_forwards=(config.django_port,),
             udp_forwards=(config.leshan_coap_port,),
@@ -142,8 +143,6 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
             server=f"coap://{RENODE_HOST_IP}:{config.leshan_coap_port}",
             device=device,
             api=DjangoApi(stack.django_url, endpoint, stack.provision_api(endpoint)),
-            v2_bin=v2_bin,
-            v2_unconfirmed_bin=v2_unconfirmed_bin,
         )
         env.wait_boot()
         env.start_client()
@@ -163,7 +162,7 @@ def renode_env(renode_stack, request: pytest.FixtureRequest):
 def test_renode_mcuboot_fota_happy_path(renode_env: RenodeEnv) -> None:
     """Real HTTP pull, STM32H7 flash write, MCUboot RSA-2048 swap, and confirm."""
 
-    update = renode_env.api.create_firmware_update("v2.0.0", renode_env.v2_bin.read_bytes())
+    update = renode_env.api.create_firmware_update("v2.0.0", V2_BIN.read_bytes())
 
     # Device downloads ~234 KB over HTTP, flashes slot1, requests upgrade, and reboots.
     renode_env.wait_boot(r"Swap type: test", r"Image version: v2\.0\.0")
@@ -175,10 +174,26 @@ def test_renode_mcuboot_fota_happy_path(renode_env: RenodeEnv) -> None:
     assert finished["firmware"]["version"] == "v2.0.0"
 
 
+@pytest.mark.parametrize("renode_env", [V1_OBSERVE_HEX], indirect=True, ids=["v1-observe"])
+def test_renode_mcuboot_fota_observe(renode_env: RenodeEnv) -> None:
+    """Both images report Object 5 only through Observe, never with LwM2M Send."""
+
+    update = renode_env.api.create_firmware_update("v2.1.0", V2_OBSERVE_BIN.read_bytes())
+
+    renode_env.device.uart.wait_for(r"Observer added for 5/0\b", timeout=renode_env.config.timeout)
+    renode_env.device.uart.wait_for(r"write 5/0/1=", timeout=renode_env.config.timeout)
+    renode_env.wait_boot(r"Swap type: test", r"Image version: v2\.1\.0")
+
+    renode_env.start_client(ready_pattern=r"MCUboot image confirmed")
+
+    finished = renode_env.wait_update(update["id"], "Observe-only FOTA success", status="SUCCEEDED")
+    assert finished["firmware"]["version"] == "v2.1.0"
+
+
 def test_renode_mcuboot_rejects_corrupt_signature(renode_env: RenodeEnv) -> None:
     """MCUboot rejects a tampered image signature in slot1 and keeps v1.0.0."""
 
-    tampered = bytearray(renode_env.v2_bin.read_bytes())
+    tampered = bytearray(V2_BIN.read_bytes())
     # Corrupt payload bytes well past the 1 KB MCUboot header so RSA/SHA-256 verification fails.
     tampered[2048] ^= 0xFF
     tampered[2049] ^= 0xAA
@@ -195,9 +210,7 @@ def test_renode_mcuboot_rejects_corrupt_signature(renode_env: RenodeEnv) -> None
 def test_renode_mcuboot_reverts_unconfirmed_image(renode_env: RenodeEnv) -> None:
     """Unconfirmed v2.0.0 reverts to v1.0.0 on hard reset; Django marks update FAILED."""
 
-    update = renode_env.api.create_firmware_update(
-        "v2.0.2", renode_env.v2_unconfirmed_bin.read_bytes()
-    )
+    update = renode_env.api.create_firmware_update("v2.0.2", V2_UNCONFIRMED_BIN.read_bytes())
 
     renode_env.wait_boot(r"Swap type: test", r"Image version: v2\.0\.0")
 
