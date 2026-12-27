@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Dialogs of the endpoint pages, the firmware pages and Settings. The trigger button carries the
 // values in data attributes; the server enforces every action again.
 (() => {
@@ -80,9 +81,18 @@
     }
   }
 
+  function pickImage(image, wanted) {
+    if (wanted !== undefined) {
+      pick(image, wanted, image.querySelector("option[selected]")?.value || "");
+    }
+    if (image.selectedOptions[0]?.disabled || !image.value) {
+      image.value = [...image.options].find((o) => !o.disabled)?.value || "";
+    }
+  }
+
   // Start update with an endpoint choice: the wake-up/registration hint and the installed
   // image follow the chosen endpoint.
-  function syncStart(dialog) {
+  function syncStart(dialog, wantedImage) {
     const endpoints = dialog.querySelector("select[data-fleet-endpoints]");
     if (!endpoints) {
       return;
@@ -99,9 +109,7 @@
       option.disabled = option.value === installed;
       option.textContent = option.disabled ? `${option.value} ${suffix}` : option.value;
     }
-    if (image.selectedOptions[0]?.disabled) {
-      image.value = [...image.options].find((o) => !o.disabled)?.value || "";
-    }
+    pickImage(image, wantedImage);
     const none = !image.value;
     const note = dialog.querySelector("[data-fleet-all-installed]");
     if (note) {
@@ -186,18 +194,12 @@
     if (endpoints) {
       pick(endpoints, trigger.dataset.fleetEndpoint || "", "");
       endpoints.classList.remove("is-invalid");
-      syncStart(dialog);
-    }
-    const image = dialog.querySelector('select[name="firmware"]');
-    if (image) {
-      const fallback = image.querySelector("option[selected]")?.value || "";
-      pick(image, trigger.dataset.fleetImage, fallback);
-      if (image.selectedOptions[0]?.disabled || !image.value) {
-        image.value = [...image.options].find((o) => !o.disabled)?.value || "";
+      syncStart(dialog, trigger.dataset.fleetImage || "");
+    } else {
+      const image = dialog.querySelector('select[name="firmware"]');
+      if (image) {
+        pickImage(image, trigger.dataset.fleetImage);
       }
-    }
-    if (endpoints) {
-      syncStart(dialog);
     }
   });
 
@@ -221,7 +223,7 @@
       text = input.dataset.fleetSizeError;
     }
     const error = input.parentElement.querySelector("[data-fleet-file-error]");
-    if (text) {
+    if (error) {
       error.textContent = text;
     }
     input.classList.toggle("is-invalid", Boolean(text));

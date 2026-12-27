@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Light/dark theme before first paint: "auto" follows the system; the user menu stores an override.
 (() => {
   "use strict";

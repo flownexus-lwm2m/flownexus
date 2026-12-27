@@ -1,16 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
 // Charts from ui.charts specs, drawn with uPlot. Colours come from the CSS tokens and follow
 // the theme; times use the display zone of ui.js. Drag zooms: either the loaded data
 // (double-click or "Reset zoom" returns), or, with zoom "#form", the custom period of that form.
 (() => {
   "use strict";
 
-  const { fmt, strings } = window.ui;
+  const { fmt, strings, within } = window.ui;
   const charts = new Map();
   const zooms = new Map();
-  const within = (root, selector) => [
-    ...(root.matches?.(selector) ? [root] : []),
-    ...(root.querySelectorAll?.(selector) || []),
-  ];
 
   // ---------- colours ----------
 
@@ -109,8 +106,8 @@
     if (value == null) {
       return "–";
     }
-    if (spec.yLabels[String(value)] !== undefined) {
-      return spec.yLabels[String(value)];
+    if (spec.yLabels[value] !== undefined) {
+      return spec.yLabels[value];
     }
     const text = number(value, spec.decimals);
     return spec.unit ? text + (spec.unit === "%" ? " %" : " " + spec.unit) : text;
@@ -151,6 +148,7 @@
 
   function tooltip(spec) {
     let tip;
+    let lastIdx = null;
     return {
       hooks: {
         init(u) {
@@ -161,6 +159,10 @@
         },
         setCursor(u) {
           const index = u.cursor.idx;
+          if (index === lastIdx) {
+            return;
+          }
+          lastIdx = index;
           const values = index == null ? [] : spec.series.map((s) => s.values[index]);
           if (index == null || values.every((value) => value == null)) {
             tip.hidden = true;
@@ -485,7 +487,6 @@
     within(event.target, "[data-ui-chart]").forEach(destroy);
   });
   document.addEventListener("ui:theme", () => requestAnimationFrame(redraw));
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => requestAnimationFrame(redraw));
 
   init(document.body);
   htmx.onLoad(init);

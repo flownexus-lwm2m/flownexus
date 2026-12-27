@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Settings: dialog modes, the one-time token display, and the Move endpoints checklist.
 // The server checks every action again.
 (() => {
@@ -88,7 +89,10 @@
 
   async function copy(button) {
     const input = document.querySelector(button.dataset.stCopy);
-    const status = button.closest(".modal-body").querySelector("[data-st-copy-status]");
+    const status = button.closest(".modal-body")?.querySelector("[data-st-copy-status]");
+    if (!input || !status) {
+      return;
+    }
     try {
       await navigator.clipboard.writeText(input.value);
       status.textContent = button.dataset.stCopied;
@@ -110,9 +114,11 @@
     if (to.selectedOptions[0]?.disabled) {
       to.value = "";
     }
-    const labels = [...dialog.querySelectorAll("[data-st-move-list] label")];
-    const inSource = labels.filter((label) => label.dataset.from === source);
-    for (const label of labels) {
+    let inSource = 0;
+    let checked = 0;
+    let shownCount = 0;
+    let shownChecked = 0;
+    for (const label of dialog.querySelectorAll("[data-st-move-list] label")) {
       const box = label.querySelector("input");
       const mine = label.dataset.from === source;
       if (!mine || resetSelection) {
@@ -120,13 +126,19 @@
       }
       box.disabled = !mine;
       label.hidden = !mine || (Boolean(q) && !label.textContent.toLowerCase().includes(q));
+      if (mine) {
+        inSource += 1;
+        checked += box.checked ? 1 : 0;
+        if (!label.hidden) {
+          shownCount += 1;
+          shownChecked += box.checked ? 1 : 0;
+        }
+      }
     }
-    const shown = inSource.filter((label) => !label.hidden).map((label) => label.querySelector("input"));
-    const checked = inSource.filter((label) => label.querySelector("input").checked).length;
     const all = dialog.querySelector("[data-st-move-all]");
-    all.checked = shown.length > 0 && shown.every((box) => box.checked);
-    all.indeterminate = !all.checked && shown.some((box) => box.checked);
-    dialog.querySelector("[data-st-move-count]").textContent = `${checked} / ${inSource.length}`;
+    all.checked = shownCount > 0 && shownChecked === shownCount;
+    all.indeterminate = shownChecked > 0 && shownChecked < shownCount;
+    dialog.querySelector("[data-st-move-count]").textContent = `${checked} / ${inSource}`;
     const names = {
       from: from.selectedOptions[0]?.dataset.name || "",
       to: to.selectedOptions[0]?.dataset.name || "…",
@@ -145,8 +157,9 @@
     if ([...from.options].some((option) => option.value === wanted)) {
       from.value = wanted;
     }
-    dialog.querySelector("[data-st-move-to]").value = "";
-    dialog.querySelector("[data-st-move-to]").classList.remove("is-invalid");
+    const to = dialog.querySelector("[data-st-move-to]");
+    to.value = "";
+    to.classList.remove("is-invalid");
     dialog.querySelector("[data-st-move-q]").value = "";
     dialog.querySelector("[data-st-move-error]").classList.remove("d-block");
     syncMove(dialog, true);

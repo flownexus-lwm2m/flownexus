@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 (() => {
   "use strict";
 
@@ -90,18 +91,22 @@
 
   const timeZone = validZone(config.timeZone);
   const zoneName = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const H23 = { hourCycle: "h23", timeZone };
+  const dtf = (options, locale) =>
+    new Intl.DateTimeFormat(locale, { timeZone, hourCycle: "h23", ...options });
   // Numeric wall-clock fields in the display zone; the fixed locale only selects digits.
-  const wallFormat = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-    hourCycle: "h23",
-  });
+  const wallFormat = dtf(
+    { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" },
+    "en-US",
+  );
+  const zoneFormat = dtf({ timeZoneName: "short" });
+  const relFormat = new Intl.RelativeTimeFormat(undefined, { style: "narrow" });
+  const yearPair = (options) => [dtf(options), dtf({ ...options, year: "numeric" })];
+  const eventPair = yearPair({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const recentPair = yearPair({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const datePair = yearPair({ month: "short", day: "numeric" });
+  const clockFmt = dtf({ hour: "2-digit", minute: "2-digit" });
+  const clockSecFmt = dtf({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
   function wall(date) {
     const parts = {};
     for (const part of wallFormat.formatToParts(date)) {
@@ -109,58 +114,37 @@
     }
     return { ...parts, hour: parts.hour % 24 };
   }
-  const withYear = (date, options) =>
-    wall(date).year === wall(new Date()).year ? options : { ...options, year: "numeric" };
+  const pickYear = (date, [same, other]) =>
+    (wall(date).year === wall(new Date()).year ? same : other).format(date);
 
   const fmt = {
     timeZone: zoneName,
     absolute(date) {
-      const zone = new Intl.DateTimeFormat(undefined, { timeZone, timeZoneName: "short" })
-        .formatToParts(date)
-        .find((part) => part.type === "timeZoneName")?.value;
+      const zone = zoneFormat.formatToParts(date).find((part) => part.type === "timeZoneName")?.value;
       const w = wall(date);
       const day = `${w.year}-${pad(w.month)}-${pad(w.day)}`;
       const time = `${pad(w.hour)}:${pad(w.minute)}:${pad(w.second)}`;
       return zone ? `${day} ${time} ${zone}` : `${day} ${time}`;
     },
-    event(date) {
-      return date.toLocaleString(
-        undefined,
-        withYear(date, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", ...H23 }),
-      );
-    },
+    event: (date) => pickYear(date, eventPair),
     recent(date) {
       const delta = date.getTime() - Date.now();
       const abs = Math.abs(delta);
       if (abs >= DAY_MS) {
-        return date.toLocaleString(
-          undefined,
-          withYear(date, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...H23 }),
-        );
+        return pickYear(date, recentPair);
       }
       if (abs < 45000) {
         return strings.justNow;
       }
-      const relative = new Intl.RelativeTimeFormat(undefined, { style: "narrow" });
       const sign = Math.sign(delta);
       return abs < 3600000
-        ? relative.format(sign * Math.max(1, Math.round(abs / 60000)), "minute")
-        : relative.format(sign * Math.round(abs / 3600000), "hour");
+        ? relFormat.format(sign * Math.max(1, Math.round(abs / 60000)), "minute")
+        : relFormat.format(sign * Math.round(abs / 3600000), "hour");
     },
-    date(date) {
-      return date.toLocaleDateString(undefined, withYear(date, { month: "short", day: "numeric", timeZone }));
-    },
-    clock(date, seconds = true) {
-      return date.toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-        ...(seconds ? { second: "2-digit" } : {}),
-        ...H23,
-      });
-    },
+    date: (date) => pickYear(date, datePair),
+    clock: (date, seconds = true) => (seconds ? clockSecFmt : clockFmt).format(date),
     time(date, kind = "event") {
-      const format = { recent: fmt.recent, event: fmt.event, date: fmt.date, clock: fmt.clock }[kind];
-      return (format || fmt.event)(date);
+      return ({ recent: fmt.recent, event: fmt.event, date: fmt.date, clock: fmt.clock }[kind] || fmt.event)(date);
     },
     percent(part, total) {
       if (!total) {
@@ -182,20 +166,23 @@
     }
   }
 
-  setInterval(() => formatTimes(document.body, 'time[data-ui-time="recent"]'), RECENT_REFRESH_MS);
+  setInterval(() => {
+    if (!document.hidden) {
+      formatTimes(document.body, 'time[data-ui-time="recent"]');
+    }
+  }, RECENT_REFRESH_MS);
 
   // Dynamic sizes without inline style attributes (style-src 'self').
   function applyWidths(root) {
-    for (const element of within(root, "[data-ui-width]")) {
-      const value = Number(element.dataset.uiWidth);
-      if (Number.isFinite(value)) {
-        element.style.width = `${Math.min(100, Math.max(0, value))}%`;
-      }
-    }
-    for (const element of within(root, "[data-ui-height]")) {
-      const value = Number(element.dataset.uiHeight);
-      if (Number.isFinite(value)) {
-        element.style.height = `${Math.min(100, Math.max(0, value))}%`;
+    for (const [attr, prop] of [
+      ["uiWidth", "width"],
+      ["uiHeight", "height"],
+    ]) {
+      for (const element of within(root, `[data-ui-${prop}]`)) {
+        const value = Number(element.dataset[attr]);
+        if (Number.isFinite(value)) {
+          element.style[prop] = `${Math.min(100, Math.max(0, value))}%`;
+        }
       }
     }
     for (const element of within(root, "[data-ui-flex]")) {
@@ -385,10 +372,16 @@
       location.assign(`${loginUrl}?next=${next}`);
       return;
     }
+    const elt = event.detail.elt;
+    if (elt?.dataset && "uiSkipSwap" in elt.dataset) {
+      delete elt.dataset.uiSkipSwap;
+      event.detail.shouldSwap = false;
+      return;
+    }
     if (modalOpen()) {
       const liveTarget = event.detail.target?.matches?.("[data-ui-live-target]")
         ? event.detail.target
-        : event.detail.elt?.closest?.("[data-ui-live-target]") || null;
+        : elt?.closest?.("[data-ui-live-target]") || null;
       if (liveTarget) {
         event.detail.shouldSwap = false;
         deferredRefresh = true;
@@ -403,7 +396,7 @@
 
   function syncThemeButtons() {
     const theme = window.uiTheme?.get();
-    for (const button of document.querySelectorAll("[data-ui-theme]")) {
+    for (const button of document.querySelectorAll("button[data-ui-theme]")) {
       button.setAttribute("aria-pressed", String(button.dataset.uiTheme === theme));
     }
   }
@@ -660,14 +653,6 @@
     });
   }
 
-  document.addEventListener("htmx:beforeSwap", (event) => {
-    const elt = event.detail.elt;
-    if (elt?.dataset && "uiSkipSwap" in elt.dataset) {
-      delete elt.dataset.uiSkipSwap;
-      event.detail.shouldSwap = false;
-    }
-  });
-
   document.addEventListener("htmx:afterSettle", (event) => {
     const elt = event.detail.elt;
     const target = elt?.closest?.("[data-ui-live-target]") || elt;
@@ -794,7 +779,10 @@
   window.addEventListener("pageshow", (event) => {
     if (event.persisted && sources.size) {
       location.reload();
+      return;
     }
+    // Browsers restore checkboxes on back navigation.
+    document.querySelectorAll("[data-ui-selection]").forEach(syncSelection);
   });
 
   document.addEventListener("htmx:sseOpen", (event) => {
@@ -842,28 +830,10 @@
     }
   });
 
-  // ---------- row links and selection ----------
+  // ---------- row links, selection, collapsible groups and shared clicks ----------
   // A row with data-ui-href opens its URL on a click outside its controls; the real link in the
   // row keeps keyboard access and modifier clicks. A [data-ui-selection] container syncs its
   // [data-ui-select] checkboxes with the select-all box, the selection bar, and its count.
-
-  document.addEventListener("click", (event) => {
-    const row = event.target.closest?.("tr[data-ui-href]");
-    if (
-      !row ||
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.target.closest("a, button, input, label, select, textarea, .fnx-col-check") ||
-      String(window.getSelection())
-    ) {
-      return;
-    }
-    if (event.ctrlKey || event.metaKey || event.shiftKey) {
-      window.open(row.dataset.uiHref, "_blank", "noopener");
-    } else {
-      location.assign(row.dataset.uiHref);
-    }
-  });
 
   function syncSelection(root) {
     const boxes = [...root.querySelectorAll("input[data-ui-select]")];
@@ -906,27 +876,41 @@
   });
 
   document.addEventListener("click", (event) => {
-    const clear = event.target.closest?.("[data-ui-selclear]");
-    const root = clear?.closest("[data-ui-selection]");
-    if (root) {
-      setSelection(root, false);
-      root.querySelector("input[data-ui-select-all]")?.focus();
+    const target = event.target;
+    const theme = target.closest?.("button[data-ui-theme]");
+    if (theme) {
+      window.uiTheme?.set(theme.dataset.uiTheme);
+      return;
     }
-  });
-
-  // Browsers restore checkboxes on back navigation.
-  window.addEventListener("pageshow", () => {
-    document.querySelectorAll("[data-ui-selection]").forEach(syncSelection);
-  });
-
-  // ---------- collapsible groups and dialogs ----------
-
-  // A [data-ui-collapse] button folds the rest of its [data-ui-collapsible] group. A group with
-  // an id keeps its state over live refreshes.
-  document.addEventListener("click", (event) => {
-    const group = event.target.closest?.("[data-ui-collapse]")?.closest("[data-ui-collapsible]");
+    if (target.closest?.("[data-ui-reload]")) {
+      location.reload();
+      return;
+    }
+    const clearRoot = target.closest?.("[data-ui-selclear]")?.closest("[data-ui-selection]");
+    if (clearRoot) {
+      setSelection(clearRoot, false);
+      clearRoot.querySelector("input[data-ui-select-all]")?.focus();
+      return;
+    }
+    const group = target.closest?.("[data-ui-collapse]")?.closest("[data-ui-collapsible]");
     if (group) {
       setCollapsed(group, !group.classList.contains("fnx-collapsed"));
+      return;
+    }
+    const row = target.closest?.("tr[data-ui-href]");
+    if (
+      !row ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      target.closest("a, button, input, label, select, textarea, .fnx-col-check") ||
+      String(window.getSelection())
+    ) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey) {
+      window.open(row.dataset.uiHref, "_blank", "noopener");
+    } else {
+      location.assign(row.dataset.uiHref);
     }
   });
 
@@ -942,16 +926,5 @@
     }
   });
 
-  // ---------- shared clicks ----------
-
-  document.addEventListener("click", (event) => {
-    const theme = event.target.closest("[data-ui-theme]");
-    if (theme) {
-      window.uiTheme?.set(theme.dataset.uiTheme);
-    } else if (event.target.closest("[data-ui-reload]")) {
-      location.reload();
-    }
-  });
-
-  window.ui = { fmt, icon, localInput, showToast, strings };
+  window.ui = { fmt, icon, localInput, showToast, strings, within };
 })();
