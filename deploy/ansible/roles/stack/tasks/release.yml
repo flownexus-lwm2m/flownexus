@@ -140,6 +140,7 @@
     argv: >-
       {{ ['podman', 'run', '--rm', '--name=flownexus-migrate',
           '--network=podman-flownexus-network',
+          '--userns=keep-id:uid=10001,gid=10001',
           '--env-file=' ~ flownexus_config_dir ~ '/django.env',
           '--env-file=' ~ flownexus_config_dir ~ '/env',
           '--env-file=' ~ flownexus_config_dir ~ '/leshan.env',

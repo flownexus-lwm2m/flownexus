@@ -8,6 +8,8 @@ FROM ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38
 
 FROM ${FLOWNEXUS_DJANGO_IMAGE}
 
+USER root
+
 COPY . /opt/flownexus-apps/
 
 RUN --mount=type=bind,from=uv,source=/uv,target=/bin/uv \
@@ -15,4 +17,7 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/bin/uv \
     && uv pip install --no-cache --python /django/.venv/bin/python --constraint /tmp/constraints.txt \
        /opt/flownexus-apps/*/ \
     && rm /tmp/constraints.txt \
-    && python manage.py collectstatic --noinput
+    && python manage.py collectstatic --noinput \
+    && chmod -R a+rX /opt/flownexus-apps /django/.venv /django/static_collect
+
+USER django

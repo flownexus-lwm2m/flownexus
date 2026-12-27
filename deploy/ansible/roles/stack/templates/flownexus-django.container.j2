@@ -16,6 +16,8 @@ Exec=web
 LogDriver=journald
 Network=podman-flownexus-network
 PublishPort=127.0.0.1:8000:8000
+# The host user owns the firmware binaries dir; map it to the image's django user.
+UserNS=keep-id:uid=10001,gid=10001
 Volume={{ flownexus_web_root }}/binaries:/var/www/flownexus/binaries:z
 {% if stack_lwm2m_models_path %}
 Volume={{ stack_lwm2m_models_path }}:{{ flownexus_lwm2m_models_dir }}:ro,z

@@ -91,7 +91,7 @@ services:
         APP_VERSION: ${APP_VERSION:-dev}
     volumes:
       # Firmware binaries for upload and download
-      - ${FIRMWARE_STORAGE_HOST_PATH:-./firmware}:/var/www/flownexus/binaries:rw,z
+      - ${FIRMWARE_STORAGE_HOST_PATH:-flownexus-firmware-data}:/var/www/flownexus/binaries:rw,z
       - ${LWM2M_MODELS_HOST_PATH:-./lwm2m-models}:/etc/flownexus/lwm2m-models:ro,z
     ports:
       - "${DJANGO_BIND:-127.0.0.1}:8000:8000"
@@ -101,7 +101,6 @@ services:
       - LESHAN_URI=http://leshan:8080
       - CELERY_BROKER_URL=redis://valkey:6379/0
       - CELERY_RESULT_BACKEND=redis://valkey:6379/0
-      - C_FORCE_ROOT=true
       - DJANGO_SETTINGS_MODULE=core.settings
       - POSTGRES_HOST=timescaledb
       - POSTGRES_PORT=5432
@@ -140,7 +139,7 @@ services:
     command: ["worker"]
     stop_grace_period: 5s
     volumes:
-      - ${FIRMWARE_STORAGE_HOST_PATH:-./firmware}:/var/www/flownexus/binaries:rw,z
+      - ${FIRMWARE_STORAGE_HOST_PATH:-flownexus-firmware-data}:/var/www/flownexus/binaries:rw,z
       - ${LWM2M_MODELS_HOST_PATH:-./lwm2m-models}:/etc/flownexus/lwm2m-models:ro,z
     networks:
       - flownexus-network
@@ -148,7 +147,6 @@ services:
       - LESHAN_URI=http://leshan:8080
       - CELERY_BROKER_URL=redis://valkey:6379/0
       - CELERY_RESULT_BACKEND=redis://valkey:6379/0
-      - C_FORCE_ROOT=true
       - DJANGO_SETTINGS_MODULE=core.settings
       - POSTGRES_HOST=timescaledb
       - POSTGRES_PORT=5432
@@ -189,7 +187,6 @@ services:
     environment:
       - CELERY_BROKER_URL=redis://valkey:6379/0
       - CELERY_RESULT_BACKEND=redis://valkey:6379/0
-      - C_FORCE_ROOT=true
       - DJANGO_SETTINGS_MODULE=core.settings
       - POSTGRES_HOST=timescaledb
       - POSTGRES_PORT=5432
@@ -270,6 +267,8 @@ services:
 volumes:
   flownexus-timescaledb-data:
     name: flownexus-timescaledb-data
+  flownexus-firmware-data:
+    name: flownexus-firmware-data
 
 # Define the custom network
 networks:

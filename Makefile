@@ -283,12 +283,11 @@ server-build:
 # publishes Django on all interfaces.
 DJANGO_BIND ?= 127.0.0.1
 APPS_IMAGE := localhost/flownexus-django-apps:dev
-SERVER_ENV := DJANGO_BIND=$(DJANGO_BIND) FIRMWARE_STORAGE_HOST_PATH=$(CURDIR)/server/firmware \
+SERVER_ENV := DJANGO_BIND=$(DJANGO_BIND) \
 	APP_VERSION=$$(git describe --always --dirty --tags 2>/dev/null || echo "dev") \
 	$(if $(CUSTOMER_APPS),FLOWNEXUS_DJANGO_IMAGE=$(APPS_IMAGE) \
 		LWM2M_MODELS_HOST_PATH=$(CURDIR)/server/.customer-apps/lwm2m-models)
 server-run: server-build
-	@mkdir -p server/firmware
 	$(if $(CUSTOMER_APPS),@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/customer-apps localhost/flownexus-django:latest $(APPS_IMAGE) $(CUSTOMER_APPS))
 	@$(COMPOSE) -f server/compose.yml down 2>/dev/null || true
 	@trap 'echo "Shutting down containers..."; $(COMPOSE) -f server/compose.yml down; exit 0' INT TERM; \

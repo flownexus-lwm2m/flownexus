@@ -204,5 +204,6 @@ Deployment
   and mounts its ``lwm2m-models/`` directory. The app repository needs no
   deployment files.
 - **Own image:** Build ``FROM ghcr.io/flownexus-lwm2m/flownexus-django:<tag>``,
-  install the package into ``/django/.venv``, and run ``python manage.py
-  collectstatic --noinput``.
+  switch to ``USER root``, install the package into ``/django/.venv``, run
+  ``python manage.py collectstatic --noinput``, and switch back to
+  ``USER django``.

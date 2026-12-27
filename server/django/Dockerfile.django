@@ -43,8 +43,14 @@ COPY contract/lwm2m-models/ /contract/lwm2m-models/
 # Collect static files
 RUN python manage.py collectstatic --noinput
 
-# Give execution rights on the start-up script
-RUN chmod +x /django/django_start.sh
+# Give execution rights on the start-up script and create non-root user
+RUN groupadd --system --gid 10001 django \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home django \
+    && chmod -R a+rX /django /contract/lwm2m-models \
+    && chmod 755 /django/django_start.sh \
+    && install -d -o django -g django /var/www/flownexus/binaries
+
+USER django
 
 ENTRYPOINT ["/django/django_start.sh"]
 CMD ["web"]

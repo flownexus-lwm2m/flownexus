@@ -245,8 +245,8 @@ Leshan and Development Tooling
      - Named volume or host path mounted into ``timescaledb`` at
        ``/var/lib/postgresql/data`` by ``server/compose.yml``.
    * - ``FIRMWARE_STORAGE_HOST_PATH``
-     - ``./firmware``
-     - Host path mounted at ``/var/www/flownexus/binaries`` by
+     - ``flownexus-firmware-data``
+     - Named volume or host path mounted at ``/var/www/flownexus/binaries`` by
        ``server/compose.yml``.
    * - ``FLOWNEXUS_PKI_HOST_PATH``
      - ``../devtools/test-pki/server``
@@ -551,8 +551,11 @@ host ``vector`` systemd service:
   ``5684/udp`` (DTLS) and, with ``flownexus_allow_plaintext_coap``,
   ``5683/udp``. It mounts ``flownexus_pki_dir`` read-only and maps the
   host user to the container user (``UserNS=keep-id:uid=10001``).
-- ``flownexus-django``: Web application (``web`` command of the Django image).
-- ``flownexus-celery``: Celery worker (``worker`` command of the Django image).
+- ``flownexus-django``: Web application (``web`` command of the Django image),
+  mapping the host user to the container user
+  (``UserNS=keep-id:uid=10001,gid=10001``) for firmware storage.
+- ``flownexus-celery``: Celery worker (``worker`` command of the Django image),
+  with the same ``UserNS`` mapping for firmware storage.
 - ``flownexus-celery-beat``: Celery beat scheduler (``beat`` command of the
   Django image), running the reachability sweep, fleet snapshots, and FOTA
   deadline sweep.

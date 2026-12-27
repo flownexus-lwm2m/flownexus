@@ -132,11 +132,10 @@ django_run() {
     name="$1"
     shift
     "$runtime" run -d --name "$name" --network "$network" \
-        --tmpfs /var/www/flownexus/binaries \
+        --tmpfs /var/www/flownexus/binaries:rw,noexec,nosuid,mode=1777 \
         -e LESHAN_URI="http://$leshan:8080" \
         -e CELERY_BROKER_URL="redis://$valkey:6379/0" \
         -e CELERY_RESULT_BACKEND="redis://$valkey:6379/0" \
-        -e C_FORCE_ROOT=true \
         -e DJANGO_SETTINGS_MODULE=core.settings \
         -e POSTGRES_HOST="$timescaledb" \
         -e POSTGRES_PORT=5432 \
@@ -185,6 +184,16 @@ done
 
 printf '%s\n' "Checking Leshan from Django..."
 expect_status GET "http://$leshan:8080/health" 200
+
+printf '%s\n' "Checking non-root runtime and firmware storage write access..."
+for container in "$django" "$celery"; do
+    uid_gid="$("$runtime" exec "$container" sh -c 'printf "%s:%s" "$(id -u)" "$(id -g)"')"
+    if [ "$uid_gid" != "10001:10001" ]; then
+        printf '%s\n' "Expected $container to run as 10001:10001, got $uid_gid" >&2
+        exit 1
+    fi
+done
+"$runtime" exec "$django" sh -c 'touch /var/www/flownexus/binaries/.smoke && rm /var/www/flownexus/binaries/.smoke'
 
 printf '%s\n' "Checking container healthcheck commands..."
 "$runtime" exec "$timescaledb" pg_isready -h 127.0.0.1 -U flownexus -d flownexus > /dev/null

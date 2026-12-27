@@ -75,6 +75,7 @@ if ! grep -qx "FLOWNEXUS_DEMO_USER=" "$rendered/django.env"; then
 fi
 assert_absent "$rendered/django.env" "DJANGO_DB_PATH"
 assert_absent "$rendered/django.env" "sqlite"
+assert_absent "$rendered/django.env" "C_FORCE_ROOT"
 
 assert_contains "$rendered/flownexus-timescaledb.container" "ContainerName=flownexus-timescaledb"
 assert_contains "$rendered/flownexus-timescaledb.container" "ShmSize=256m"
@@ -103,6 +104,10 @@ assert_contains "$rendered/flownexus-leshan.container" "After=flownexus-django.s
 assert_absent "$rendered/flownexus-django.container" "flownexus-leshan.service"
 assert_contains "$rendered/django.env" "FLOWNEXUS_ALLOW_PLAINTEXT_COAP=false"
 assert_contains "$rendered/django.env" "FLOWNEXUS_FW_REQUIRE_MTLS=true"
+assert_contains "$rendered/flownexus-django.container" "UserNS=keep-id:uid=10001,gid=10001"
+assert_contains "$rendered/flownexus-celery.container" "UserNS=keep-id:uid=10001,gid=10001"
+assert_absent "$rendered/flownexus-celery-beat.container" "UserNS="
+assert_contains "$here/../roles/stack/files/customer-apps.Containerfile" "USER django"
 assert_contains "$rendered/flownexus-django.container" "MemoryMax=384M"
 assert_contains "$rendered/flownexus-celery.container" "MemoryMax=256M"
 assert_contains "$rendered/flownexus-celery-beat.container" "MemoryMax=160M"
