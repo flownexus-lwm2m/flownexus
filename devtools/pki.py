@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.14"
 # dependencies = ["cryptography>=44"]
 # ///
 #
@@ -500,13 +500,21 @@ def _check_server_credentials(ca_dir: Path, role: str) -> None:
         ) from exc
 
 
-def export_server_bundle(ca_dir: Path, out_dir: Path, force: bool = False) -> list[Path]:
-    """Copy public CA certificates and server credentials, never CA private keys."""
-    names = [ROOT_CERT, INTERMEDIATE_CERT]
+def export_server_bundle(
+    ca_dir: Path, out_dir: Path, force: bool = False, allow_partial: bool = False
+) -> list[Path]:
+    """Copy the Root CA certificate and server credentials, never CA private keys."""
+    names = [ROOT_CERT]
     server = ca_dir / SERVER_DIR
     roles = [r for r in SERVER_ROLES if (server / f"{r}.key").exists()]
     if not roles:
         raise PkiError(f"{server}: no server credentials (run issue-server first)")
+    missing = [r for r in SERVER_ROLES if r not in roles]
+    if missing and not allow_partial:
+        raise PkiError(
+            f"{server}: missing server credentials for {', '.join(missing)} "
+            "(run issue-server or pass --allow-partial)"
+        )
     for role in roles:
         _check_server_credentials(ca_dir, role)
         names += [f"{SERVER_DIR}/{role}.key", f"{SERVER_DIR}/{role}-chain.pem"]
@@ -530,7 +538,7 @@ def export_server_bundle(ca_dir: Path, out_dir: Path, force: bool = False) -> li
 def _cmd_init_ca(args: argparse.Namespace) -> None:
     write_ca(args.dir, args.name, args.force)
     print(f"Root CA and Intermediate CA written to {args.dir}")
-    print(f"Move {args.dir / ROOT_KEY} to offline storage after issuing the Intermediate CA.")
+    print(f"Move {args.dir / ROOT_KEY} to offline storage now.")
 
 
 def _cmd_issue_intermediate(args: argparse.Namespace) -> None:
@@ -541,6 +549,15 @@ def _cmd_issue_intermediate(args: argparse.Namespace) -> None:
 
 
 def _cmd_issue_server(args: argparse.Namespace) -> None:
+    try:
+        ipaddress.ip_address(args.host)
+    except ValueError:
+        pass
+    else:
+        print(
+            f"warning: {args.host} is an IP address; Zephyr DTLS clients verify DNS hostnames only",
+            file=sys.stderr,
+        )
     out = write_server(args.dir, args.role, args.host, args.san, args.force)
     print(f"{args.role}.key and {args.role}-chain.pem written to {out}")
 
@@ -567,7 +584,7 @@ def _cmd_init_mcuboot_key(args: argparse.Namespace) -> None:
 
 
 def _cmd_export_server_bundle(args: argparse.Namespace) -> None:
-    for path in export_server_bundle(args.dir, args.out, args.force):
+    for path in export_server_bundle(args.dir, args.out, args.force, args.allow_partial):
         print(path)
 
 
@@ -615,6 +632,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add("export-server-bundle", _cmd_export_server_bundle, "copy the production host bundle")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="export even if only one of leshan/fw has been issued",
+    )
     return parser
 
 

@@ -204,7 +204,6 @@ def test_cli_end_to_end(tmp_path):
     assert pki.main(["export-server-bundle", "--dir", str(ca_dir), "--out", str(bundle)]) == 0
     assert {p.name for p in bundle.iterdir()} == {
         "ca-root.pem",
-        "ca-intermediate.pem",
         "leshan.key",
         "leshan-chain.pem",
         "fw.key",
@@ -383,14 +382,16 @@ def test_export_rejects_inconsistent_credentials(tmp_path):
     ca_dir, out = tmp_path / "ca", tmp_path / "out"
     pki.write_ca(ca_dir, "x")
     server = pki.write_server(ca_dir, "leshan", "lwm2m.example.org")
+    with pytest.raises(pki.PkiError, match="missing server credentials for fw"):
+        pki.export_server_bundle(ca_dir, out)
     key = (server / "leshan.key").read_bytes()
     pki.write_file(server / "leshan.key", pki.key_pem(pki.generate_key()), private=True, force=True)
     with pytest.raises(pki.PkiError, match="does not match"):
-        pki.export_server_bundle(ca_dir, out)
+        pki.export_server_bundle(ca_dir, out, allow_partial=True)
     pki.write_file(server / "leshan.key", key, private=True, force=True)
     pki.write_ca(ca_dir, "x", force=True)
     with pytest.raises(pki.PkiError, match="does not chain"):
-        pki.export_server_bundle(ca_dir, out)
+        pki.export_server_bundle(ca_dir, out, allow_partial=True)
     assert not out.exists()
 
 
