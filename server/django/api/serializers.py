@@ -131,6 +131,44 @@ class OperationSerializer(serializers.Serializer):
         return operation.created_by_role.lower() or None
 
 
+class ObservationSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    path = serializers.CharField()
+    pmin = serializers.IntegerField(allow_null=True)
+    pmax = serializers.IntegerField(allow_null=True)
+    gt = serializers.FloatField(allow_null=True)
+    lt = serializers.FloatField(allow_null=True)
+    st = serializers.FloatField(allow_null=True)
+    status = serializers.SerializerMethodField(help_text="pending, active, or failed")
+    failure_reason = serializers.CharField()
+    last_notification_at = serializers.DateTimeField(allow_null=True)
+    created_at = serializers.DateTimeField(source="timestamp_created")
+
+    def get_status(self, observation) -> str:
+        return observation.status.lower()
+
+
+class ObservationRequestSerializer(serializers.Serializer):
+    path = serializers.CharField(
+        help_text="Object instance /object/instance or resource /object/instance/resource"
+    )
+    pmin = serializers.IntegerField(
+        required=False, allow_null=True, help_text="Minimum seconds between two notifications"
+    )
+    pmax = serializers.IntegerField(
+        required=False, allow_null=True, help_text="Maximum seconds between two notifications"
+    )
+    gt = serializers.FloatField(
+        required=False, allow_null=True, help_text="Notify when the value crosses this limit"
+    )
+    lt = serializers.FloatField(
+        required=False, allow_null=True, help_text="Notify when the value crosses this limit"
+    )
+    st = serializers.FloatField(
+        required=False, allow_null=True, help_text="Notify when the value changes by this step"
+    )
+
+
 class WriteRequestSerializer(serializers.Serializer):
     path = serializers.CharField(help_text="Resource path /object/instance/resource")
     value = serializers.JSONField(help_text=VALUE_HELP)

@@ -38,6 +38,12 @@ v1 = [
         views.OperationDetailView,
         "operation-detail",
     ),
+    route(f"endpoints/{NAME}/observations", views.ObservationListView, "observation-list"),
+    route(
+        rf"endpoints/{NAME}/observations/(?P<observation_id>[0-9]+)",
+        views.ObservationCancelView,
+        "observation-cancel",
+    ),
     route(f"endpoints/{NAME}/updates", views.UpdateListView, "update-list"),
     route(
         rf"endpoints/{NAME}/updates/(?P<update_id>[0-9]+)",

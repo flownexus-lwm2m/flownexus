@@ -30,6 +30,8 @@ from .serializers import (
     FirmwareSerializer,
     FirmwareUpdateSerializer,
     FirmwareUploadRequestSerializer,
+    ObservationRequestSerializer,
+    ObservationSerializer,
     OperationSerializer,
     ResourceValueSerializer,
     StartUpdateRequestSerializer,
@@ -313,6 +315,49 @@ class OperationDetailView(ApiView):
     def get(self, request, name, operation_id):
         operation = services.get_operation(self.principal, name, operation_id)
         return Response(OperationSerializer(operation).data)
+
+
+class ObservationListView(ApiView):
+    permission_classes = [HasApiToken, require_capability(services.Capability.OPERATE)]
+    pagination_class = CursorPagination
+
+    @extend_schema(
+        operation_id="endpoints_observations_list",
+        description="LwM2M observations of the endpoint, oldest first.",
+        responses=ObservationSerializer(many=True),
+    )
+    def get(self, request, name):
+        observations = services.list_observations(self.principal, name)
+        return self.paginate(
+            Listing(observations, services.OBSERVATIONS_ORDER), ObservationSerializer
+        )
+
+    @extend_schema(
+        operation_id="endpoints_observations_create",
+        description="Observe an object instance or a resource. The observation is pending until "
+        "the endpoint accepts it, and is renewed at each registration. gt, lt, and st need a "
+        "numeric resource. Needs scope read+write.",
+        request=ObservationRequestSerializer,
+        responses={202: ObservationSerializer},
+    )
+    def post(self, request, name):
+        body = ObservationRequestSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        observation = services.create_observation(self.principal, name, **body.validated_data)
+        return Response(ObservationSerializer(observation).data, status=status.HTTP_202_ACCEPTED)
+
+
+class ObservationCancelView(ApiView):
+    permission_classes = [HasApiToken, require_capability(services.Capability.OPERATE)]
+
+    @extend_schema(
+        operation_id="endpoints_observations_cancel",
+        description="Cancel and delete an observation. Needs scope read+write.",
+        responses={204: None},
+    )
+    def delete(self, request, name, observation_id):
+        services.cancel_observation(self.principal, name, observation_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class FirmwareListView(ApiView):

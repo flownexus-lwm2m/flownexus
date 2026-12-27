@@ -35,6 +35,7 @@ from sensordata.models import (
     Event,
     Firmware,
     FirmwareUpdate,
+    Observation,
     ResourceType,
 )
 from sensordata.services import Capability, Principal, Reachability
@@ -152,6 +153,8 @@ class TestAuthentication:
         assert "/api/v1/firmware/" in paths
         assert "/api/v1/firmware/{version}/" in paths
         assert "/api/v1/endpoints/{name}/write/" in paths
+        assert set(paths["/api/v1/endpoints/{name}/observations/"]) == {"get", "post"}
+        assert set(paths["/api/v1/endpoints/{name}/observations/{observation_id}/"]) == {"delete"}
         assert "/api/v1/endpoints/{name}/updates/" in paths
         assert "/api/v1/endpoints/{name}/updates/{update_id}/" in paths
         assert "/api/v1/endpoints/{name}/updates/{update_id}/cancel/" in paths
@@ -675,6 +678,110 @@ class TestOperations:
         assert api.get(base, {"status": "bogus"}).status_code == 400
         assert api.get(f"{base}/{queued.id}").json()["status"] == "queued"
         assert api.get(f"{base}/{foreign.id}").status_code == 404
+
+
+# --- Observations ---
+
+
+@pytest.fixture
+def no_reconcile():
+    with mock.patch("sensordata.tasks.reconcile_observations.delay") as delay:
+        yield delay
+
+
+@pytest.mark.usefixtures("types")
+class TestObservations:
+    def url(self, endpoint, suffix=""):
+        return f"{BASE}/endpoints/{endpoint.endpoint}/observations{suffix}"
+
+    def post(self, api, endpoint, body):
+        return api.post(self.url(endpoint, "/"), body, content_type="application/json")
+
+    def test_create_list_and_cancel(
+        self, api, endpoint, no_reconcile, django_capture_on_commit_callbacks
+    ):
+        body = {"path": "/3303/0/5700", "pmin": 10, "pmax": 60, "gt": 30, "lt": 5.5, "st": 0.5}
+        with (
+            mock.patch("core.audit.log_audit") as log_audit,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            response = self.post(api, endpoint, body)
+        assert response.status_code == 202
+        created = response.json()
+        assert body.items() <= created.items()
+        assert created["status"] == "pending"
+        assert created["last_notification_at"] is None
+        no_reconcile.assert_called_once_with(endpoint.endpoint)
+        assert log_audit.call_args.args[0] == "observation.created"
+        assert log_audit.call_args.kwargs["actor"].startswith("token:fnx_")
+        assert api.get(self.url(endpoint)).json()["results"] == [created]
+
+        no_reconcile.reset_mock()
+        with (
+            mock.patch("core.audit.log_audit") as log_audit,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            assert api.delete(self.url(endpoint, f"/{created['id']}/")).status_code == 204
+        no_reconcile.assert_called_once_with(endpoint.endpoint)
+        assert log_audit.call_args.args[0] == "observation.cancelled"
+        assert api.get(self.url(endpoint)).json()["results"] == []
+
+    def test_unregistered_endpoint_is_not_dispatched(
+        self, api, endpoint, no_reconcile, django_capture_on_commit_callbacks
+    ):
+        Endpoint.objects.filter(pk=endpoint.pk).update(registered=False)
+        with django_capture_on_commit_callbacks(execute=True):
+            assert self.post(api, endpoint, {"path": "/3303/0"}).status_code == 202
+        no_reconcile.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("body", "field"),
+        [
+            ({}, "path"),
+            ({"path": "/3303"}, "path"),
+            ({"path": "/3303/0/5700/0"}, "path"),
+            ({"path": "/9999/0"}, "path"),
+            ({"path": "/3303/0/9999"}, "path"),
+            ({"path": "/3/0/4"}, "path"),
+            ({"path": "/5/0/3"}, "path"),
+            ({"path": "/5/0", "pmin": 1}, "path"),
+            ({"path": "/3303/0/5700", "pmin": 0}, "pmin"),
+            ({"path": "/3303/0/5700", "pmin": 2**40}, "pmin"),
+            ({"path": "/3303/0/5700", "pmin": 60, "pmax": 10}, "pmax"),
+            ({"path": "/3303/0/5700", "gt": "warm"}, "gt"),
+            ({"path": "/3303/0/5700", "gt": "nan"}, "gt"),
+            ({"path": "/3303/0/5700", "gt": 5, "lt": 10}, "gt"),
+            ({"path": "/3303/0/5700", "gt": 11, "lt": 10, "st": 0.5}, "gt"),
+            ({"path": "/3303/0/5700", "st": 0}, "st"),
+            ({"path": "/3303/0", "gt": 5}, "gt"),
+            ({"path": "/3/0/14", "st": 1}, "st"),
+            ({"path": "/1/0/6", "lt": 1}, "lt"),
+        ],
+    )
+    def test_invalid_requests_are_400(self, api, endpoint, body, field):
+        ResourceTypeFactory(object_id=5, resource_id=3, data_type=ResourceType.INTEGER)
+        response = self.post(api, endpoint, body)
+        assert response.status_code == 400
+        assert list(response.json()) == [field]
+        assert not Observation.objects.exists()
+
+    def test_duplicate_path_is_400(self, api, endpoint):
+        assert self.post(api, endpoint, {"path": "/3303/0/5700"}).status_code == 202
+        response = self.post(api, endpoint, {"path": "3303/0/5700/"})
+        assert response.status_code == 400
+        assert "already observed" in response.json()["path"]
+
+    def test_read_scope_and_other_site_are_denied(self, site, endpoint, api):
+        observation = Observation.objects.create(endpoint=endpoint, path="/3303/0")
+        reader = client_for(issue(site, scope=ApiToken.Scope.READ))
+        assert reader.get(self.url(endpoint)).status_code == 200
+        assert self.post(reader, endpoint, {"path": "/3/0"}).status_code == 403
+        assert reader.delete(self.url(endpoint, f"/{observation.id}")).status_code == 403
+
+        foreign = Observation.objects.create(endpoint=EndpointFactory(), path="/3303/0")
+        assert api.get(self.url(foreign.endpoint)).status_code == 404
+        assert api.delete(self.url(endpoint, f"/{foreign.id}")).status_code == 404
+        assert Observation.objects.count() == 2
 
 
 # --- FOTA (firmware images and single-device updates) ---
