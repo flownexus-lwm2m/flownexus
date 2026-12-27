@@ -97,10 +97,9 @@ Django and Celery
        ``FLOWNEXUS_FIRMWARE_RELATIVE_URI=true`` (see :ref:`lwm2m-fota-uri`).
    * - ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP``
      - ``false``
-     - Set to Leshan's value. ``true`` shows a warning banner in the fleet UI.
-       It does not change ingest: Django always rejects plaintext traffic of an
-       endpoint recorded as DTLS. ``server/compose.yml`` sets ``true`` for
-       local development; this is not the production default.
+     - Set to Leshan's value. ``true`` shows a warning banner in the fleet UI
+       (see :ref:`sec-device-migration`). ``server/compose.yml`` sets ``true``
+       for local development; this is not the production default.
    * - ``FLOWNEXUS_FW_REQUIRE_MTLS``
      - ``true``
      - Set to ``false`` when ``flownexus_fw_host`` does not require client
@@ -226,8 +225,8 @@ Leshan and Development Tooling
    * - ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP``
      - ``false``
      - ``true`` also serves plaintext CoAP on ``5683/udp`` (see
-       :ref:`sec-device-dtls`). ``server/compose.yml`` defaults to ``true``.
-       Set the same value on Django for the fleet UI warning.
+       :ref:`sec-device-migration`). ``server/compose.yml`` defaults to
+       ``true``. Set the same value on Django for the fleet UI warning.
    * - ``FLOWNEXUS_LWM2M_MODELS_DIR``
      - Empty
      - Directory of custom OMA object model XML files that Leshan loads in
@@ -601,6 +600,9 @@ Production Host File Locations
      - ``~flownexus/.config/flownexus/django.env``, ``env`` (mode ``0600``)
    * - Shared Leshan ingest token
      - ``~flownexus/.config/flownexus/leshan.env`` (mode ``0600``)
+   * - Deployment PKI server bundle
+     - ``~flownexus/.config/flownexus/pki/`` (directory mode ``0700``,
+       ``*.key`` mode ``0600``)
    * - Systemd Quadlets
      - ``~flownexus/.config/containers/systemd/``
    * - Release record

@@ -43,8 +43,7 @@ fail-closed production defaults:
 - **Internal API access:** ``/flownexus/ingest/endpoints/`` requires a Global
   Admin account in all modes and is reachable only on the host. Leshan
   authenticates ingest requests to Django with ``FLOWNEXUS_LESHAN_TOKEN``
-  (see :doc:`/reference/leshan_contract`); on a token mismatch Django returns
-  ``403`` and Leshan drops the request without retry.
+  (see :doc:`/reference/leshan_contract`).
 - **Dashboard authentication:** Every web page requires a logged-in user. Apart
   from the login pages, token-authenticated ingest routes, and ``/api/v1/``
   (site API tokens, see :doc:`/reference/public_api`), only ``/healthz``,
@@ -68,9 +67,7 @@ Known Limitations
   network and ``ufw``. TimescaleDB (``:5432``) requires the password from
   ``db.env`` and is reachable only on the private Podman network (not published
   on the host in production).
-- **No server-side device revocation list:** Leshan validates the device
-  certificate chain and Common Name (CN) binding, but does not yet enforce a
-  per-device revocation list (see :ref:`sec-device-limits`).
+- **No server-side device revocation list:** see :ref:`sec-device-limits`.
 
 .. _sec-secrets:
 
@@ -108,11 +105,9 @@ Verify these credentials and secret files on a production host (see
   ``~flownexus/.config/flownexus/env`` (mode ``0600``) and does not pass this
   file to Leshan. Override or rotate it through the ``DJANGO_SECRET_KEY``
   deployment secret.
-- **Device PKI server bundle:** Store the exported server bundle under
-  ``~flownexus/.config/flownexus/pki/`` (directory mode ``0700``, private keys
-  mode ``0600``), host-local across deployments like ``leshan.env`` and
-  ``db.env``, never in Git or GitHub repository secrets. Keep CA private keys
-  off the host (see :ref:`admin-pki-bundle` and :ref:`sec-device-pki`).
+- **Device PKI server bundle:** Upload the exported server bundle to
+  ``~flownexus/.config/flownexus/pki/`` and keep CA private keys off the host
+  (see :ref:`admin-pki-bundle` and :ref:`sec-device-pki`).
 
 .. _sec-ssh-hardening:
 

@@ -64,21 +64,19 @@ to devices holding a valid certificate from the deployment device PKI:
   ``/binaries/``.
 - **Private server certificate and single credential set:**
   ``flownexus_fw_host`` presents an ECDSA P-256 server certificate signed by
-  the same deployment Intermediate CA as Leshan. Devices reuse a single
-  credential set (for example one ``sec_tag`` on a Nordic nRF9160 modem
-  containing the Root CA, device certificate chain, and private key) for both
-  Lightweight M2M (LwM2M) Datagram Transport Layer Security (DTLS) and HTTPS
-  Firmware Over-the-Air (FOTA) downloads, with no dependency on public CA root
-  rotations.
+  the same deployment Intermediate CA as Leshan, avoiding public CA root
+  rotations. Devices reuse their LwM2M DTLS credential set for HTTPS Firmware
+  Over-the-Air (FOTA) downloads (see :ref:`sec-device-provisioning`).
 - **Browser downloads via Django:** Browsers do not carry device client
   certificates or trust the private deployment CA. Direct download links in the
   fleet UI route through an authenticated Django view instead of pointing
   browsers to ``flownexus_fw_host``.
-- **Constrained TLS buffer limits:** nginx keeps ``ssl_buffer_size 1370``,
-  disables HTTP/2, and disables gzip on ``flownexus_fw_host`` so TLS records
-  stay within tight embedded receive buffers (for example the 2048-byte TLS
-  buffer on the Nordic nRF9160 modem). Compact ECDSA P-256 certificate chains
-  keep handshake records inside that limit.
+- **Constrained TLS buffer limits:** nginx sets ``ssl_buffer_size 1370`` (one
+  TCP segment for a 1500-byte MTU) and disables HTTP/2 and gzip on
+  ``flownexus_fw_host`` so TLS records stay within tight embedded receive
+  buffers (for example the 2048-byte TLS buffer on the Nordic nRF9160 modem,
+  which aborts larger records with ``NRF_EMSGSIZE``, errno 122). Compact
+  ECDSA P-256 certificate chains keep handshake records inside that limit.
 - **Package URI and Queue Mode compatibility:** Authenticating at the TLS layer
   adds no query tokens to the ``5/0/1`` Package URI, so URIs stay within the
   255-character LwM2M limit and remain valid across long Queue Mode sleep

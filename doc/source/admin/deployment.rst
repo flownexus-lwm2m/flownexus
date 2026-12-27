@@ -47,25 +47,11 @@ Leshan container and bypasses nginx.
 IoT-Safe Firmware TLS Record Sizing
 ...................................
 
-The firmware server block (``FLOWNEXUS_FW_HOST``) sets ``ssl_buffer_size 1370``
-in nginx to keep TLS records inside a single TCP segment (1500-byte MTU minus
-IP, TCP, and TLS overhead).
-
-Constrained cellular modems such as the Nordic nRF9160 enforce a 2048-byte
-receive buffer for offloaded TLS records. Servers that use dynamic TLS record
-sizing up to 16 KB cause the modem to abort downloads with ``NRF_EMSGSIZE``
-(errno 122). HTTP/2 and gzip compression are also disabled on the firmware
-virtual host because HTTP/2 framing can push record sizes over modem limits and
-firmware binaries are not compressible.
-
-By default (``FLOWNEXUS_FW_REQUIRE_MTLS``), the firmware host serves
-``fw-chain.pem`` of the deployment PKI and accepts only clients with a
-certificate signed by the deployment Root CA (``ssl_verify_client on``).
-Requests without one fail with HTTP ``400``. Let's Encrypt then does not
-cover the firmware host, and no DNS name check by certbot applies to it.
-
-See :ref:`lwm2m-fota-uri` for ``FIRMWARE_BASE_URL`` and
-``FLOWNEXUS_FIRMWARE_RELATIVE_URI``.
+The firmware server block (``FLOWNEXUS_FW_HOST``) sets ``ssl_buffer_size 1370``,
+disables HTTP/2 and gzip, and enforces mutual TLS (mTLS) against the deployment
+PKI by default (``FLOWNEXUS_FW_REQUIRE_MTLS``), so Let's Encrypt skips the
+firmware host. See :ref:`sec-fw-mtls`, :ref:`admin-pki-bundle`, and
+:ref:`lwm2m-fota-uri` for details.
 
 .. _admin-requirements:
 
@@ -177,19 +163,17 @@ the provisioning station, and copy only the bundle to the host:
    local:~$ uv run devtools/pki.py init-ca --dir ~/flownexus-pki/ca --name <deployment>
    local:~$ uv run devtools/pki.py issue-server --dir ~/flownexus-pki/ca --role leshan --host <FLOWNEXUS_DASHBOARD_HOST>
    local:~$ uv run devtools/pki.py issue-server --dir ~/flownexus-pki/ca --role fw --host <FLOWNEXUS_FW_HOST>
-   local:~$ uv run devtools/pki.py export-server-bundle --dir ~/flownexus-pki/ca --out bundle
+   local:~$ uv run devtools/pki.py export-server-bundle --dir ~/flownexus-pki/ca --out ~/flownexus-pki/bundle
    local:~$ ssh flownexus@<DEPLOY_HOST> 'install -d -m 700 ~/.config/flownexus/pki'
-   local:~$ scp bundle/* flownexus@<DEPLOY_HOST>:.config/flownexus/pki/
-   local:~$ ssh flownexus@<DEPLOY_HOST> 'chmod 600 ~/.config/flownexus/pki/*.key'
+   local:~$ scp -p ~/flownexus-pki/bundle/* flownexus@<DEPLOY_HOST>:.config/flownexus/pki/
 
-The bundle holds ``ca-root.pem``, ``ca-intermediate.pem``, ``leshan.key``,
-``leshan-chain.pem``, ``fw.key``, and ``fw-chain.pem``. The playbook stops with
-an error if a file is missing or not owned by ``flownexus``, if a key or the
-directory is not private, if a key does not match its certificate, if a chain
-does not verify against ``ca-root.pem``, or if the directory contains a CA
-private key. It never generates, copies, or deletes these files, so they persist
-across deployments. Restart ``flownexus-leshan`` and reload nginx after
-replacing a certificate.
+The bundle holds ``ca-root.pem``, ``leshan.key``, ``leshan-chain.pem``,
+``fw.key``, and ``fw-chain.pem``. The playbook stops with an error if a file is
+missing or not owned by ``flownexus``, if a key or the directory is not
+private, if a key does not match its certificate, if a chain does not verify
+against ``ca-root.pem`` and the configured host names, or if the directory
+contains a CA private key. It never generates, copies, or deletes these files, so they persist across deployments. Restart
+``flownexus-leshan`` and reload nginx after replacing a certificate.
 
 The playbook also reissues the Let's Encrypt certificate if a configured host is
 missing, or to remove a firmware host that requires client certificates. Host
@@ -203,8 +187,8 @@ host over IPv4.
 and require client certificates on the firmware host by default. Upload the
 server bundle before the first such release. Until every device registers over
 DTLS with a deployment certificate, set ``FLOWNEXUS_ALLOW_PLAINTEXT_COAP=true``
-and ``FLOWNEXUS_FW_REQUIRE_MTLS=false`` (see :ref:`sec-device-migration`),
-then remove both variables.
+and ``FLOWNEXUS_FW_REQUIRE_MTLS=false`` (see :ref:`sec-device-migration` and
+:ref:`sec-fw-mtls`), then remove both variables.
 
 .. _admin-manual-deploy:
 

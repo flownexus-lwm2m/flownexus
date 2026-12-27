@@ -100,7 +100,7 @@ Separate private key storage by trust role:
   store both CA keys in a Hardware Security Module (HSM) to retain full control
   over device enrollment (see :ref:`sec-key-ownership`).
 - Deploy only the exported server bundle (server keys, certificate chains, and
-  public CA certificates) to the production host (see :ref:`admin-pki-bundle`
+  the Root CA certificate) to the production host (see :ref:`admin-pki-bundle`
   and :ref:`sec-secrets`), never in Git or GitHub repository secrets.
 - For development or bench testing, keep CA keys in a local directory outside
   the repository (mode ``0700``/``0600``). Unit tests of ``devtools/pki.py``
@@ -168,8 +168,8 @@ Example: Nordic nRF9160
 .......................
 
 The `Waterlevel Monitor`_ repository implements on-device provisioning for the
-Nordic nRF9160 modem (modem firmware v1.3.0 or newer for ``AT%KEYGEN``) over a
-trusted local link:
+Nordic nRF9160 modem (modem firmware v1.3.5 or newer for X.509 over DTLS and
+Connection ID) over a trusted local link:
 
 .. mgram:: ../diagrams/device_provisioning_ceremony.mgram
    :caption: Example bench provisioning ceremony on a Nordic nRF9160 with on-device key generation and CSR signing

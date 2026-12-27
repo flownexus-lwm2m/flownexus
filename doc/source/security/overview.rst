@@ -70,11 +70,11 @@ cellular IoT fleets:
   secrets, wildcard host names, unauthenticated internal API calls, and
   unencrypted Constrained Application Protocol (CoAP) traffic once migration
   completes.
-- **Bounded initial complexity:** Device certificates use non-expiring
-  validity (``99991231235959Z``) to avoid field lockout from Real-Time Clock
-  (RTC) drift or missed renewals. Automated certificate renewal and
-  server-side revocation lists are explicitly deferred from the first release
-  (see :ref:`sec-device-limits`).
+- **Bounded initial complexity:** Device certificates do not expire so
+  Real-Time Clock (RTC) drift or missed renewals cannot lock out field devices
+  (see :ref:`sec-device-pki`). Automated certificate renewal and server-side
+  revocation lists are explicitly deferred from the first release (see
+  :ref:`sec-device-limits`).
 
 .. _sec-key-ownership:
 
