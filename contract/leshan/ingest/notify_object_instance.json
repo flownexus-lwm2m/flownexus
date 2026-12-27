@@ -1,0 +1,121 @@
+{
+  "scenario": "notify_object_instance",
+  "description": "Notification of the observed Firmware Update object instance (5/0); Leshan splits the instance into its resources.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http POST /api/clients/<endpoint>/5/0/observe?timeout=5",
+        "lwm2m write /5/0/3 -u8 1"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/resource/timestamped",
+          "body": {
+            "ep": "<endpoint>",
+            "transport_security": "plaintext",
+            "val": [
+              {
+                "null": {
+                  "nodes": {
+                    "/5/0/1": {
+                      "kind": "singleResource",
+                      "id": 1,
+                      "type": "STRING",
+                      "value": ""
+                    },
+                    "/5/0/9": {
+                      "kind": "singleResource",
+                      "id": 9,
+                      "type": "INTEGER",
+                      "value": "2"
+                    },
+                    "/5/0/3": {
+                      "kind": "singleResource",
+                      "id": 3,
+                      "type": "INTEGER",
+                      "value": "1"
+                    },
+                    "/5/0/5": {
+                      "kind": "singleResource",
+                      "id": 5,
+                      "type": "INTEGER",
+                      "value": "0"
+                    },
+                    "/5/0/6": {
+                      "kind": "singleResource",
+                      "id": 6,
+                      "type": "STRING",
+                      "value": ""
+                    },
+                    "/5/0/7": {
+                      "kind": "singleResource",
+                      "id": 7,
+                      "type": "STRING",
+                      "value": ""
+                    }
+                  }
+                }
+              }
+            ],
+            "source": "observe"
+          }
+        }
+      ],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CONTENT",
+            "code": "2.05",
+            "content": {
+              "kind": "instance",
+              "resources": [
+                {
+                  "kind": "singleResource",
+                  "id": 1,
+                  "type": "STRING",
+                  "value": ""
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 9,
+                  "type": "INTEGER",
+                  "value": "2"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 3,
+                  "type": "INTEGER",
+                  "value": "0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 5,
+                  "type": "INTEGER",
+                  "value": "0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 6,
+                  "type": "STRING",
+                  "value": ""
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 7,
+                  "type": "STRING",
+                  "value": ""
+                }
+              ],
+              "id": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

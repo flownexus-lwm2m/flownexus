@@ -1,0 +1,24 @@
+{
+  "scenario": "write_attributes",
+  "description": "Write of notification attributes; null removes an attribute.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http PUT /api/clients/<endpoint>/3303/0/5700/attributes?timeout=5 {\"pmin\": 10, \"pmax\": 60, \"gt\": 25.5, \"lt\": null, \"st\": null}"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CHANGED",
+            "code": "2.04"
+          }
+        }
+      ]
+    }
+  ]
+}

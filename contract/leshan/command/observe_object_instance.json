@@ -1,0 +1,66 @@
+{
+  "scenario": "observe_object_instance",
+  "description": "Observe of the Firmware Update object instance (5/0), as Django requests it for a FOTA update.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http POST /api/clients/<endpoint>/5/0/observe?timeout=5"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CONTENT",
+            "code": "2.05",
+            "content": {
+              "kind": "instance",
+              "resources": [
+                {
+                  "kind": "singleResource",
+                  "id": 1,
+                  "type": "STRING",
+                  "value": ""
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 9,
+                  "type": "INTEGER",
+                  "value": "2"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 3,
+                  "type": "INTEGER",
+                  "value": "0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 5,
+                  "type": "INTEGER",
+                  "value": "0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 6,
+                  "type": "STRING",
+                  "value": ""
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 7,
+                  "type": "STRING",
+                  "value": ""
+                }
+              ],
+              "id": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -276,6 +276,8 @@ public class LeshanSvr {
         builder.setRegistrationStore(registrations);
         // A Send over a DTLS CID session may arrive from a new NAT address; keep downlinks reachable.
         builder.setUpdateRegistrationOnSend(true);
+        // The same for notifications; it also marks a Queue Mode client as awake.
+        builder.setUpdateRegistrationOnNotification(true);
         builder.setSecurityStore(CA_TRUST_ONLY);
         builder.setAuthorizer(new EndpointAuthorizer(registrations, transport.plaintextAllowed()));
         builder.setPrivateKey(credentials.key());
@@ -312,6 +314,7 @@ public class LeshanSvr {
                     .log("PresenceService is not PresenceServiceImpl; LwM2M Send will not mark Queue Mode clients awake");
         }
         server.getSendService().addListener(forwarder);
+        server.getObservationService().addListener(forwarder);
         return server;
     }
 

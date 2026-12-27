@@ -1,0 +1,30 @@
+{
+  "scenario": "observe_resource",
+  "description": "Observe of one resource; Leshan answers with the initial value.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http POST /api/clients/<endpoint>/3303/0/5700/observe?timeout=5"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CONTENT",
+            "code": "2.05",
+            "content": {
+              "kind": "singleResource",
+              "id": 5700,
+              "type": "FLOAT",
+              "value": "20.0"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

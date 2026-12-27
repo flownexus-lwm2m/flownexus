@@ -8,19 +8,39 @@ package lwm2m.servlet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
 
+import org.eclipse.leshan.core.ResponseCode;
+import org.eclipse.leshan.core.endpoint.EndpointUri;
+import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttributeSet;
+import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttributes;
+import org.eclipse.leshan.core.node.LwM2mPath;
 import org.eclipse.leshan.core.node.LwM2mSingleResource;
+import org.eclipse.leshan.core.observation.ObservationIdentifier;
+import org.eclipse.leshan.core.observation.SingleObservation;
 import org.eclipse.leshan.core.request.ContentFormat;
+import org.eclipse.leshan.core.request.WriteAttributesRequest;
+import org.eclipse.leshan.core.request.exception.InvalidRequestException;
+import org.eclipse.leshan.core.response.CancelObservationResponse;
 import org.eclipse.leshan.core.response.ExecuteResponse;
+import org.eclipse.leshan.core.response.ObserveResponse;
 import org.eclipse.leshan.core.response.ReadResponse;
 import org.eclipse.leshan.core.response.WriteResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 class CommandServletTest {
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static LwM2mAttributeSet attributes(String json) throws Exception {
+        return CommandServlet.parseAttributes(MAPPER.readTree(json));
+    }
+
     @Test
     void deviceSuccessIs200WithCoapCode() {
         CommandServlet.Result result = CommandServlet.result(WriteResponse.success(), 5);
@@ -47,6 +67,61 @@ class CommandServletTest {
         CommandServlet.Result result = CommandServlet.result(ExecuteResponse.internalServerError("boom"), 5);
         assertEquals(502, result.status());
         assertEquals(Map.of("status", "INTERNAL_SERVER_ERROR", "code", "5.00", "error", "boom"), result.body());
+    }
+
+    @Test
+    void observeReturnsTheInitialValue() {
+        LwM2mSingleResource content = LwM2mSingleResource.newFloatResource(5700, 21.5);
+        SingleObservation observation = new SingleObservation(
+                new ObservationIdentifier(new EndpointUri("coap", "localhost", 5683), new byte[] {1}),
+                "id", new LwM2mPath("/3303/0/5700"), ContentFormat.CBOR, Map.of(), Map.of());
+        CommandServlet.Result result = CommandServlet.result(
+                new ObserveResponse(ResponseCode.CONTENT, content, null, null, observation, null), 5);
+
+        assertEquals(200, result.status());
+        assertEquals(content, result.body().get("content"));
+    }
+
+    @Test
+    void answerWithoutAnObservationIs502() {
+        LwM2mSingleResource content = LwM2mSingleResource.newFloatResource(5700, 21.5);
+
+        assertEquals(502, CommandServlet.result(ObserveResponse.success(content), 5).status());
+        assertEquals(502, CommandServlet.result(ObserveResponse.notFound(), 5).status());
+        assertEquals(200, CommandServlet.result(CancelObservationResponse.success(content), 5).status());
+    }
+
+    @Test
+    void stripsTheActionSuffix() {
+        assertEquals("/3303/0/5700", CommandServlet.lwm2mPath("/3303/0/5700/observe", "/observe"));
+        assertEquals("/3303/0", CommandServlet.lwm2mPath("/3303/0", ""));
+        assertTrue(new LwM2mPath(CommandServlet.lwm2mPath("/observations", "/observations")).isRoot());
+    }
+
+    @Test
+    void parsesAttributes() throws Exception {
+        LwM2mAttributeSet set = attributes("{\"pmin\": 10, \"pmax\": 60, \"gt\": 25.5, \"lt\": -5, \"st\": null}");
+
+        assertEquals(new WriteAttributesRequest("/3303/0/5700", new LwM2mAttributeSet(
+                LwM2mAttributes.create(LwM2mAttributes.MINIMUM_PERIOD, Long.valueOf(10)),
+                LwM2mAttributes.create(LwM2mAttributes.MAXIMUM_PERIOD, Long.valueOf(60)),
+                LwM2mAttributes.create(LwM2mAttributes.GREATER_THAN, "25.5"),
+                LwM2mAttributes.create(LwM2mAttributes.LESSER_THAN, "-5"),
+                LwM2mAttributes.create(LwM2mAttributes.STEP))),
+                new WriteAttributesRequest("/3303/0/5700", set));
+    }
+
+    @Test
+    void valueAttributesNeedAResource() throws Exception {
+        LwM2mAttributeSet set = attributes("{\"gt\": 25.5}");
+
+        assertThrows(InvalidRequestException.class, () -> new WriteAttributesRequest("/3303/0", set));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[]", "{}", "{\"pmin\": 1.5}", "{\"pmin\": \"1\"}", "{\"gt\": \"1\"}", "{\"epmin\": 1}"})
+    void rejectsInvalidAttributes(String json) {
+        assertThrows(IllegalArgumentException.class, () -> attributes(json));
     }
 
     @Test

@@ -1,0 +1,55 @@
+{
+  "scenario": "notify_resource",
+  "description": "Notification of an observed resource after its value changed.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http POST /api/clients/<endpoint>/3303/0/5700/observe?timeout=5",
+        "lwm2m write /3303/0/5700 -f 22.5"
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/flownexus/ingest/resource/timestamped",
+          "body": {
+            "ep": "<endpoint>",
+            "transport_security": "plaintext",
+            "val": [
+              {
+                "null": {
+                  "nodes": {
+                    "/3303/0/5700": {
+                      "kind": "singleResource",
+                      "id": 5700,
+                      "type": "FLOAT",
+                      "value": "22.5"
+                    }
+                  }
+                }
+              }
+            ],
+            "source": "observe"
+          }
+        }
+      ],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CONTENT",
+            "code": "2.05",
+            "content": {
+              "kind": "singleResource",
+              "id": 5700,
+              "type": "FLOAT",
+              "value": "20.0"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

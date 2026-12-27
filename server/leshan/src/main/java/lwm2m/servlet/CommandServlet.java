@@ -9,34 +9,49 @@
 package lwm2m.servlet;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttribute;
+import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttributeModel;
+import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttributeSet;
+import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttributes;
 import org.eclipse.leshan.core.node.InvalidLwM2mPathException;
 import org.eclipse.leshan.core.node.LwM2mPath;
 import org.eclipse.leshan.core.node.LwM2mSingleResource;
 import org.eclipse.leshan.core.node.codec.CodecException;
+import org.eclipse.leshan.core.observation.SingleObservation;
+import org.eclipse.leshan.core.request.CancelObservationRequest;
 import org.eclipse.leshan.core.request.ContentFormat;
 import org.eclipse.leshan.core.request.DownlinkDeviceManagementRequest;
 import org.eclipse.leshan.core.request.ExecuteRequest;
+import org.eclipse.leshan.core.request.ObserveRequest;
 import org.eclipse.leshan.core.request.ReadRequest;
+import org.eclipse.leshan.core.request.WriteAttributesRequest;
 import org.eclipse.leshan.core.request.WriteRequest;
 import org.eclipse.leshan.core.request.exception.ClientSleepingException;
 import org.eclipse.leshan.core.request.exception.InvalidRequestException;
 import org.eclipse.leshan.core.request.exception.InvalidResponseException;
 import org.eclipse.leshan.core.request.exception.RequestCanceledException;
 import org.eclipse.leshan.core.request.exception.RequestRejectedException;
+import org.eclipse.leshan.core.response.CancelObservationResponse;
 import org.eclipse.leshan.core.response.LwM2mResponse;
+import org.eclipse.leshan.core.response.ObserveResponse;
 import org.eclipse.leshan.core.response.ReadResponse;
 import org.eclipse.leshan.server.LeshanServer;
 import org.eclipse.leshan.server.registration.Registration;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lwm2m.json.SingleResourceParser;
@@ -51,6 +66,7 @@ import org.slf4j.MDC;
  * Command API for Django: /api/clients/{endpoint}/{path}.
  *
  * GET reads a path, PUT writes a single resource, POST executes a resource.
+ * The suffixes /observe, /attributes and /observations manage observations.
  * doc/source/reference/leshan_contract.rst describes the status codes.
  */
 public class CommandServlet extends HttpServlet {
@@ -58,6 +74,11 @@ public class CommandServlet extends HttpServlet {
     private static final Logger log = LoggerFactory.getLogger(CommandServlet.class);
     private static final long DEFAULT_TIMEOUT_S = 5;
     private static final String START_NS_ATTR = "flownexus.startNs";
+    private static final String OBSERVE = "/observe";
+    private static final String ATTRIBUTES = "/attributes";
+    private static final String OBSERVATIONS = "/observations";
+    private static final Predicate<LwM2mPath> RESOURCE = path -> path.isResource() || path.isResourceInstance();
+    private static final Predicate<LwM2mPath> OBSERVABLE = path -> path.isResource() || path.isObjectInstance();
 
     private final transient LeshanServer server;
     private final transient ObjectMapper mapper;
@@ -86,7 +107,17 @@ public class CommandServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        Target target = target(req, resp, false);
+        if (hasSuffix(req, OBSERVATIONS)) {
+            Target target = target(req, resp, OBSERVATIONS, LwM2mPath::isRoot);
+            if (target != null) {
+                List<String> paths = observations(target.registration()).stream()
+                        .map(observation -> observation.getPath().toString()).distinct().sorted().toList();
+                logCommand(req, OBSERVATIONS, HttpServletResponse.SC_OK, null, "command.completed", "ok");
+                respond(resp, HttpServletResponse.SC_OK, Map.of("observations", paths));
+            }
+            return;
+        }
+        Target target = target(req, resp, "", path -> true);
         if (target != null) {
             send(req, resp, target, format -> new ReadRequest(format, target.path()));
         }
@@ -94,7 +125,11 @@ public class CommandServlet extends HttpServlet {
 
     @Override
     protected void doPut(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        Target target = target(req, resp, true);
+        if (hasSuffix(req, ATTRIBUTES)) {
+            putAttributes(req, resp);
+            return;
+        }
+        Target target = target(req, resp, "", RESOURCE);
         if (target == null) {
             return;
         }
@@ -121,9 +156,32 @@ public class CommandServlet extends HttpServlet {
                 format -> new WriteRequest(WriteRequest.Mode.REPLACE, format, target.path(), node));
     }
 
+    private void putAttributes(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        Target target = target(req, resp, ATTRIBUTES, OBSERVABLE);
+        if (target == null) {
+            return;
+        }
+        LwM2mAttributeSet attributes;
+        try {
+            attributes = parseAttributes(mapper.readTree(req.getInputStream()));
+        } catch (IOException | IllegalArgumentException e) {
+            reject(req, resp, target.path(), HttpServletResponse.SC_BAD_REQUEST,
+                    "command.rejected", "invalid attributes: " + e.getMessage());
+            return;
+        }
+        send(req, resp, target, format -> new WriteAttributesRequest(target.path(), attributes));
+    }
+
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        Target target = target(req, resp, true);
+        if (hasSuffix(req, OBSERVE)) {
+            Target target = target(req, resp, OBSERVE, OBSERVABLE);
+            if (target != null) {
+                send(req, resp, target, format -> new ObserveRequest(format, target.path()));
+            }
+            return;
+        }
+        Target target = target(req, resp, "", RESOURCE);
         if (target != null) {
             String arguments = new String(req.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             send(req, resp, target,
@@ -131,23 +189,53 @@ public class CommandServlet extends HttpServlet {
         }
     }
 
-    /** Parse /{endpoint}/{path} and look up the registration; respond and return null on error. */
-    private Target target(HttpServletRequest req, HttpServletResponse resp, boolean resourceOnly) throws IOException {
+    /** Cancels on the device if it answers, and in Leshan in any case. */
+    @Override
+    protected void doDelete(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        Target target = target(req, resp, OBSERVE, OBSERVABLE);
+        if (target == null) {
+            return;
+        }
+        SingleObservation observation = observations(target.registration()).stream()
+                .filter(o -> o.getPath().toString().equals(target.path())).findFirst().orElse(null);
+        if (observation == null) {
+            reject(req, resp, target.path(), HttpServletResponse.SC_NOT_FOUND,
+                    "command.rejected", "no observation of " + target.path());
+            return;
+        }
+        try {
+            send(req, resp, target, format -> new CancelObservationRequest(observation));
+        } finally {
+            server.getObservationService().cancelObservations(target.registration(), target.path());
+        }
+    }
+
+    private List<SingleObservation> observations(Registration registration) {
+        return server.getObservationService().getObservations(registration).stream()
+                .filter(SingleObservation.class::isInstance).map(SingleObservation.class::cast).toList();
+    }
+
+    private static boolean hasSuffix(HttpServletRequest req, String suffix) {
+        return req.getPathInfo() != null && req.getPathInfo().endsWith(suffix);
+    }
+
+    /** Parse /{endpoint}/{path}{suffix} and look up the registration; respond and return null on error. */
+    private Target target(HttpServletRequest req, HttpServletResponse resp, String suffix,
+                          Predicate<LwM2mPath> allowed) throws IOException {
         String info = req.getPathInfo() == null ? "" : req.getPathInfo();
         int split = info.indexOf('/', 1);
-        if (split < 0) {
+        if (split < 0 || !info.endsWith(suffix)) {
             reject(req, resp, info, HttpServletResponse.SC_BAD_REQUEST,
-                    "command.rejected", "expected /{endpoint}/{path}");
+                    "command.rejected", "expected /{endpoint}/{path}" + suffix);
             return null;
         }
         String endpoint = info.substring(1, split);
-        String path = info.substring(split);
+        String path = lwm2mPath(info.substring(split), suffix);
         MDC.put("device_id", endpoint);
         try {
-            LwM2mPath parsed = new LwM2mPath(path);
-            if (resourceOnly && !parsed.isResource() && !parsed.isResourceInstance()) {
-                reject(req, resp, path, HttpServletResponse.SC_BAD_REQUEST,
-                        "command.rejected", "expected a resource path: " + path);
+            if (!allowed.test(new LwM2mPath(path))) {
+                reject(req, resp, path, HttpServletResponse.SC_BAD_REQUEST, "command.rejected",
+                        "path not allowed for " + req.getMethod() + " " + suffix + ": " + path);
                 return null;
             }
         } catch (InvalidLwM2mPathException e) {
@@ -173,6 +261,50 @@ public class CommandServlet extends HttpServlet {
             return null;
         }
         return new Target(registration, path);
+    }
+
+    static String lwm2mPath(String path, String suffix) {
+        String stripped = path.substring(0, path.length() - suffix.length());
+        return stripped.isEmpty() ? "/" : stripped;
+    }
+
+    /** {"pmin", "pmax", "gt", "lt", "st"}; null removes an attribute on the device. */
+    static LwM2mAttributeSet parseAttributes(JsonNode body) {
+        if (body == null || !body.isObject() || body.isEmpty()) {
+            throw new IllegalArgumentException("expected a JSON object with attributes");
+        }
+        List<LwM2mAttribute<?>> attributes = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> field : body.properties()) {
+            attributes.add(switch (field.getKey()) {
+                case "pmin" -> seconds(LwM2mAttributes.MINIMUM_PERIOD, field.getValue());
+                case "pmax" -> seconds(LwM2mAttributes.MAXIMUM_PERIOD, field.getValue());
+                case "gt" -> number(LwM2mAttributes.GREATER_THAN, field.getValue());
+                case "lt" -> number(LwM2mAttributes.LESSER_THAN, field.getValue());
+                case "st" -> number(LwM2mAttributes.STEP, field.getValue());
+                default -> throw new IllegalArgumentException("unknown attribute " + field.getKey());
+            });
+        }
+        return new LwM2mAttributeSet(attributes);
+    }
+
+    private static LwM2mAttribute<Long> seconds(LwM2mAttributeModel<Long> model, JsonNode value) {
+        if (value.isNull()) {
+            return LwM2mAttributes.create(model);
+        }
+        if (!value.isIntegralNumber() || !value.canConvertToLong()) {
+            throw new IllegalArgumentException(model.getName() + " must be an integer");
+        }
+        return LwM2mAttributes.create(model, Long.valueOf(value.asLong()));
+    }
+
+    private static LwM2mAttribute<BigDecimal> number(LwM2mAttributeModel<BigDecimal> model, JsonNode value) {
+        if (value.isNull()) {
+            return LwM2mAttributes.create(model);
+        }
+        if (!value.isNumber()) {
+            throw new IllegalArgumentException(model.getName() + " must be a number");
+        }
+        return LwM2mAttributes.create(model, value.decimalValue());
     }
 
     /** Builds the Leshan request inside send(), so that Leshan's validation errors become 400. */
@@ -264,6 +396,10 @@ public class CommandServlet extends HttpServlet {
         body.put("code", String.format("%d.%02d", code / 100, code % 100));
         if (response instanceof ReadResponse read && read.getContent() != null) {
             body.put("content", read.getContent());
+        }
+        if (response instanceof ObserveResponse observe && !(response instanceof CancelObservationResponse)
+                && response.isSuccess() && observe.getObservation() == null) {
+            return new Result(HttpServletResponse.SC_BAD_GATEWAY, error("device answered without observing"));
         }
         if (response.isSuccess()) {
             return new Result(HttpServletResponse.SC_OK, body);

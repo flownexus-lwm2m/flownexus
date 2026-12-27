@@ -8,14 +8,23 @@ package lwm2m;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 
 import org.eclipse.leshan.core.node.LwM2mNode;
+import org.eclipse.leshan.core.node.LwM2mObjectInstance;
 import org.eclipse.leshan.core.node.LwM2mPath;
+import org.eclipse.leshan.core.node.LwM2mResource;
+import org.eclipse.leshan.core.node.TimestampedLwM2mNode;
 import org.eclipse.leshan.core.node.TimestampedLwM2mNodes;
+import org.eclipse.leshan.core.observation.CompositeObservation;
 import org.eclipse.leshan.core.observation.Observation;
+import org.eclipse.leshan.core.observation.SingleObservation;
 import org.eclipse.leshan.core.request.BindingMode;
 import org.eclipse.leshan.core.request.SendRequest;
+import org.eclipse.leshan.core.response.ObserveCompositeResponse;
+import org.eclipse.leshan.core.response.ObserveResponse;
+import org.eclipse.leshan.server.observation.ObservationListener;
 import org.eclipse.leshan.server.registration.Registration;
 import org.eclipse.leshan.server.registration.RegistrationListener;
 import org.eclipse.leshan.server.registration.RegistrationStore;
@@ -31,8 +40,8 @@ import org.slf4j.LoggerFactory;
 
 import lwm2m.security.EndpointAuthorizer;
 
-/** Forwards registration events and LwM2M Send data to Django. */
-public class IngestForwarder implements RegistrationListener, SendListener {
+/** Forwards registration events, LwM2M Send data and notifications to Django. */
+public class IngestForwarder implements RegistrationListener, SendListener, ObservationListener {
     private static final Logger log = LoggerFactory.getLogger(IngestForwarder.class);
 
     private static final int FORBIDDEN = 403;
@@ -159,7 +168,10 @@ public class IngestForwarder implements RegistrationListener, SendListener {
                 .addKeyValue("event", "device.send_received")
                 .addKeyValue("device_id", endpoint)
                 .log("LwM2M Send received from {}", endpoint);
+        postOrEvict(IngestClient.TIMESTAMPED, timestamped(registration, data), registration);
+    }
 
+    private ObjectNode timestamped(Registration registration, TimestampedLwM2mNodes data) {
         ArrayNode values = mapper.createArrayNode();
         for (Instant ts : data.getTimestamps()) {
             ObjectNode nodes = mapper.createObjectNode();
@@ -175,10 +187,91 @@ public class IngestForwarder implements RegistrationListener, SendListener {
         }
 
         ObjectNode root = mapper.createObjectNode();
-        root.put("ep", endpoint);
+        root.put("ep", registration.getEndpoint());
         root.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
         root.set("val", values);
-        postOrEvict(IngestClient.TIMESTAMPED, root, registration);
+        return root;
+    }
+
+    ObjectNode notification(Registration registration, LwM2mPath path, ObserveResponse response) {
+        ObjectNode root = timestamped(registration, notifiedNodes(path, response));
+        root.put("source", "observe");
+        return root;
+    }
+
+    /** Django ingests resources only, so an object instance is split into its resources. */
+    private static TimestampedLwM2mNodes notifiedNodes(LwM2mPath path, ObserveResponse response) {
+        List<TimestampedLwM2mNode> values = response.getTimestampedLwM2mNodes();
+        if (values == null || values.isEmpty()) {
+            TimestampedLwM2mNode value = response.getTimestampedLwM2mNode();
+            values = List.of(value != null ? value : new TimestampedLwM2mNode(null, response.getContent()));
+        }
+        // Zephyr timestamps cached values in seconds, so two values can share a timestamp
+        TimestampedLwM2mNodes.Builder nodes = TimestampedLwM2mNodes.builder().raiseExceptionOnDuplicate(false);
+        for (TimestampedLwM2mNode value : values) {
+            if (value.getNode() instanceof LwM2mObjectInstance instance) {
+                for (LwM2mResource resource : instance.getResources().values()) {
+                    nodes.put(value.getTimestamp(), path.append(resource.getId()), resource);
+                }
+            } else {
+                nodes.put(value.getTimestamp(), path, value.getNode());
+            }
+        }
+        return nodes.build();
+    }
+
+    @Override
+    public void newObservation(Observation observation, Registration registration) {
+        log.atInfo()
+                .addKeyValue("event", "observation.created")
+                .addKeyValue("device_id", registration.getEndpoint())
+                .log("Observation created: {}", observation);
+    }
+
+    @Override
+    public void cancelled(Observation observation) {
+        log.atInfo()
+                .addKeyValue("event", "observation.cancelled")
+                .log("Observation cancelled: {}", observation);
+    }
+
+    @Override
+    public void onResponse(SingleObservation observation, Registration registration, ObserveResponse response) {
+        String endpoint = registration.getEndpoint();
+        LwM2mPath path = observation.getPath();
+        if (response.isFailure()) {
+            log.atWarn()
+                    .addKeyValue("event", "observation.failed")
+                    .addKeyValue("device_id", endpoint)
+                    .addKeyValue("path", path.toString())
+                    .log("{} ended the observation of {}: {}", endpoint, path, response);
+            // Removed here, so that Django sees it missing and observes again
+            if (registrations != null) {
+                registrations.removeObservation(registration.getId(), observation.getId());
+            }
+            return;
+        }
+        log.atDebug()
+                .addKeyValue("event", "observation.notification")
+                .addKeyValue("device_id", endpoint)
+                .addKeyValue("path", path.toString())
+                .log("Notification of {} received from {}", path, endpoint);
+        postOrEvict(IngestClient.TIMESTAMPED, notification(registration, path, response), registration);
+    }
+
+    @Override
+    public void onResponse(CompositeObservation observation, Registration registration,
+                           ObserveCompositeResponse response) {
+        // Django creates no composite observations
+    }
+
+    @Override
+    public void onError(Observation observation, Registration registration, Exception error) {
+        log.atError()
+                .addKeyValue("event", "observation.failed")
+                .addKeyValue("device_id", registration.getEndpoint())
+                .setCause(error)
+                .log("Unable to handle notification from {}: {}", registration.getEndpoint(), observation);
     }
 
     @Override

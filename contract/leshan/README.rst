@@ -16,9 +16,9 @@ Both sides check against them:
   instead of Django. The recorded requests and responses must equal the
   golden file.
 - **Consumer:** ``server/django/sensordata/tests/test_leshan_contract.py``
-  posts the ingest requests to the ingest API, answers ``send_operation``
-  and the read of ``/3`` with the recorded responses, and checks the
-  database.
+  posts the ingest requests to the ingest API, answers ``send_operation``,
+  ``reconcile_observations``, and the read of ``/3`` with the recorded
+  responses, and checks the database.
 
 ``doc/source/reference/leshan_contract.rst`` specifies the contract that these
 files record.
