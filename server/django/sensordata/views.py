@@ -20,6 +20,7 @@ from .actors import Actor
 from .fota import start_firmware_update
 from .ingest import (
     IngestError,
+    Source,
     TransportDowngradeError,
     ingest_composite,
     ingest_single,
@@ -159,7 +160,12 @@ class PostTimestampedResourceView(IngestView):
     log_message = "Invalid timestamped resource payload"
 
     def ingest(self, data):
-        ingest_timestamped(data["ep"], data["val"], transport_security=data["transport_security"])
+        ingest_timestamped(
+            data["ep"],
+            data["val"],
+            source=Source(data["source"]),
+            transport_security=data["transport_security"],
+        )
 
 
 class EndpointListView(APIView):

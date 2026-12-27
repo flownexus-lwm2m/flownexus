@@ -4,10 +4,12 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+import math
 from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.lookups import LessThanOrEqual
 from django.utils import timezone
@@ -676,3 +678,61 @@ class FirmwareUpdate(models.Model):
                 existing = existing.exclude(pk=self.pk)
             if existing.exists():
                 raise ValidationError("An active update with this endpoint already exists.")
+
+
+class Observation(models.Model):
+    """An LwM2M observation a user or an API token wants active in Leshan."""
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        ACTIVE = "ACTIVE", "Active"
+        FAILED = "FAILED", "Failed"
+
+    PERIODS = ("pmin", "pmax")
+    THRESHOLDS = ("gt", "lt", "st")
+
+    endpoint = models.ForeignKey(Endpoint, on_delete=models.CASCADE, related_name="observations")
+    path = models.CharField(max_length=32, help_text="Object instance or resource, /3303/0/5700")
+    pmin = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
+    pmax = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
+    gt = models.FloatField(null=True, blank=True)
+    lt = models.FloatField(null=True, blank=True)
+    st = models.FloatField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status, default=Status.PENDING)
+    failure_reason = models.TextField(blank=True, default="")
+    last_notification_at = models.DateTimeField(null=True, blank=True)
+    timestamp_created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["endpoint", "path"], name="unique_observation_per_endpoint_path"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.endpoint} {self.path}"
+
+    @property
+    def attributes(self) -> dict[str, int | float | None]:
+        """Notification attributes the path supports; thresholds need a resource."""
+        is_resource = self.path.count("/") == 3
+        names = self.PERIODS + self.THRESHOLDS if is_resource else self.PERIODS
+        return {name: getattr(self, name) for name in names}
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        for name in self.THRESHOLDS:
+            value = getattr(self, name)
+            if value is not None and not math.isfinite(value):
+                errors[name] = _("Enter a number.")
+        if self.pmin is not None and self.pmax is not None and self.pmin > self.pmax:
+            errors["pmax"] = _("The maximum period is shorter than the minimum period.")
+        if self.st is not None and self.st <= 0:
+            errors["st"] = _("The step must be greater than 0.")
+        elif self.lt is not None and self.gt is not None and not errors:
+            if self.lt + 2 * (self.st or 0) >= self.gt:
+                errors["gt"] = _("Must be greater than the lower threshold plus two steps.")
+        if errors:
+            raise ValidationError(errors)

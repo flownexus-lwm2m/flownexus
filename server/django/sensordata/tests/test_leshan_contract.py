@@ -28,11 +28,12 @@ from sensordata.models import (
     Event,
     Firmware,
     FirmwareUpdate,
+    Observation,
     Resource,
     ResourceType,
     Site,
 )
-from sensordata.tasks import read_firmware_object, send_operation
+from sensordata.tasks import read_firmware_object, reconcile_observations, send_operation
 
 GOLDEN_DIR = Path(__file__).resolve().parents[4] / "contract/leshan"
 ENDPOINT = "urn:imei:contract"
@@ -238,9 +239,34 @@ class TestSend:
         assert update.result == 5
 
 
+@pytest.mark.django_db
+class TestNotification:
+    def test_notified_resource_is_stored(self, leshan_client):
+        endpoint = Endpoint.objects.create(site=Site.default(), endpoint=ENDPOINT, registered=True)
+        row = Observation.objects.create(endpoint=endpoint, path="/3303/0/5700")
+        replay(leshan_client, "notify_resource")
+
+        assert values(3303, 5700) == [22.5]
+        row.refresh_from_db()
+        assert row.last_notification_at is not None
+
+    def test_notified_object_5_advances_the_update(self, leshan_client):
+        endpoint = Endpoint.objects.create(site=Site.default(), endpoint=ENDPOINT, registered=True)
+        firmware = Firmware.objects.create(
+            version="2.0.0", binary=SimpleUploadedFile("app.bin", b"FW:2.0.0")
+        )
+        update = start_firmware_update(endpoint, firmware)
+        EndpointOperation.objects.update(status=EndpointOperation.Status.CONFIRMED)
+        replay(leshan_client, "notify_object_instance")
+
+        update.refresh_from_db()
+        assert update.status == FirmwareUpdate.Status.DOWNLOADING
+
+
 # Expected operation status for each response of each command golden file.
 # read_device_object answers the read of /3 (TestRegistrationLifecycle);
 # read_firmware_object answers the read of /5 (TestCommandResults).
+# OBSERVE_RESULTS are answers to the requests of reconcile_observations (TestObserve).
 COMMAND_RESULTS = {
     "write_resource": ["CONFIRMED"],
     "write_package_uri": ["CONFIRMED"],
@@ -255,9 +281,23 @@ COMMAND_RESULTS = {
 }
 
 
+OBSERVE_RESULTS = {
+    "observe_resource": ("/3303/0/5700", "ACTIVE"),
+    "observe_object_instance": ("/5/0", "ACTIVE"),
+    "observe_rejected": ("/3303/0/5700", "FAILED"),
+}
+
+
 def test_every_command_golden_file_is_covered():
     recorded = {path.stem for path in (GOLDEN_DIR / "command").glob("*.json")}
-    assert recorded == set(COMMAND_RESULTS) | {"read_device_object", "read_firmware_object"}
+    assert recorded == {
+        *COMMAND_RESULTS,
+        *OBSERVE_RESULTS,
+        "cancel_observation",
+        "read_device_object",
+        "read_firmware_object",
+        "write_attributes",
+    }
     for name, statuses in COMMAND_RESULTS.items():
         assert len(golden("command", name)["steps"][0]["responses"]) == len(statuses), name
 
@@ -341,3 +381,36 @@ class TestCommandResults:
         requests = self.send(operation, "write_resource")
 
         assert requests.put.call_args.args[0].endswith(f"/clients/{ENDPOINT}/3/2/14")
+
+
+@pytest.mark.django_db
+class TestObserve:
+    def reconcile(self, path, *names_and_indexes):
+        endpoint = Endpoint.objects.create(site=Site.default(), endpoint=ENDPOINT, registered=True)
+        row = Observation.objects.create(endpoint=endpoint, path=path)
+        with patch("sensordata.tasks.requests.request") as request:
+            request.side_effect = [command_response(*item) for item in names_and_indexes]
+            reconcile_observations(ENDPOINT)
+        row.refresh_from_db()
+        return row, [(call.args[0], call.args[1].rpartition("/")[2]) for call in request.mock_calls]
+
+    @pytest.mark.parametrize("name", OBSERVE_RESULTS)
+    def test_observe_answer_sets_the_status(self, name):
+        path, status = OBSERVE_RESULTS[name]
+        row, calls = self.reconcile(
+            path, ("cancel_observation", 3), ("write_attributes", 0), (name, 0)
+        )
+        assert calls == [("GET", "observations"), ("PUT", "attributes"), ("POST", "observe")]
+        assert row.status == status
+        assert bool(row.failure_reason) == (status == "FAILED")
+
+    def test_undesired_observation_is_cancelled(self):
+        row, calls = self.reconcile(
+            "/3304/0/5700",
+            ("cancel_observation", 1),
+            ("write_attributes", 0),
+            ("observe_resource", 0),
+            ("cancel_observation", 2),
+        )
+        assert row.status == "ACTIVE"
+        assert calls[-1] == ("DELETE", "observe")

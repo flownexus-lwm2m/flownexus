@@ -18,9 +18,23 @@ from django.utils import timezone
 from core.logging import get_logger
 
 from . import latest
-from .fota import needs_version_check, on_device_firmware_version, on_object5_report
+from .fota import (
+    is_leftover_report,
+    needs_version_check,
+    on_device_firmware_version,
+    on_object5_report,
+)
 from .live_events import publish_endpoint_change
-from .models import Endpoint, EndpointOperation, Event, FirmwareUpdate, Resource, ResourceType, Site
+from .models import (
+    Endpoint,
+    EndpointOperation,
+    Event,
+    FirmwareUpdate,
+    Observation,
+    Resource,
+    ResourceType,
+    Site,
+)
 from .services import queue_mode_awake
 from .tasks import process_pending_operations, read_device_object, read_firmware_object
 
@@ -64,6 +78,11 @@ class Source(StrEnum):
     DEVICE = "device"
     REGISTRATION_READ = "registration_read"
     FIRMWARE_READ = "firmware_read"
+    OBSERVE = "observe"
+    OBSERVE_READ = "observe_read"  # initial value in the answer to an Observe
+
+
+OBSERVED_SOURCES = (Source.OBSERVE, Source.OBSERVE_READ)
 
 
 @dataclass(frozen=True)
@@ -378,6 +397,18 @@ def _store(
     publish_endpoint_change("data", endpoint)
 
 
+def _observation_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> None:
+    if source not in OBSERVED_SOURCES:
+        return
+    paths = set()
+    for r in readings:
+        instance = f"/{r.object_id}/{r.instance_id}"
+        paths |= {instance, f"{instance}/{r.resource_id}"}
+    Observation.objects.filter(endpoint=endpoint, path__in=paths).update(
+        last_notification_at=timezone.now()
+    )
+
+
 def _fota_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> None:
     if source is Source.FIRMWARE_READ:
         return  # read_firmware_object reconciles Object 5 itself
@@ -390,7 +421,7 @@ def _fota_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> N
             object5[r.resource_id] = r.values[-1]
         elif r.object_id == 3 and r.resource_id == 3:
             fw_version = r.values[-1]
-    if object5:
+    if object5 and not (source in OBSERVED_SOURCES and is_leftover_report(endpoint, object5)):
         on_object5_report(endpoint, object5)
     if fw_version is not None:
         on_device_firmware_version(
@@ -399,19 +430,28 @@ def _fota_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> N
 
 
 def _schedule_pending_dispatch(endpoint: Endpoint) -> None:
-    if EndpointOperation.objects.filter(_PENDING_OP_Q, endpoint=endpoint).exists():
+    if (
+        EndpointOperation.objects.filter(_PENDING_OP_Q, endpoint=endpoint).exists()
+        or endpoint.observations.filter(status=Observation.Status.PENDING).exists()
+    ):
         endpoint_id = endpoint.endpoint
         transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
 
 
 def _queue_mode_dispatch_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> None:
-    """Dispatch queued operations when a Queue Mode device wakes to Send data."""
-    if source is not Source.DEVICE or not endpoint.registered or not endpoint.uses_queue_mode:
+    """Dispatch queued operations when a Queue Mode device wakes to report data."""
+    if source not in (Source.DEVICE, Source.OBSERVE):
+        return
+    if not endpoint.registered or not endpoint.uses_queue_mode:
         return
     _schedule_pending_dispatch(endpoint)
 
 
-POST_INGEST_HOOKS: tuple[PostIngestHook, ...] = (_fota_hook, _queue_mode_dispatch_hook)
+POST_INGEST_HOOKS: tuple[PostIngestHook, ...] = (
+    _observation_hook,
+    _fota_hook,
+    _queue_mode_dispatch_hook,
+)
 
 
 def record_registration_event(
@@ -491,6 +531,8 @@ def record_registration_event(
         endpoint_id = endpoint.endpoint
         if event in ("registered", "unregistered"):
             ep_log.info(f"device.{event}", f"Device {endpoint_id} {event}")
+            # Leshan drops the observations of the previous registration
+            endpoint.observations.update(status=Observation.Status.PENDING, failure_reason="")
         active_update = (
             FirmwareUpdate.objects.select_related("execute_operation")
             .filter(endpoint=endpoint, status__in=FirmwareUpdate.ACTIVE_STATUSES)
@@ -516,6 +558,6 @@ def record_registration_event(
                 and not has_ambiguous_fota
             ):
                 transaction.on_commit(lambda: read_firmware_object.delay(endpoint_id))
-            if pending_statuses:
+            if pending_statuses or active_update or endpoint.observations.exists():
                 transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
         return endpoint

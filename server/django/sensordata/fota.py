@@ -42,6 +42,12 @@ def _schedule_dispatch(endpoint_id: str) -> None:
     transaction.on_commit(lambda: process_pending_operations.delay(endpoint_id))
 
 
+def _schedule_reconcile(endpoint_id: str) -> None:
+    from .tasks import reconcile_observations
+
+    transaction.on_commit(lambda: reconcile_observations.delay(endpoint_id))
+
+
 def _schedule_device_read(endpoint_id: str) -> None:
     from .tasks import read_device_object
 
@@ -134,7 +140,8 @@ def get_active_update(endpoint: Endpoint) -> FirmwareUpdate | None:
 
 
 def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
-    """Cancel any non-terminal operations owned by a FirmwareUpdate."""
+    """Cancel any non-terminal operations and the observation of a finished FirmwareUpdate."""
+    _schedule_reconcile(fw_update.endpoint.endpoint)
     for op in (fw_update.send_uri_operation, fw_update.execute_operation):
         if op is not None:
             updated = EndpointOperation.objects.filter(
@@ -367,6 +374,43 @@ def _confirm_if_ambiguous(op: EndpointOperation | None) -> None:
         op.status = EndpointOperation.Status.CONFIRMED
         op.timestamp_confirmed = timezone.now()
         op.save(update_fields=["status", "timestamp_confirmed"])
+
+
+def is_leftover_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> bool:
+    """Return True for observed state and result that belong to an earlier update.
+
+    Writing 5/0/1 triggers a notification of /5/0, often before the device resets both values.
+    """
+    fw_update = get_active_update(endpoint)
+    if fw_update is None or fw_update.status not in (
+        FirmwareUpdate.Status.PENDING,
+        FirmwareUpdate.Status.URI_SENT,
+    ):
+        return False
+    uri_op = fw_update.send_uri_operation
+    if uri_op is None or uri_op.status == EndpointOperation.Status.QUEUED:
+        return True
+    if uri_op.last_attempt is None:
+        return False
+    for resource_id in (3, 5):
+        values = Resource.objects.filter(
+            endpoint=endpoint,
+            resource_type__object_id=5,
+            resource_type__resource_id=resource_id,
+            instance_id=0,
+            resource_instance_id=-1,
+        ).values_list("int_value", flat=True)
+        before = (
+            values.filter(timestamp_created__lte=uri_op.last_attempt)
+            .order_by("-timestamp_created")
+            .first()
+        )
+        if str(resources_by_id.get(resource_id, before)) != str(before):
+            return False
+        # A change since the write shows that the device has left the earlier update
+        if any(v != before for v in values.filter(timestamp_created__gt=uri_op.last_attempt)):
+            return False
+    return True
 
 
 def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> FirmwareUpdate | None:

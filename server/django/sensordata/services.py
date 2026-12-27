@@ -43,6 +43,7 @@ from django.db.models import (
 from django.db.models.functions import Coalesce, Collate, Greatest
 from django.db.models.lookups import GreaterThanOrEqual, LessThan
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from core import audit
 from core.logging import actor_from_user, log_context
@@ -57,6 +58,7 @@ from .models import (
     Firmware,
     FirmwareUpdate,
     LatestResource,
+    Observation,
     Resource,
     ResourceType,
     SiteMembership,
@@ -711,6 +713,88 @@ def get_operation(principal: Principal, name: str, operation_id: int) -> Endpoin
     if operation is None:
         raise NotFound(f"Operation {operation_id} not found.")
     return operation
+
+
+# --- Observations ---
+
+OBSERVATIONS_ORDER = Ordering("observations", (SortKey("id"),))
+
+
+def _schedule_reconcile(endpoint: Endpoint) -> None:
+    from .tasks import reconcile_observations
+
+    if endpoint.registered:
+        name = endpoint.endpoint
+        transaction.on_commit(lambda: reconcile_observations.delay(name))
+
+
+def list_observations(principal: Principal, name: str) -> QuerySet[Observation]:
+    return Observation.objects.filter(endpoint=get_endpoint(principal, name)).order_by("id")
+
+
+def _check_observable(target: LwM2MPath, attributes: Mapping[str, Any]) -> None:
+    given = {name for name, value in attributes.items() if value is not None}
+    if target.object_id == 5 and (target.resource_id is not None or given):
+        raise InvalidRequest({"path": _("Observe Object 5 as /5/0, without attributes.")})
+    types = ResourceType.objects.filter(object_id=target.object_id)
+    if target.resource_id is None:
+        if not types.exists():
+            raise InvalidRequest({"path": _("Unknown object.")})
+        numeric = False
+    else:
+        resource_type = types.filter(resource_id=target.resource_id).first()
+        if resource_type is None:
+            raise InvalidRequest({"path": _("Unknown resource.")})
+        if "R" not in resource_type.operations:
+            raise InvalidRequest({"path": _("This resource cannot be read.")})
+        numeric = (
+            resource_type.get_value_field() in ("int_value", "float_value")
+            and resource_type.data_type != ResourceType.BOOLEAN
+        )
+    if not numeric and (thresholds := given.intersection(Observation.THRESHOLDS)):
+        raise InvalidRequest(dict.fromkeys(thresholds, _("Only for a numeric resource.")))
+
+
+def create_observation(
+    principal: Principal, name: str, path: str, **attributes: Any
+) -> Observation:
+    """Observe an object instance or a resource; Leshan gets it when the endpoint is reachable."""
+    endpoint = get_endpoint(principal, name, Capability.OPERATE)
+    try:
+        target = LwM2MPath.parse(path, levels=(2, 3))
+    except InvalidRequest as exc:
+        raise InvalidRequest(
+            {"path": _("Enter an object instance or a resource, such as /3303/0 or /3303/0/5700.")}
+        ) from exc
+    _check_observable(target, attributes)
+    observation = Observation(endpoint=endpoint, path=str(target), **attributes)
+    try:
+        observation.clean_fields()
+        observation.clean()
+    except ValidationError as exc:
+        raise InvalidRequest(
+            {field: " ".join(messages) for field, messages in exc.message_dict.items()}
+        ) from exc
+    try:
+        with transaction.atomic():
+            observation.save()
+            _schedule_reconcile(endpoint)
+    except IntegrityError as exc:
+        raise InvalidRequest({"path": _("This path is already observed.")}) from exc
+    audit.observation_created(observation, actor=principal.actor)
+    return observation
+
+
+def cancel_observation(principal: Principal, name: str, observation_id: int | str) -> None:
+    endpoint = get_endpoint(principal, name, Capability.OPERATE)
+    pk = _valid_pk(observation_id)
+    observation = endpoint.observations.filter(pk=pk).first() if pk is not None else None
+    if observation is None:
+        raise NotFound(f"Observation {observation_id} not found.")
+    with transaction.atomic():
+        observation.delete()
+        _schedule_reconcile(endpoint)
+    audit.observation_cancelled(observation, actor=principal.actor)
 
 
 # --- Operation lists (fleet UI) ---

@@ -16,6 +16,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from requests import RequestException
+from rest_framework.exceptions import ValidationError
 
 from core.db import release_db_connections
 from core.logging import get_logger, get_request_id, log_context
@@ -34,6 +35,7 @@ from .models import (
     FirmwareUpdate,
     FleetFirmwareSnapshot,
     FleetReachabilitySnapshot,
+    Observation,
     Site,
 )
 
@@ -48,6 +50,7 @@ log = get_logger(__name__)
 DEVICE_TIMEOUT = 5
 STALE_SENDING_SECONDS = DEVICE_TIMEOUT + 30
 MAX_ATTEMPTS = 3
+FIRMWARE_INSTANCE = "/5/0"
 
 
 def _client_url(endpoint_id: str, path: str) -> str:
@@ -563,6 +566,156 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
         )
 
 
+def _active_update(endpoint_id: str) -> FirmwareUpdate | None:
+    return (
+        FirmwareUpdate.objects.select_related("send_uri_operation")
+        .filter(endpoint__endpoint=endpoint_id, status__in=FirmwareUpdate.ACTIVE_STATUSES)
+        .first()
+    )
+
+
+def _observation_request(method: str, endpoint_id: str, path: str, json=None):
+    """Return the answer of Leshan, or None if the request failed."""
+    params = _read_params(endpoint_id)
+    release_db_connections()
+    try:
+        response = requests.request(
+            method,
+            _client_url(endpoint_id, path.lstrip("/")),
+            params=params,
+            headers=_leshan_headers(),
+            json=json,
+            timeout=DEVICE_TIMEOUT + 5,
+        )
+    except RequestException as e:
+        log.warning("observation.deferred", f"{method} {path} of {endpoint_id} failed: {e}")
+        return None
+    if response.status_code not in (200, 400, 502):
+        log.info(
+            "observation.deferred",
+            f"{method} {path} of {endpoint_id} deferred (HTTP {response.status_code})",
+            status_code=response.status_code,
+        )
+    return response
+
+
+def _is_final(response) -> bool:
+    """Return False if the request must be repeated at the next contact."""
+    return response is not None and response.status_code in (200, 400, 502)
+
+
+def _finish_observation(row: Observation, status: str, reason: str = "") -> None:
+    if Observation.objects.filter(pk=row.pk).update(status=status, failure_reason=reason):
+        publish_endpoint_change("operations", row.endpoint)
+    elif status == Observation.Status.ACTIVE:
+        reconcile_observations.delay(row.endpoint.endpoint)  # cancelled while the Observe ran
+
+
+def _ingest_initial_value(endpoint_id: str, path: str, content, source) -> None:
+    from .ingest import IngestError, ingest_timestamped
+    from .serializers.ingest import NodeSerializer
+
+    nodes = {path: content}
+    if isinstance(content, dict) and content.get("kind") == "instance":
+        nodes = {f"{path}/{node['id']}": node for node in content["resources"]}
+    serializer = NodeSerializer(data={"nodes": nodes})
+    try:
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            ingest_timestamped(endpoint_id, [{"null": serializer.validated_data}], source=source)
+    except (ValidationError, IngestError) as exc:
+        log.error(
+            "observation.invalid_value",
+            f"Invalid initial value of {path} from {endpoint_id}",
+            errors=str(exc),
+        )
+
+
+def _observe(endpoint_id: str, path: str, row: Observation | None, source):
+    """Observe one path and return the last answer of Leshan."""
+    if row is not None:
+        response = _observation_request("PUT", endpoint_id, f"{path}/attributes", row.attributes)
+        if not _is_final(response):
+            return response
+        # Without attributes the request only clears old ones, so a rejection does no harm
+        if response.status_code != 200 and any(v is not None for v in row.attributes.values()):
+            _finish_observation(row, Observation.Status.FAILED, _rejection_reason(response))
+            return response
+    response = _observation_request("POST", endpoint_id, f"{path}/observe")
+    if not _is_final(response):
+        return response
+    if response.status_code != 200:
+        reason = _rejection_reason(response)
+        log.warning("observation.rejected", f"Observe {path} of {endpoint_id}: {reason}")
+        if row is not None:
+            _finish_observation(row, Observation.Status.FAILED, reason)
+        return response
+    if row is not None:
+        _finish_observation(row, Observation.Status.ACTIVE)
+    _ingest_initial_value(endpoint_id, path, response.json().get("content"), source)
+    return response
+
+
+def _rejection_reason(response) -> str:
+    code = _device_rejection(response)
+    return f"Device rejected the request with CoAP {code}" if code else response.text
+
+
+@shared_task
+def reconcile_observations(endpoint_id: str) -> None:
+    """Make Leshan observe the Observation rows, and /5/0 while a firmware update is active.
+
+    Sends the Package URI (5/0/1) of the update after the Observe attempt on /5/0, unless the
+    device sleeps or is not registered.
+    """
+    from .ingest import Source
+
+    with log_context(device_id=endpoint_id):
+        response = _observation_request("GET", endpoint_id, "observations")
+        reachable = response is not None and response.status_code == 200
+        active = set(response.json()["observations"]) if reachable else set()
+
+        # Read after the list, so that a path observed in the meantime is not cancelled below
+        update = _active_update(endpoint_id)
+        rows = {
+            row.path: row
+            for row in Observation.objects.select_related("endpoint")
+            .filter(endpoint__endpoint=endpoint_id)
+            .order_by("id")
+        }
+        desired = set(rows)
+        due = {
+            path: row
+            for path, row in rows.items()
+            if row.status == Observation.Status.PENDING
+            or (row.status == Observation.Status.ACTIVE and path not in active)
+        }
+        if update is not None:
+            desired.add(FIRMWARE_INSTANCE)
+            uri_operation = update.send_uri_operation
+            uri_queued = (
+                uri_operation is not None
+                and uri_operation.status == EndpointOperation.Status.QUEUED
+            )
+            row = due.pop(FIRMWARE_INSTANCE, None)
+            try:
+                if reachable and (row is not None or FIRMWARE_INSTANCE not in active):
+                    # Read before 5/0/1, so it must not count for the update even if another
+                    # worker sends 5/0/1 in the meantime
+                    source = Source.FIRMWARE_READ if uri_queued else Source.OBSERVE_READ
+                    response = _observe(endpoint_id, FIRMWARE_INSTANCE, row, source)
+                    reachable = _is_final(response)
+            finally:
+                if uri_queued and (response is None or response.status_code not in (404, 503)):
+                    send_operation.delay(uri_operation.id)
+        for path, row in due.items():
+            if not reachable:
+                break
+            reachable = _is_final(_observe(endpoint_id, path, row, Source.OBSERVE_READ))
+        for path in sorted(active - desired):
+            _observation_request("DELETE", endpoint_id, f"{path}/observe")
+
+
 @shared_task
 def process_pending_operations(endpoint_id):
     with log_context(device_id=endpoint_id):
@@ -595,10 +748,15 @@ def process_pending_operations(endpoint_id):
             pending_count=pending_count,
         )
 
+        update = _active_update(endpoint_id)
         for operation in pending_operations:
+            if update is not None and operation.id == update.send_uri_operation_id:
+                continue  # sent by reconcile_observations
             log.debug(
                 "command.dispatching",
                 f"Processing operation {operation.id}",
                 operation_id=operation.id,
             )
             send_operation.delay(operation.id)
+        if update is not None or endpoint.observations.exists():
+            reconcile_observations.delay(endpoint.endpoint)

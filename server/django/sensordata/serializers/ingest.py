@@ -7,7 +7,7 @@
 
 from rest_framework import serializers
 
-from ..ingest import EVENT_RESOURCE_IDS
+from ..ingest import EVENT_RESOURCE_IDS, Source
 from ..models import Endpoint, ResourceType
 
 TRANSPORT_HELP = (
@@ -118,4 +118,9 @@ class TimestampedResourceSerializer(serializers.Serializer):
         child=serializers.DictField(
             child=NodeSerializer(),
         )
+    )
+    source = serializers.ChoiceField(
+        choices=[Source.DEVICE.value, Source.OBSERVE.value],
+        default=Source.DEVICE.value,
+        help_text="device: LwM2M Send; observe: notification of an observation",
     )

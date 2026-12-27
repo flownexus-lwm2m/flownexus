@@ -115,6 +115,26 @@ def command_queued(operation: Any, *, fota_id: int | None = None, actor: str | N
     )
 
 
+def observation_created(observation: Any, *, actor: str | None = None) -> None:
+    _observation_changed("observation.created", "Created", observation, actor)
+
+
+def observation_cancelled(observation: Any, *, actor: str | None = None) -> None:
+    _observation_changed("observation.cancelled", "Cancelled", observation, actor)
+
+
+def _observation_changed(event: str, verb: str, observation: Any, actor: str | None) -> None:
+    device_id = observation.endpoint.endpoint
+    log_audit(
+        event,
+        f"{verb} observation of {observation.path} for {device_id}",
+        outcome="success",
+        actor=actor,
+        device_id=device_id,
+        resource_path=observation.path.lstrip("/"),
+    )
+
+
 def _api_token_fields(token: Any) -> dict[str, Any]:
     return {
         "token_prefix": token.prefix,
