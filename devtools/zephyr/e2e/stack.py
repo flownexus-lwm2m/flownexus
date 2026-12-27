@@ -20,6 +20,7 @@ from .harness import (
     ProcessSupervisor,
     RunConfig,
     free_tcp_port,
+    free_udp_port,
     wait_for_http,
 )
 
@@ -229,12 +230,16 @@ class LocalStack:
             raise
 
     def start_leshan(self, data_sender_port: int) -> None:
-        """Start only the Leshan image, posting ingest requests to a host port."""
+        """Start only Leshan (local JAR if FLOWNEXUS_LESHAN_JAR is set, else container)."""
 
         try:
-            self._runtime, image = self._select_runtime()
             self.config.artifact_dir.mkdir(parents=True, exist_ok=True)
-            self._start_leshan(image, data_sender_port)
+            jar = os.environ.get("FLOWNEXUS_LESHAN_JAR", "").strip()
+            if jar:
+                self._start_leshan_jar(Path(jar), data_sender_port)
+            else:
+                self._runtime, image = self._select_runtime()
+                self._start_leshan(image, data_sender_port)
         except BaseException:
             self.stop()
             raise
@@ -413,6 +418,41 @@ class LocalStack:
             leshan_cmd,
             cwd=self.config.root,
             env=self._env(),
+        )
+        self._processes["leshan"] = leshan
+        wait_for_http(f"{self.leshan_url}/health", timeout=self.config.timeout, process=leshan)
+
+    def _start_leshan_jar(self, jar: Path, data_sender_port: int) -> None:
+        self._require_command("java")
+        jar_path = jar if jar.is_absolute() else self.config.root / jar
+        if not jar_path.is_file():
+            raise HarnessError(
+                f"FLOWNEXUS_LESHAN_JAR does not exist: {jar_path} "
+                "(build with cd server/leshan && mvn -B package)"
+            )
+        coaps_port = self.config.leshan_coaps_port or free_udp_port()
+        env = self._env()
+        env.update(
+            {
+                "DATA_SENDER_URI": f"http://127.0.0.1:{data_sender_port}",
+                "FLOWNEXUS_LESHAN_TOKEN": self.leshan_token,
+                "FLOWNEXUS_ALLOW_PLAINTEXT_COAP": "true",
+                "FLOWNEXUS_PKI_DIR": str(self.config.root / TEST_PKI_SERVER_DIR),
+                "FLOWNEXUS_LWM2M_BUILTIN_MODELS_DIR": str(
+                    self.config.root / "contract/lwm2m-models"
+                ),
+                "FLOWNEXUS_HTTP_PORT": str(self.config.leshan_http_port),
+                "FLOWNEXUS_COAP_PORT": str(self.config.leshan_coap_port),
+                "FLOWNEXUS_COAPS_PORT": str(coaps_port),
+            }
+        )
+        if self._queue_mode_awake_seconds is not None:
+            env["FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS"] = str(self._queue_mode_awake_seconds)
+        leshan = self.supervisor.start(
+            "leshan",
+            ["java", "-jar", str(jar_path)],
+            cwd=self.config.root,
+            env=env,
         )
         self._processes["leshan"] = leshan
         wait_for_http(f"{self.leshan_url}/health", timeout=self.config.timeout, process=leshan)

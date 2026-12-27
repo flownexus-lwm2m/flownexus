@@ -108,10 +108,16 @@ public class LeshanSvr {
             System.exit(1);
         }
         int queueModeAwakeSeconds;
+        int httpPort;
+        int coapPort;
+        int coapsPort;
         TransportConfig transport;
         PemCredentials.Server credentials;
         try {
             queueModeAwakeSeconds = queueModeAwakeSeconds(System.getenv());
+            httpPort = portFromEnv(System.getenv(), "FLOWNEXUS_HTTP_PORT", HTTP_PORT);
+            coapPort = portFromEnv(System.getenv(), "FLOWNEXUS_COAP_PORT", COAP_PORT);
+            coapsPort = portFromEnv(System.getenv(), "FLOWNEXUS_COAPS_PORT", COAPS_PORT);
             transport = TransportConfig.fromEnv(System.getenv());
             credentials = PemCredentials.loadServer(transport.pkiDir(), "leshan");
         } catch (IllegalArgumentException | java.io.IOException | java.security.GeneralSecurityException e) {
@@ -129,7 +135,7 @@ public class LeshanSvr {
         try {
             lwm2m = createLeshanServer(new IngestForwarder(ingest, mapper, registrations), models,
                     queueModeAwakeSeconds, transport, credentials, registrations,
-                    new InetSocketAddress(COAPS_PORT), new InetSocketAddress(COAP_PORT));
+                    new InetSocketAddress(coapsPort), new InetSocketAddress(coapPort));
         } catch (IllegalStateException e) {
             log.atError()
                     .addKeyValue("event", "leshan.start_failed")
@@ -138,7 +144,7 @@ public class LeshanSvr {
             System.exit(1);
             return;
         }
-        Server web = createWebServer(lwm2m, mapper);
+        Server web = createWebServer(lwm2m, mapper, httpPort);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
@@ -220,6 +226,23 @@ public class LeshanSvr {
         return parsed;
     }
 
+    static int portFromEnv(Map<String, String> env, String name, int defaultPort) {
+        String raw = env.get(name);
+        if (raw == null || raw.isBlank()) {
+            return defaultPort;
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(name + " must be a port number, got '" + raw + "'", e);
+        }
+        if (parsed < 1 || parsed > 65535) {
+            throw new IllegalArgumentException(name + " must be in [1, 65535], got " + parsed);
+        }
+        return parsed;
+    }
+
     static LeshanServer createLeshanServer(
             IngestForwarder forwarder, List<ObjectModel> models, int queueModeAwakeSeconds,
             TransportConfig transport, PemCredentials.Server credentials,
@@ -292,8 +315,8 @@ public class LeshanSvr {
         return server;
     }
 
-    private static Server createWebServer(LeshanServer lwm2m, ObjectMapper mapper) {
-        Server server = new Server(new InetSocketAddress(HTTP_PORT));
+    private static Server createWebServer(LeshanServer lwm2m, ObjectMapper mapper, int httpPort) {
+        Server server = new Server(new InetSocketAddress(httpPort));
         ServletContextHandler root = new ServletContextHandler("/");
         root.addServlet(new ServletHolder(new HealthServlet()), "/health");
         root.addServlet(new ServletHolder(new CommandServlet(lwm2m, mapper)), "/api/clients/*");

@@ -56,7 +56,7 @@ SYSTEM_TEST := FLOWNEXUS_RUN_E2E=1 PYTHONPATH=.:server/django \
 SIM_BINARY := $(if $(FLOWNEXUS_ZEPHYR_BINARY),,$(TWISTER_OUT)/native/twister.json)
 
 # Build the images the system tests run unless CI built them (FLOWNEXUS_PREBUILT_IMAGES=1)
-LESHAN_IMAGE := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image)
+LESHAN_IMAGE := $(if $(or $(FLOWNEXUS_PREBUILT_IMAGES),$(FLOWNEXUS_LESHAN_JAR)),,leshan-image)
 IMAGES := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image django-image valkey-image)
 
 .PHONY: test-all checks system-test \
