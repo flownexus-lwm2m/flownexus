@@ -15,7 +15,11 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -29,6 +33,10 @@ import lwm2m.logging.RequestId;
 
 /** Runs IngestClient against a local HTTP server that answers with a list of status codes. */
 class IngestClientTest {
+    private static final String HELD = "{\"held\":true}";
+
+    private final CountDownLatch release = new CountDownLatch(1);
+    private final ExecutorService executor = Executors.newCachedThreadPool();
     private HttpServer server;
     private IngestClient client;
     private final BlockingQueue<String> bodies = new LinkedBlockingQueue<>();
@@ -50,11 +58,20 @@ class IngestClientTest {
             tokens.add(token == null ? "" : token);
             String upgrade = exchange.getRequestHeaders().getFirst("Upgrade");
             upgrades.add(upgrade == null ? "" : upgrade);
-            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            bodies.add(body);
+            if (HELD.equals(body)) {
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             Integer status = answers.poll();
             exchange.sendResponseHeaders(status == null ? 201 : status, -1);
             exchange.close();
         });
+        server.setExecutor(executor);
         server.start();
         client = new IngestClient(
                 "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), leshanToken, 10);
@@ -68,6 +85,7 @@ class IngestClientTest {
         if (server != null) {
             server.stop(0);
         }
+        executor.shutdownNow();
     }
 
     private List<String> received(int count) throws InterruptedException {
@@ -93,6 +111,19 @@ class IngestClientTest {
         client.post(IngestClient.REGISTRATION, Map.of("ep", "a"));
 
         assertEquals(List.of("{\"ep\":\"a\"}", "{\"ep\":\"a\"}", "{\"ep\":\"a\"}"), received(3));
+    }
+
+    @Test
+    void sendsOneRequestAtATimePerDevice() throws Exception {
+        start(List.of());
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 2), "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 3), "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 1), "dev-2");
+
+        assertEquals(Set.of(HELD, "{\"n\":1}"), Set.copyOf(received(2)));
+        release.countDown();
+        assertEquals(List.of("{\"n\":2}", "{\"n\":3}"), received(2));
     }
 
     @Test

@@ -10,6 +10,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -26,12 +29,13 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.spi.LoggingEventBuilder;
 
 /**
- * Posts events to the Django ingest API.
+ * Posts events to the Django ingest API, one request at a time per device.
  *
  * A request that fails with a connection error or a 5xx status is retried
  * with exponential backoff, ATTEMPTS times in total, and then dropped. A 4xx
  * status is not retried. Retries are kept in memory only, at most
- * MAX_PENDING_RETRIES at a time, and can reorder requests.
+ * MAX_PENDING_RETRIES at a time. Later requests do not wait for a retry, so
+ * retries can reorder requests.
  */
 public class IngestClient {
     public static final String REGISTRATION = "/flownexus/ingest/registration";
@@ -50,6 +54,7 @@ public class IngestClient {
     private final String leshanToken;
     private final long firstRetryMs;
     private final AtomicInteger pendingRetries = new AtomicInteger();
+    private final Map<String, CompletableFuture<Void>> lastByDevice = new ConcurrentHashMap<>();
     private final HttpClient client = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(REQUEST_TIMEOUT)
@@ -98,7 +103,14 @@ public class IngestClient {
                 .POST(HttpRequest.BodyPublishers.ofString(data))
                 .build();
         trace.at(log.atDebug(), "ingest.sending").log("POST to {}", request.uri());
-        send(request, trace, 1, onRejected);
+        if (deviceId == null) {
+            send(request, trace, 1, onRejected);
+            return;
+        }
+        CompletableFuture<Void> last = lastByDevice.compute(deviceId, (id, previous) ->
+                (previous == null ? CompletableFuture.<Void>completedFuture(null) : previous)
+                        .thenCompose(done -> send(request, trace, 1, onRejected)));
+        last.whenComplete((done, error) -> lastByDevice.remove(deviceId, last));
     }
 
     /** Correlation fields shared by every log line of one ingest request, across retries. */
@@ -111,9 +123,11 @@ public class IngestClient {
         }
     }
 
-    private void send(HttpRequest request, Trace trace, int attempt, BiConsumer<Integer, String> onRejected) {
+    /** Completes after this attempt, whether it succeeded or not. */
+    private CompletableFuture<Void> send(HttpRequest request, Trace trace, int attempt,
+                                         BiConsumer<Integer, String> onRejected) {
         long startNs = System.nanoTime();
-        client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        return client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                 .whenComplete((response, error) -> {
                     double durationMs = Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
                     Integer statusCode = error == null ? response.statusCode() : null;
@@ -162,7 +176,8 @@ public class IngestClient {
                         pendingRetries.decrementAndGet();
                         send(request, trace, attempt + 1, onRejected);
                     }, delay, TimeUnit.MILLISECONDS);
-                });
+                })
+                .handle((response, error) -> null);
     }
 
     public void stop() {
