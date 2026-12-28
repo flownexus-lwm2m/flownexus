@@ -23,11 +23,10 @@ import time
 import tty
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from queue import Empty, Full, Queue
-from typing import Any
+from queue import Empty, Queue
 from urllib.parse import quote
 
 import requests
@@ -117,16 +116,8 @@ class ManagedProcess:
 class ProcessSupervisor:
     """Start, inspect, and stop only the processes owned by this run."""
 
-    def __init__(
-        self,
-        artifact_dir: Path,
-        *,
-        log_writer_factory: Callable[[Path], Any] | None = None,
-        max_output_queue: int = 0,
-    ) -> None:
+    def __init__(self, artifact_dir: Path) -> None:
         self.artifact_dir = artifact_dir
-        self._log_writer_factory = log_writer_factory
-        self._max_output_queue = max_output_queue
         self.processes: list[ManagedProcess] = []
 
     def start(
@@ -148,47 +139,22 @@ class ProcessSupervisor:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-        output: Queue[str] = Queue(maxsize=self._max_output_queue)
-        managed = ManagedProcess(name, process, log_path, output=output)
-        threading.Thread(
-            target=self._capture_output,
-            args=(managed, self._log_writer_factory, self._max_output_queue),
-            daemon=True,
-        ).start()
+        managed = ManagedProcess(name, process, log_path)
+        threading.Thread(target=self._capture_output, args=(managed,), daemon=True).start()
         self.processes.append(managed)
         return managed
 
     @staticmethod
-    def _capture_output(
-        managed: ManagedProcess,
-        log_writer_factory: Callable[[Path], Any] | None = None,
-        max_output_queue: int = 0,
-    ) -> None:
+    def _capture_output(managed: ManagedProcess) -> None:
         stdout = managed.process.stdout
         if stdout is None:
             return
-        log_ctx = (
-            log_writer_factory(managed.log_path)
-            if log_writer_factory is not None
-            else managed.log_path.open("w", encoding="utf-8", errors="replace")
-        )
-        with log_ctx as log_file:
+        with managed.log_path.open("w", encoding="utf-8", errors="replace") as log_file:
             for raw_line in iter(stdout.readline, b""):
                 line = raw_line.decode(errors="replace").rstrip("\r\n")
                 log_file.write(f"{line}\n")
                 log_file.flush()
-                if max_output_queue > 0:
-                    while True:
-                        try:
-                            managed.output.put_nowait(line)
-                            break
-                        except Full:
-                            try:
-                                managed.output.get_nowait()
-                            except Empty:
-                                break
-                else:
-                    managed.output.put(line)
+                managed.output.put(line)
 
     def stop_all(self) -> None:
         for process in reversed(self.processes):
@@ -284,11 +250,9 @@ class ZephyrShell:
         *,
         log_path: Path,
         prompt: str = DEFAULT_PROMPT,
-        log_file: Any | None = None,
     ) -> None:
         self.process = process
         self.log_path = log_path
-        self._log_file = log_file
         self._prompt = prompt
         self._fd = os.open(pty_path, os.O_RDWR | os.O_NOCTTY)
         tty.setraw(self._fd)
@@ -297,12 +261,7 @@ class ZephyrShell:
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self) -> None:
-        log_ctx = (
-            self._log_file
-            if self._log_file is not None
-            else self.log_path.open("w", encoding="utf-8", errors="replace")
-        )
-        with log_ctx as log_file:
+        with self.log_path.open("w", encoding="utf-8", errors="replace") as log_file:
             while True:
                 try:
                     chunk = os.read(self._fd, 4096)
@@ -469,23 +428,12 @@ def start_zephyr(
     return attach_device(process, config.artifact_dir, timeout=config.timeout)
 
 
-def attach_device(
-    process: ManagedProcess,
-    artifact_dir: Path,
-    *,
-    timeout: float,
-    shell_log_file: Any | None = None,
-) -> ZephyrDevice:
+def attach_device(process: ManagedProcess, artifact_dir: Path, *, timeout: float) -> ZephyrDevice:
     """Open the shell pty announced on stdout and wait for the client to boot."""
 
     logs = LogStream(process)
     pty_path = logs.wait_for(_PTY_ANNOUNCEMENT, timeout=timeout).group(1)
-    shell = ZephyrShell(
-        pty_path,
-        process,
-        log_path=artifact_dir / f"{process.name}-shell.log",
-        log_file=shell_log_file,
-    )
+    shell = ZephyrShell(pty_path, process, log_path=artifact_dir / f"{process.name}-shell.log")
     logs.wait_for(r"Client initialized", timeout=timeout)
     shell.command("", timeout=timeout)
     return ZephyrDevice(process, shell, logs)

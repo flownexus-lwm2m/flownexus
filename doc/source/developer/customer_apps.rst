@@ -193,8 +193,10 @@ checkouts relative to the flownexus checkout):
   computer. The stack uses development settings (``DEBUG`` on, default
   passwords), so publish it only in a trusted network.
 
-``make run-fleet-sim`` adds simulated devices to this stack (see
-:ref:`dev-fleet-sim`).
+To connect simulated LwM2M devices to this stack, run
+``make run-native_sim`` for a single ``native_sim`` client or use the
+standalone `fn_fleetsim <https://github.com/flownexus-lwm2m/fn_fleetsim>`_
+simulator for a multi-device fleet.
 
 Deployment
 ----------

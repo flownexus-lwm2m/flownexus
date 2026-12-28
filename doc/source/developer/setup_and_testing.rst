@@ -167,7 +167,8 @@ always stream their output.
        (needs Podman or Docker; no local Java required).
    * - ``make test-unit``
      - Runs ``test-django``, ``test-leshan``, the End-to-End (E2E) harness unit
-       tests, release helper tests, and fleet simulator unit tests.
+       tests, release helper tests, and test Public Key Infrastructure (PKI)
+       tests.
    * - ``make deploy-test``
      - Runs ``ansible-lint``, tests rendered nginx configurations (both
        customer and full setups, including the ``127.0.0.1:9430`` read-only
@@ -199,9 +200,6 @@ always stream their output.
      - Builds signed ``nucleo_h753zi`` MCUboot images with Twister and runs Tier-2 Renode
        Firmware Over-the-Air (FOTA) E2E tests (requires
        ``antmicro/renode:latest``, ``/dev/net/tun``, and the Zephyr ARM SDK).
-   * - ``make run-fleet-sim``
-     - Runs the long-lived simulated fleet (``native_sim`` and Renode nodes)
-       using ``SIM_CONFIG`` (default ``devtools/fleet_sim/demo.yaml``).
 
 ``test-contract`` and ``test-e2e`` build the ``native_sim`` binary
 automatically unless ``FLOWNEXUS_ZEPHYR_BINARY`` points to a prebuilt binary.
@@ -209,6 +207,15 @@ They and ``image-smoke-test`` build the container images they use unless
 ``FLOWNEXUS_PREBUILT_IMAGES=1`` is set, as in CI. Set
 ``FLOWNEXUS_LESHAN_IMAGE`` to test against a different Leshan image (such
 as one pulled from GitHub Container Registry (GHCR)).
+
+.. note::
+
+   The default Zephyr test client FOTA downloader
+   (``devtools/zephyr/client/src/fota.c``) supports only ``http://`` with
+   numeric IP addresses (no DNS); ``https://`` is enabled only in the
+   ``build-dtls`` scenario. End-to-end Renode MCUboot FOTA requires a local
+   HTTP firmware URL (for example
+   ``FIRMWARE_BASE_URL=http://192.0.2.2:8000``).
 
 CI Workflows
 ............
@@ -218,93 +225,11 @@ manual dispatches (with ``run_renode`` defaulting to ``true`` on
 ``workflow_dispatch`` so Tier-2 Renode tests can run on any branch before
 tagging). ``ci.yml`` is read-only and never pushes container images or deploys.
 
-.. _dev-fleet-sim:
-
-Long-Running Fleet Simulator
-----------------------------
-
-``devtools/fleet_sim`` runs a persistent fleet of ``native_sim`` online (``U``)
-nodes, ``native_sim`` Queue Mode (``UQ``) nodes, and Renode ``nucleo_h753zi``
-MCUboot nodes against a running ``flownexus`` stack over Constrained Application
-Protocol (CoAP). It is device-side only and does not call the Django API.
-
-.. warning::
-
-   Never point a synthetic fleet at a live customer production database.
-   Target only a local ``make server-run`` stack or a dedicated staging or
-   demo VPS.
-
-Build the required Zephyr binaries before starting the fleet:
-
-.. code-block:: console
-
-   host:~/workspace/flownexus$ make build-native_sim
-   host:~/workspace/flownexus$ make build-renode
-
-Start the server stack in one terminal (setting ``FIRMWARE_BASE_URL`` so Renode
-nodes can download firmware over the TAP relay), then start the simulator in a
-second terminal:
-
-.. code-block:: console
-
-   host:~/workspace/flownexus$ FIRMWARE_BASE_URL=http://192.0.2.2:8000 make server-run
-   host:~/workspace/flownexus$ make run-fleet-sim
-
-The default configuration (``devtools/fleet_sim/demo.yaml``) starts online
-and Queue Mode ``native_sim`` nodes with staggered sine-wave temperature and
-humidity telemetry (``telemetry_interval_seconds``), periodic network churn,
-and staggered Queue Mode wake-ups (``queue_wakeup_seconds``, sending
-``lwm2m update`` plus a fresh sensor reading so sleeping nodes wake for 30 s
-and flush queued operations; set to ``0`` to keep Zephyr's 1-hour default),
-plus 2 Renode ``v1.0.0`` nodes. Edit ``demo.yaml`` (or pass
-``SIM_CONFIG=path/to/custom.yaml``) to adjust device counts for multi-day soak
-runs or switch targets.
-
-Press ``Ctrl+C`` (or send ``SIGTERM``) to stop the churn loop, terminate all
-``native_sim`` processes, and remove all Renode containers.
-
-Logs and MCUboot FOTA Demos
-...........................
-
-Each run writes size-capped rotating logs (default 10 MiB with 2 backups) to
-``devtools/fleet_sim/logs/<YYYYMMDD-HHMMSS>/`` and updates the
-``devtools/fleet_sim/logs/latest`` symlink:
-
-- ``<endpoint>.log`` and ``<endpoint>-shell.log``: Zephyr stdout logs and shell
-  transcripts for each ``native_sim`` node.
-- ``<endpoint>-uart.log`` and ``<endpoint>-renode.log``: Serial console output
-  and container logs for each Renode node.
-
-When Renode nodes are enabled, the runner prints the paths to the signed
-``v1.0.0`` and ``v2.0.0`` ``.signed.bin`` files at startup.
-Upload ``v2.0.0`` in the Fleet UI to trigger a FOTA upgrade on a Renode node. The
-runner watches each Renode UART stream and sends ``flownexus start`` after the
-initial boot and after every MCUboot reboot so upgraded nodes re-register and
-confirm automatically.
-
-Targeting a Remote Deployment
-.............................
-
-``devtools/fleet_sim/demo.yaml`` defines two targets: ``local`` (selected by
-default, ``coap://127.0.0.1:5683``) and ``flownexus``
-(``coap://dashboard.flownexus.org:5683``). Switch targets by editing ``target``
-in ``demo.yaml`` or passing ``SIM_TARGET``:
-
-.. code-block:: console
-
-   host:~/workspace/flownexus$ make run-fleet-sim SIM_TARGET=flownexus
-
-Both ``native_sim`` and Renode nodes register against Leshan over UDP port 5683
-(Renode relays UDP 5683 through its TAP interface to the configured host).
-
 .. note::
 
-   The test client's FOTA downloader (``devtools/zephyr/client/src/fota.c``)
-   supports plain ``http://`` without DNS or TLS. End-to-end Renode MCUboot
-   FOTA works against a local stack with
-   ``FIRMWARE_BASE_URL=http://192.0.2.2:8000``; against an HTTPS deployment
-   (``fw.example.com``), Renode nodes still exercise LwM2M registration,
-   telemetry, and operations, while FOTA download requires a local HTTP server.
+   Standalone multi-device fleet simulation moved out of this repository into
+   `fn_fleetsim <https://github.com/flownexus-lwm2m/fn_fleetsim>`_. For a
+   single local ``native_sim`` device, use ``make run-native_sim``.
 
 .. _dev-release-flow:
 

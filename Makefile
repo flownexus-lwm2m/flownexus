@@ -41,7 +41,7 @@ ZEPHYR_RUN ?= uv run --no-project \
 
 # Twister builds every scenario of devtools/zephyr/client/sample.yaml in
 # parallel. zephyr_link points the stable build directory names used by the
-# tests, fleet_sim and the docs at a scenario's twister build directory.
+# tests and the docs at a scenario's twister build directory.
 TWISTER_OUT := devtools/zephyr/twister-out
 TWISTER := $(ZEPHYR_RUN) west twister -T devtools/zephyr/client --no-clean --inline-logs
 ZEPHYR_CLIENT_SRC := $(shell find devtools/zephyr/client -type f -not -path '*/build*')
@@ -63,7 +63,7 @@ IMAGES := $(if $(FLOWNEXUS_PREBUILT_IMAGES),,leshan-image django-image valkey-im
 	test-django test-browser translations check-translations test-db-up test-db-down test-leshan test-unit compliance check-deploy docs docs-html docs-generate deploy-test \
 	checkpatch build-native_sim test-sim build-renode leshan-image django-image valkey-image \
 	test-contract image-smoke-test test-e2e test-fota-renode \
-	doc run-mock run-mock-multi-site run-fleet-sim run-native_sim vendor-frontend server-build server-run \
+	doc run-mock run-mock-multi-site run-native_sim vendor-frontend server-build server-run \
 	deploy release
 
 # --- CI workflows ---
@@ -126,8 +126,7 @@ test-leshan:
 # Run all tests that need only the source checkout and a container runtime
 test-unit: test-django test-leshan
 	PYTHONPATH=.:server/django uv run --extra test --group mock pytest \
-		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release devtools.test_pki \
-		devtools.fleet_sim.test_fleet_sim -n 0
+		--pyargs devtools.zephyr.e2e.test_harness devtools.test_release devtools.test_pki -n 0
 
 # Extract marked UI strings into server/django/locale and compile the catalogs
 translations:
@@ -261,13 +260,6 @@ run-mock:
 # Start mock environment with multi-site scenario for RBAC testing
 run-mock-multi-site:
 	uv run --group mock python devtools/mock/run_full_stack.py --scenario multi-site --fresh $(MOCK_APP_ARGS)
-
-# Run a long-lived simulated LwM2M fleet (native_sim + Renode MCUboot)
-SIM_CONFIG ?= devtools/fleet_sim/demo.yaml
-SIM_TARGET ?=
-run-fleet-sim:
-	PYTHONPATH=. uv run --group mock python -m devtools.fleet_sim --config $(SIM_CONFIG) \
-		$(if $(SIM_TARGET),--target $(SIM_TARGET),)
 
 # Download the pinned browser libraries into server/django/staticfiles/vendor
 vendor-frontend:

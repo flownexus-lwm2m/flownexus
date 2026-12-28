@@ -37,6 +37,6 @@ layer shade : Devices | ↑ LwM2M Send {
 aside shade : Tooling & Ops {
   block ref=admin/deployment : Deployment | Podman Compose, Ansible
   block ref=admin/observability : Observability | Vector, VictoriaLogs
-  block ref=developer/setup_and_testing : Testing | Twister, Renode, fleet simulator
+  block ref=developer/setup_and_testing : Testing | Twister, Renode, E2E
   block ref=reference/apis : Contracts | Leshan JSON, OpenAPI
 }
