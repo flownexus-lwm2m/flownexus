@@ -24,6 +24,9 @@ def _load_allowed_fault_types() -> frozenset[str]:
 
 
 ALLOWED_FAULT_TYPES: frozenset[str] = _load_allowed_fault_types()
+REACTIVE_FIRMWARE_FAULTS: frozenset[str] = frozenset(
+    {"fota_stall", "fota_corrupt", "fota_rollback", "coap_error"}
+)
 
 
 def parse_utc(value: str) -> datetime:
@@ -255,12 +258,24 @@ def score(
        ``missed`` and ``false_alarms``.
 
     Precision/recall edge cases:
-    - Baseline with 0 ground-truth faults and 0 findings: precision=1.0, recall=1.0.
-    - Baseline with 0 ground-truth faults and >=1 false alarms: precision=0.0, recall=1.0.
-    - Non-empty ground truth with 0 findings: precision=0.0, recall=0.0.
+    - Reactive firmware faults (fota_stall, fota_corrupt, fota_rollback, coap_error)
+      with ``observed_events == 0`` were never triggered during the run; they are
+      reported under ``unobserved`` and excluded from ``missed`` and the ``recall``
+      denominator.
+    - Baseline with 0 scorable ground-truth faults and 0 findings: precision=1.0, recall=1.0.
+    - Baseline with 0 scorable ground-truth faults and >=1 false alarms: precision=0.0, recall=1.0.
+    - Non-empty scorable ground truth with 0 findings: precision=0.0, recall=0.0.
     """
+    scorable_gt: list[GroundTruthFault] = []
+    unobserved: list[dict[str, Any]] = []
+    for gt in ground_truth:
+        if gt.fault_type in REACTIVE_FIRMWARE_FAULTS and gt.observed_events == 0:
+            unobserved.append(gt.to_dict())
+        else:
+            scorable_gt.append(gt)
+
     exact_candidates: list[tuple[float, str, str, int, int]] = []
-    for gt_idx, gt in enumerate(ground_truth):
+    for gt_idx, gt in enumerate(scorable_gt):
         for f_idx, finding in enumerate(findings):
             if (
                 gt.endpoint == finding.endpoint
@@ -280,7 +295,7 @@ def score(
             continue
         matched_gt.add(gt_idx)
         matched_findings.add(f_idx)
-        gt = ground_truth[gt_idx]
+        gt = scorable_gt[gt_idx]
         finding = findings[f_idx]
         start_offset = round((finding.start_utc - gt.start_utc).total_seconds(), 3)
         detected.append(
@@ -300,7 +315,7 @@ def score(
         )
 
     wrong_type_candidates: list[tuple[float, str, str, int, int]] = []
-    for gt_idx, gt in enumerate(ground_truth):
+    for gt_idx, gt in enumerate(scorable_gt):
         if gt_idx in matched_gt:
             continue
         for f_idx, finding in enumerate(findings):
@@ -317,7 +332,7 @@ def score(
             continue
         matched_gt.add(gt_idx)
         matched_findings.add(f_idx)
-        gt = ground_truth[gt_idx]
+        gt = scorable_gt[gt_idx]
         finding = findings[f_idx]
         start_offset = round((finding.start_utc - gt.start_utc).total_seconds(), 3)
         wrong_fault_type.append(
@@ -338,7 +353,7 @@ def score(
 
     detected.sort(key=lambda row: (row["gt_start_utc"], row["fault_id"], row["endpoint"]))
     wrong_fault_type.sort(key=lambda row: (row["gt_start_utc"], row["fault_id"], row["endpoint"]))
-    missed = [gt.to_dict() for idx, gt in enumerate(ground_truth) if idx not in matched_gt]
+    missed = [gt.to_dict() for idx, gt in enumerate(scorable_gt) if idx not in matched_gt]
     false_alarms = [
         finding.to_dict() for idx, finding in enumerate(findings) if idx not in matched_findings
     ]
@@ -368,7 +383,8 @@ def score(
     return {
         "tolerance_seconds": tolerance_seconds,
         "summary": {
-            "ground_truth_count": len(ground_truth),
+            "ground_truth_count": len(scorable_gt),
+            "unobserved": len(unobserved),
             "reported_count": len(findings),
             "detected": tp,
             "wrong_fault_type": wft,
@@ -382,6 +398,7 @@ def score(
         "detected": detected,
         "wrong_fault_type": wrong_fault_type,
         "missed": missed,
+        "unobserved": unobserved,
         "false_alarms": false_alarms,
     }
 
@@ -406,6 +423,7 @@ def format_table(result: dict[str, Any], *, run_id: str = "", agent_id: str = ""
         f"{'Metric':<30} {'Value':>12}",
         "-" * 72,
         f"{'Ground-truth faults':<30} {summary['ground_truth_count']:>12}",
+        f"{'Unobserved (reactive)':<30} {summary['unobserved']:>12}",
         f"{'Reported findings':<30} {summary['reported_count']:>12}",
         f"{'Detected (TP)':<30} {summary['detected']:>12}",
         f"{'Wrong fault type':<30} {summary['wrong_fault_type']:>12}",
@@ -435,6 +453,13 @@ def format_table(result: dict[str, Any], *, run_id: str = "", agent_id: str = ""
     if result["missed"]:
         lines.append("Missed:")
         for row in result["missed"]:
+            lines.append(
+                f"  - {row['endpoint']} [{row['fault_type']}] ({row['fault_id']}): "
+                f"{row['start_utc']} .. {row['end_utc'] or 'open'}"
+            )
+    if result["unobserved"]:
+        lines.append("Unobserved (reactive firmware faults never triggered):")
+        for row in result["unobserved"]:
             lines.append(
                 f"  - {row['endpoint']} [{row['fault_type']}] ({row['fault_id']}): "
                 f"{row['start_utc']} .. {row['end_utc'] or 'open'}"

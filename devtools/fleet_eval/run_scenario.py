@@ -85,6 +85,47 @@ def resolve_scenario_log_dir(scenario_path: Path) -> Path:
     return (scenario_path.parent / candidate).resolve()
 
 
+def resolve_scenario_control_addr(scenario_path: Path) -> str:
+    """Resolve the scenario YAML's ``control_addr`` (default: 127.0.0.1:9100)."""
+    for line in scenario_path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^\s*control_addr\s*:\s*(.+?)\s*(?:#.*)?$", line)
+        if match:
+            return match.group(1).strip().strip("\"'")
+    return "127.0.0.1:9100"
+
+
+def fetch_simulation_endpoints(
+    fleetsim_bin: Path, control_addr: str, *, wait_timeout: float = 30.0
+) -> set[str]:
+    """Query ``fn_fleetsim status --json`` for the endpoint names owned by this run."""
+    deadline = time.monotonic() + wait_timeout
+    while time.monotonic() < deadline:
+        proc = subprocess.run(
+            [str(fleetsim_bin), "status", "--control", control_addr, "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            try:
+                payload = json.loads(proc.stdout)
+            except json.JSONDecodeError:
+                payload = {}
+            details = payload.get("endpoint_details")
+            if isinstance(details, list) and details:
+                names = {
+                    str(item["endpoint"])
+                    for item in details
+                    if isinstance(item, dict) and item.get("endpoint")
+                }
+                if names:
+                    return names
+        time.sleep(0.5)
+    raise RuntimeError(
+        f"Timed out querying fn_fleetsim status at {control_addr} for simulation endpoints."
+    )
+
+
 def default_duration_for(scenario_name: str) -> str:
     """Return the default run duration for a scenario."""
     return SCENARIO_DEFAULT_DURATIONS.get(scenario_name, DEFAULT_DURATION)
@@ -188,13 +229,17 @@ def export_flownexus_snapshot(
     }
 
 
-def _trigger_fota_for_registered(
-    base_url: str, api_token: str, version: str, *, wait_timeout: float = 60.0
-) -> int:
-    """Upload a virtual-slot firmware image and trigger FOTA on registered endpoints."""
-    session = requests.Session()
-    session.headers["Authorization"] = f"Bearer {api_token}"
-    base = base_url.rstrip("/")
+def _ensure_firmware_version(session: requests.Session, base: str, version: str) -> None:
+    """Reuse an existing firmware version or upload a virtual-slot image cleanly."""
+    encoded_ver = quote(version, safe="")
+    existing = session.get(f"{base}/api/v1/firmware/{encoded_ver}/", timeout=10)
+    if existing.status_code == 200:
+        return
+    if existing.status_code != 404:
+        raise RuntimeError(
+            f"Unexpected response checking firmware {version!r}: "
+            f"HTTP {existing.status_code} {existing.text[:200]}"
+        )
 
     fw_bytes = f"FW:{version}\n".encode()
     upload = session.post(
@@ -203,8 +248,31 @@ def _trigger_fota_for_registered(
         files={"file": (f"fw-{version}.bin", fw_bytes, "application/octet-stream")},
         timeout=10,
     )
-    if upload.status_code not in (200, 201, 400, 409):
-        upload.raise_for_status()
+    if upload.status_code not in (200, 201):
+        raise RuntimeError(
+            f"Failed to upload firmware {version!r}: HTTP {upload.status_code} {upload.text[:200]}"
+        )
+
+
+def _trigger_fota_for_registered(
+    base_url: str,
+    api_token: str,
+    version: str,
+    *,
+    sim_endpoints: set[str],
+    wait_timeout: float = 60.0,
+    session: requests.Session | None = None,
+) -> int:
+    """Upload a virtual-slot firmware image and trigger FOTA ONLY on this run's endpoints."""
+    if not sim_endpoints:
+        raise RuntimeError("Refusing to trigger FOTA without simulation endpoint names.")
+
+    if session is None:
+        session = requests.Session()
+        session.headers["Authorization"] = f"Bearer {api_token}"
+    base = base_url.rstrip("/")
+
+    _ensure_firmware_version(session, base, version)
 
     deadline = time.monotonic() + wait_timeout
     registered: list[str] = []
@@ -214,14 +282,16 @@ def _trigger_fota_for_registered(
             registered = [
                 str(ep["name"])
                 for ep in endpoints
-                if ep.get("registered") is True and ep.get("name")
+                if ep.get("registered") is True
+                and ep.get("name")
+                and str(ep["name"]) in sim_endpoints
             ]
             if registered:
                 break
         time.sleep(1.0)
 
     triggered = 0
-    for ep_name in registered:
+    for ep_name in sorted(registered):
         encoded = quote(ep_name, safe=":")
         resp = session.post(
             f"{base}/api/v1/endpoints/{encoded}/updates/",
@@ -377,13 +447,17 @@ def main(argv: list[str] | None = None) -> int:
         "--reset-state",
     ]
     if fota_version and args.api_token:
+        control_addr = resolve_scenario_control_addr(scenario_path)
         proc = subprocess.Popen(cmd)
         try:
-            time.sleep(5.0)
+            sim_endpoints = fetch_simulation_endpoints(fleetsim_bin, control_addr)
             triggered = _trigger_fota_for_registered(
-                args.flownexus_url, args.api_token, fota_version
+                args.flownexus_url,
+                args.api_token,
+                fota_version,
+                sim_endpoints=sim_endpoints,
             )
-            print(f"Triggered FOTA to {fota_version} on {triggered} endpoint(s).")
+            print(f"Triggered FOTA to {fota_version} on {triggered} simulation endpoint(s).")
             rc = proc.wait()
             if rc != 0:
                 raise subprocess.CalledProcessError(rc, cmd)

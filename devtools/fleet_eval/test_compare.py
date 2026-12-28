@@ -18,8 +18,10 @@ from devtools.fleet_eval.compare import (
     score,
 )
 from devtools.fleet_eval.run_scenario import (
+    _trigger_fota_for_registered,
     default_duration_for,
     make_neutral_run_id,
+    resolve_scenario_control_addr,
     resolve_scenario_log_dir,
 )
 
@@ -95,6 +97,7 @@ def test_exact_match_and_start_offsets(tmp_path: Path) -> None:
 
     assert result["summary"] == {
         "ground_truth_count": 1,
+        "unobserved": 0,
         "reported_count": 1,
         "detected": 1,
         "wrong_fault_type": 0,
@@ -482,5 +485,134 @@ def test_run_scenario_helpers(tmp_path: Path) -> None:
 
     nested = tmp_path / "a" / "b" / "custom.yaml"
     nested.parent.mkdir(parents=True)
-    nested.write_text('log_dir: "../../custom-logs"\n', encoding="utf-8")
+    nested.write_text(
+        'log_dir: "../../custom-logs"\ncontrol_addr: 127.0.0.1:9200\n', encoding="utf-8"
+    )
     assert resolve_scenario_log_dir(nested) == (tmp_path / "custom-logs").resolve()
+    assert resolve_scenario_control_addr(nested) == "127.0.0.1:9200"
+
+
+def test_unobserved_reactive_firmware_fault_excluded_from_missed_and_recall(tmp_path: Path) -> None:
+    events = _write_jsonl(
+        tmp_path / "events.jsonl",
+        [
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "fw-corrupt-unused",
+                    "kind": {"type": "fota_corrupt"},
+                    "matched_endpoints": ["eval-01"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "fw-coap-triggered",
+                    "kind": {"type": "coap_error", "code": 500},
+                    "matched_endpoints": ["eval-02"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:20Z",
+                "run_id": "r1",
+                "seed": 1,
+                "endpoint": "eval-02",
+                "category": "fault",
+                "phase": "observed",
+                "detail": {
+                    "fault_id": "fw-coap-triggered",
+                    "action": "coap_error_triggered",
+                    "code": 500,
+                },
+            },
+        ],
+    )
+    report = _write_report(
+        tmp_path / "report.json",
+        [
+            {
+                "endpoint": "eval-02",
+                "fault_type": "coap_error",
+                "start_utc": "2026-12-28T14:00:20Z",
+                "evidence": "5.00 error on execute.",
+            }
+        ],
+    )
+
+    result = score(load_ground_truth(events), load_agent_report(report)[1])
+
+    assert result["summary"]["ground_truth_count"] == 1
+    assert result["summary"]["unobserved"] == 1
+    assert result["summary"]["detected"] == 1
+    assert result["summary"]["missed"] == 0
+    assert result["summary"]["recall"] == 1.0
+    assert result["summary"]["precision"] == 1.0
+    assert [row["fault_id"] for row in result["unobserved"]] == ["fw-corrupt-unused"]
+
+
+def test_trigger_fota_scopes_to_simulation_endpoints_and_checks_upload() -> None:
+    posted_updates: list[str] = []
+
+    class FakeResponse:
+        def __init__(self, status_code: int, body: object = None, text: str = "") -> None:
+            self.status_code = status_code
+            self._body = body
+            self.text = text
+            self.ok = 200 <= status_code < 300
+
+        def json(self) -> object:
+            return self._body
+
+    class FakeSession:
+        def __init__(self, fw_get_status: int, fw_post_status: int) -> None:
+            self.fw_get_status = fw_get_status
+            self.fw_post_status = fw_post_status
+
+        def get(self, url: str, params=None, timeout=10) -> FakeResponse:
+            if "/api/v1/firmware/2.0.0/" in url:
+                return FakeResponse(self.fw_get_status)
+            if "/api/v1/endpoints/" in url:
+                return FakeResponse(
+                    200,
+                    {
+                        "results": [
+                            {"name": "eval-01", "registered": True},
+                            {"name": "unrelated-prod-device", "registered": True},
+                        ],
+                        "next": None,
+                    },
+                )
+            return FakeResponse(404)
+
+        def post(self, url: str, data=None, files=None, json=None, timeout=10) -> FakeResponse:
+            if url.endswith("/api/v1/firmware/"):
+                return FakeResponse(self.fw_post_status, text="bad upload")
+            posted_updates.append(url)
+            return FakeResponse(202, {"id": 1})
+
+    triggered = _trigger_fota_for_registered(
+        "http://127.0.0.1:8000",
+        "tok",
+        "2.0.0",
+        sim_endpoints={"eval-01"},
+        session=FakeSession(fw_get_status=404, fw_post_status=201),  # type: ignore[arg-type]
+    )
+    assert triggered == 1
+    assert posted_updates == ["http://127.0.0.1:8000/api/v1/endpoints/eval-01/updates/"]
+
+    with pytest.raises(RuntimeError, match="Failed to upload firmware"):
+        _trigger_fota_for_registered(
+            "http://127.0.0.1:8000",
+            "tok",
+            "2.0.0",
+            sim_endpoints={"eval-01"},
+            session=FakeSession(fw_get_status=404, fw_post_status=400),  # type: ignore[arg-type]
+        )
