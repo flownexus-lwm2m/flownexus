@@ -1,0 +1,20 @@
+component horizontal
+size medium
+
+block sim col=0 row=0 : fn_fleetsim | scenario YAML | CoAP fleet
+block fn col=1 row=0 : FlowNexus | Leshan, Django | /api/v1/
+
+node sandbox col=2 row=0 : Agent-B Sandbox {
+  component vis col=0 row=0 : agent_visible/ | snapshot, prompt | run_info.json
+  component agent col=0 row=1 : Agent-B | read-only | diagnostics
+}
+
+block gt col=0 row=1 : ground_truth/ | mode 0700 | events.jsonl
+block cmp col=1 row=1 : compare.py | deterministic | precision, recall
+
+uses sim -> fn : CoAP
+uses fn -> vis : API export
+uses vis -> agent : mount only
+uses agent -> cmp : report.json
+uses sim -> gt : ground truth
+uses gt -> cmp : events.jsonl

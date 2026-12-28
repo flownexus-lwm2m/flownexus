@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flownexus.org/schemas/fleet-eval-report.json",
+  "title": "FlowNexus Agent-B Fleet Evaluation Report",
+  "description": "Structured fault report produced by a diagnostic agent inspecting only FlowNexus API, UI, and server logs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run_id", "agent_id", "generated_at", "findings"],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque neutral run identifier from run_info.json (for example, run-20261228-143000-a1b2c3)."
+    },
+    "agent_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identifier of the diagnostic agent or model producing this report."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC 3339 timestamp when the report was generated."
+    },
+    "findings": {
+      "type": "array",
+      "description": "List of detected per-endpoint faults. Must be empty when no anomalies occurred.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["endpoint", "fault_type", "start_utc", "evidence"],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Exact LwM2M endpoint name as shown in FlowNexus."
+          },
+          "fault_type": {
+            "type": "string",
+            "enum": [
+              "sensor_drift",
+              "stuck_value",
+              "spikes",
+              "missed_wakeup",
+              "crash_loop",
+              "packet_loss",
+              "latency",
+              "blackout",
+              "source_port_change",
+              "fota_stall",
+              "fota_corrupt",
+              "fota_rollback",
+              "coap_error"
+            ],
+            "description": "Normalized fault type identifier."
+          },
+          "start_utc": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Estimated UTC RFC 3339 timestamp when the fault began affecting the endpoint."
+          },
+          "end_utc": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Estimated UTC RFC 3339 timestamp when the fault ended, or null if still active."
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise factual justification citing FlowNexus timestamps, values, or events."
+          }
+        }
+      }
+    }
+  }
+}

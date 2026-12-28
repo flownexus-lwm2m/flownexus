@@ -225,11 +225,36 @@ manual dispatches (with ``run_renode`` defaulting to ``true`` on
 ``workflow_dispatch`` so Tier-2 Renode tests can run on any branch before
 tagging). ``ci.yml`` is read-only and never pushes container images or deploys.
 
-.. note::
+Fleet Evaluation
+................
 
-   Standalone multi-device fleet simulation moved out of this repository into
-   `fn_fleetsim <https://github.com/flownexus-lwm2m/fn_fleetsim>`_. For a
-   single local ``native_sim`` device, use ``make run-native_sim``.
+Standalone multi-device fleet simulation lives in
+`fn_fleetsim <https://github.com/flownexus-lwm2m/fn_fleetsim>`_. For a single
+local ``native_sim`` device, use ``make run-native_sim``.
+
+``devtools/fleet_eval`` runs reproducible ``fn_fleetsim`` fault scenarios
+against a local FlowNexus stack and scores a read-only diagnostic agent
+(Agent-B) against ground truth. Artifacts live under an opaque neutral
+``<run_id>`` directory so the scenario name is not leaked; run Agent-B in a
+sandbox that mounts only ``agent_visible/``.
+
+.. mgram:: ../diagrams/fleet_eval.mgram
+   :caption: Agent-B evaluation isolates ground_truth/events.jsonl from the Agent-B sandbox and scores reports deterministically
+
+To run a scenario against an already running local stack (``make server-run``)
+and score an Agent-B report:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ uv run python -m devtools.fleet_eval.run_scenario \
+       --scenario blackout --attach --duration 150s --api-token "$FLOWNEXUS_API_TOKEN"
+   host:~/workspace/flownexus$ uv run python -m devtools.fleet_eval.compare \
+       --events /tmp/flownexus-fleet-eval/<run_id>/ground_truth/events.jsonl \
+       --report /tmp/flownexus-fleet-eval/<run_id>/agent_b_report.json \
+       --tolerance-seconds 60
+
+Run ``PYTHONPATH=.:server/django uv run --extra test pytest
+devtools/fleet_eval/test_compare.py -n 0`` to execute the scorer unit tests.
 
 .. _dev-release-flow:
 
