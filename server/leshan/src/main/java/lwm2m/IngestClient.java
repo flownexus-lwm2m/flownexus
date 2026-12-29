@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,9 +35,9 @@ import org.slf4j.spi.LoggingEventBuilder;
  * Posts events to the Django ingest API, one request at a time per device.
  *
  * At most INGEST_MAX_CONCURRENCY (default 32) HTTP requests are in flight at
- * once across all devices; additional requests wait in a bounded in-memory
- * queue (up to MAX_QUEUED_WAITERS, prioritizing REGISTRATION events) and are
- * dropped if the queue is full.
+ * once across all devices; additional requests (including per-device chains)
+ * are bounded by DEFAULT_MAX_QUEUED_WAITERS (10000). REGISTRATION events take
+ * priority over telemetry and can evict the oldest queued telemetry when full.
  *
  * A request that fails with a connection error or a 5xx status is retried
  * with exponential backoff, ATTEMPTS times in total, and then dropped. A 4xx
@@ -65,9 +66,13 @@ public class IngestClient {
     private final int maxInFlight;
     private final int maxQueuedWaiters;
     private final Object permitLock = new Object();
+    private record PermitWaiter(String deviceId, CompletableFuture<Boolean> future) {}
+
     private int inFlight = 0;
-    private final Deque<CompletableFuture<Void>> priorityWaiters = new ArrayDeque<>();
-    private final Deque<CompletableFuture<Void>> permitWaiters = new ArrayDeque<>();
+    private int pendingAccepted = 0;
+    private final Map<String, Integer> pendingRegistrationsByDevice = new HashMap<>();
+    private final Deque<PermitWaiter> priorityWaiters = new ArrayDeque<>();
+    private final Deque<PermitWaiter> permitWaiters = new ArrayDeque<>();
     private final AtomicInteger pendingRetries = new AtomicInteger();
     private final Map<String, CompletableFuture<Void>> lastByDevice = new ConcurrentHashMap<>();
     private final HttpClient client = HttpClient.newBuilder()
@@ -121,27 +126,75 @@ public class IngestClient {
         }
     }
 
-    private CompletableFuture<Void> acquirePermit(boolean priority) {
+    private boolean admitRequest(String path, String deviceId) {
+        boolean isRegistration = REGISTRATION.equals(path);
+        PermitWaiter evicted = null;
+        synchronized (permitLock) {
+            int maxPending = maxInFlight + maxQueuedWaiters;
+            if (pendingAccepted >= maxPending) {
+                if (!isRegistration) {
+                    return false;
+                }
+                evicted = permitWaiters.pollFirst();
+                if (evicted != null) {
+                    pendingAccepted = Math.max(0, pendingAccepted - 1);
+                }
+            }
+            pendingAccepted++;
+            if (isRegistration && deviceId != null) {
+                pendingRegistrationsByDevice.merge(deviceId, 1, Integer::sum);
+                // Promote any already-queued telemetry for this device so the registration
+                // does not stall behind other devices' telemetry.
+                var it = permitWaiters.iterator();
+                while (it.hasNext()) {
+                    PermitWaiter w = it.next();
+                    if (deviceId.equals(w.deviceId())) {
+                        it.remove();
+                        priorityWaiters.addLast(w);
+                    }
+                }
+            }
+        }
+        if (evicted != null) {
+            evicted.future().complete(false);
+        }
+        return true;
+    }
+
+    private void finishAccepted(String path, String deviceId) {
+        boolean isRegistration = REGISTRATION.equals(path);
+        synchronized (permitLock) {
+            pendingAccepted = Math.max(0, pendingAccepted - 1);
+            if (isRegistration && deviceId != null) {
+                pendingRegistrationsByDevice.computeIfPresent(deviceId, (k, v) -> v > 1 ? v - 1 : null);
+            }
+        }
+    }
+
+    private CompletableFuture<Boolean> acquirePermit(String path, String deviceId, boolean isRetry) {
         synchronized (permitLock) {
             if (inFlight < maxInFlight) {
                 inFlight++;
-                return CompletableFuture.completedFuture(null);
+                return CompletableFuture.completedFuture(true);
             }
-            if (priorityWaiters.size() + permitWaiters.size() >= maxQueuedWaiters) {
-                return null;
+            boolean priority = REGISTRATION.equals(path)
+                    || (deviceId != null && pendingRegistrationsByDevice.getOrDefault(deviceId, 0) > 0);
+            if (isRetry && priorityWaiters.size() + permitWaiters.size() >= maxQueuedWaiters) {
+                return CompletableFuture.completedFuture(false);
             }
-            CompletableFuture<Void> waiter = new CompletableFuture<>();
+            CompletableFuture<Boolean> future = new CompletableFuture<>();
+            PermitWaiter waiter = new PermitWaiter(deviceId, future);
             if (priority) {
                 priorityWaiters.addLast(waiter);
             } else {
                 permitWaiters.addLast(waiter);
             }
-            return waiter;
+            return future;
         }
     }
 
     private void releasePermit() {
-        CompletableFuture<Void> next = null;
+        PermitWaiter next = null;
         synchronized (permitLock) {
             next = priorityWaiters.pollFirst();
             if (next == null) {
@@ -152,7 +205,7 @@ public class IngestClient {
             }
         }
         if (next != null) {
-            next.complete(null);
+            next.future().complete(true);
         }
     }
 
@@ -184,6 +237,12 @@ public class IngestClient {
                 .POST(HttpRequest.BodyPublishers.ofString(data))
                 .build();
         trace.at(log.atDebug(), "ingest.sending").log("POST to {}", request.uri());
+        if (!admitRequest(path, deviceId)) {
+            trace.at(log.atError(), "ingest.dropped")
+                    .addKeyValue("attempt", 1)
+                    .log("Dropping request to {}: ingest queue full", request.uri());
+            return;
+        }
         if (deviceId == null) {
             send(request, trace, 1, onRejected);
             return;
@@ -207,17 +266,20 @@ public class IngestClient {
     /** Completes after this attempt, whether it succeeded or not. */
     private CompletableFuture<Void> send(HttpRequest request, Trace trace, int attempt,
                                          BiConsumer<Integer, String> onRejected) {
-        CompletableFuture<Void> permitFuture = acquirePermit(REGISTRATION.equals(trace.path()));
-        if (permitFuture == null) {
-            trace.at(log.atError(), "ingest.dropped")
-                    .addKeyValue("attempt", attempt)
-                    .log("Dropping request to {}: ingest wait queue full", request.uri());
-            return CompletableFuture.completedFuture(null);
-        }
-        return permitFuture.thenCompose(permit -> {
+        boolean isFirstAttempt = attempt == 1;
+        return acquirePermit(trace.path(), trace.deviceId(), !isFirstAttempt).thenCompose(acquired -> {
+            if (!acquired) {
+                trace.at(log.atError(), "ingest.dropped")
+                        .addKeyValue("attempt", attempt)
+                        .log("Dropping request to {}: evicted from full ingest queue", request.uri());
+                return CompletableFuture.completedFuture(null);
+            }
             long startNs = System.nanoTime();
             return client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .whenComplete((response, error) -> {
+                        if (isFirstAttempt) {
+                            finishAccepted(trace.path(), trace.deviceId());
+                        }
                         releasePermit();
                         double durationMs = Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
                         Integer statusCode = error == null ? response.statusCode() : null;

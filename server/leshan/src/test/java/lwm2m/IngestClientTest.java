@@ -257,4 +257,70 @@ class IngestClientTest {
         assertEquals("{\"n\":2}", bodies.poll(5, TimeUnit.SECONDS));
         assertEquals("{\"n\":1}", bodies.poll(5, TimeUnit.SECONDS));
     }
+
+    @Test
+    void capsTotalQueuedMessagesAcrossPerDeviceChains() throws Exception {
+        start(List.of());
+        client.stop();
+        // 1 in-flight + 1 queued = at most 2 pending messages total, even for one device.
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), "test-token", 10, 1, 1);
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
+        assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 2), "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 3), "dev-1");
+
+        release.countDown();
+        assertEquals("{\"n\":2}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void registrationEvictsOldestTelemetryWhenQueueIsFull() throws Exception {
+        start(List.of());
+        client.stop();
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), "test-token", 10, 1, 1);
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
+        assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
+
+        // Fill the 1-slot wait queue with telemetry, then post a registration.
+        client.post(IngestClient.TIMESTAMPED, Map.of("kind", "telemetry"), "dev-2");
+        client.post(IngestClient.REGISTRATION, Map.of("kind", "registration"), "dev-3");
+
+        release.countDown();
+        assertEquals("{\"kind\":\"registration\"}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void registrationInheritsPriorityForSameDeviceTelemetry() throws Exception {
+        start(List.of());
+        client.stop();
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), "test-token", 10, 1, 10);
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
+        assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
+
+        // Queue telemetry for two other devices, then telemetry + registration for dev-prio.
+        client.post(IngestClient.TIMESTAMPED, Map.of("dev", "other-1"), "dev-other-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("dev", "other-2"), "dev-other-2");
+        client.post(IngestClient.TIMESTAMPED, Map.of("dev", "prio-tel"), "dev-prio");
+        client.post(IngestClient.REGISTRATION, Map.of("dev", "prio-reg"), "dev-prio");
+
+        release.countDown();
+        // dev-prio's telemetry is promoted ahead of both other devices, and dev-prio's
+        // registration runs ahead of remaining queued telemetry.
+        assertEquals("{\"dev\":\"prio-tel\"}", bodies.poll(5, TimeUnit.SECONDS));
+        List<String> rest = List.of(
+                bodies.poll(5, TimeUnit.SECONDS),
+                bodies.poll(5, TimeUnit.SECONDS),
+                bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals("{\"dev\":\"other-2\"}", rest.get(2));
+        assertEquals(Set.of("{\"dev\":\"prio-reg\"}", "{\"dev\":\"other-1\"}"), Set.of(rest.get(0), rest.get(1)));
+    }
 }

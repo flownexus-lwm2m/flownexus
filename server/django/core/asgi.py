@@ -7,7 +7,9 @@ For more information on this file, see
 https://docs.djangoproject.com/en/5.0/howto/deployment/asgi/
 """
 
+import logging
 import os
+import time
 import warnings
 
 from django.core.asgi import get_asgi_application
@@ -22,6 +24,8 @@ warnings.filterwarnings(
 
 DEFAULT_LIMIT_CONCURRENCY = 128
 _EXEMPT_PATHS = frozenset({"/healthz", "/events/"})
+_REJECT_LOG_INTERVAL_SECONDS = 5.0
+log = logging.getLogger("core.asgi")
 
 
 def _resolve_concurrency_limit() -> int:
@@ -46,6 +50,8 @@ class ConcurrencyLimitMiddleware:
         self.app = app
         self.limit = limit
         self._active = 0
+        self._rejected_since_log = 0
+        self._last_reject_log = 0.0
 
     async def __call__(self, scope, receive, send):
         if self.limit <= 0 or scope.get("type") != "http" or scope.get("path") in _EXEMPT_PATHS:
@@ -53,6 +59,21 @@ class ConcurrencyLimitMiddleware:
             return
 
         if self._active >= self.limit:
+            self._rejected_since_log += 1
+            now = time.monotonic()
+            if (
+                self._last_reject_log == 0.0
+                or now - self._last_reject_log >= _REJECT_LOG_INTERVAL_SECONDS
+            ):
+                log.warning(
+                    "ASGI concurrency limit (%d) reached; returned 503 for %d request(s) "
+                    "(latest path=%s)",
+                    self.limit,
+                    self._rejected_since_log,
+                    scope.get("path", ""),
+                )
+                self._rejected_since_log = 0
+                self._last_reject_log = now
             await send(
                 {
                     "type": "http.response.start",
