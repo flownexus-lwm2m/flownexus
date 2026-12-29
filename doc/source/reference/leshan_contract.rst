@@ -236,8 +236,12 @@ response as follows:
   doubled) for 6 attempts in total. The last attempt starts about 62 s after
   the first one, after which Leshan drops the request.
 
-Each attempt has an HTTP timeout of 10 s. Leshan keeps pending retries in
-memory only, up to 10000 at a time, so a Leshan restart loses them.
+Each attempt has an HTTP timeout of 10 s. Leshan keeps at most
+``INGEST_MAX_CONCURRENCY`` (default ``32``) HTTP requests in flight across all
+devices; excess requests wait in a bounded in-memory queue (up to 10000 items,
+prioritizing registration events over telemetry) and are dropped if the queue
+is full. Pending retries are also kept in memory only, up to 10000 at a time,
+so a Leshan restart loses queued requests and retries.
 
 Leshan sends the requests of one device one at a time, in the order in which it
 handled the messages. Later requests do not wait for a retry, so a retried

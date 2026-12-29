@@ -83,6 +83,11 @@ Django and Celery
    * - ``DJANGO_WORKERS``
      - ``2``
      - Number of ``uvicorn`` worker processes started by ``django_start.sh``.
+   * - ``DJANGO_LIMIT_CONCURRENCY``
+     - ``128``
+     - Maximum active non-stream HTTP requests per ASGI worker before returning
+       ``503 Service Unavailable``. ``/healthz`` and ``/events/`` are exempt;
+       set ``0`` to disable.
    * - ``MEDIA_URL``
      - ``/binaries/``
      - URL path prefix for uploaded firmware binaries.
@@ -205,6 +210,11 @@ Leshan and Development Tooling
    * - ``DATA_SENDER_URI``
      - ``http://0.0.0.0:8000``
      - Django base URL used by Leshan to post ingest requests.
+   * - ``INGEST_MAX_CONCURRENCY``
+     - ``32``
+     - Maximum concurrent in-flight HTTP ingest requests from Leshan to Django
+       across all devices. Excess requests wait in a bounded in-memory queue
+       (10000 items, prioritizing registrations).
    * - ``FLOWNEXUS_LESHAN_TOKEN``
      - Required (no default)
      - Shared ingest token. Leshan exits at startup if unset or blank.

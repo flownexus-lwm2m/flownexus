@@ -184,4 +184,77 @@ class IngestClientTest {
         assertThrows(IllegalArgumentException.class, () -> new IngestClient("http://127.0.0.1:8000", mapper, null));
         assertThrows(IllegalArgumentException.class, () -> new IngestClient("http://127.0.0.1:8000", mapper, "   "));
     }
+
+    @Test
+    void capsGlobalInFlightRequests() throws Exception {
+        start(List.of());
+        client.stop();
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), "test-token", 10, 2);
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-2");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 3), "dev-3");
+
+        assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
+        assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
+        // Third device must wait until one of the 2 global in-flight permits is released.
+        assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+
+        release.countDown();
+        assertEquals("{\"n\":3}", bodies.poll(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void prioritizesRegistrationsOverQueuedTelemetry() throws Exception {
+        start(List.of());
+        client.stop();
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), "test-token", 10, 1);
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
+        assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("kind", "telemetry"), "dev-2");
+        client.post(IngestClient.REGISTRATION, Map.of("kind", "registration"), "dev-3");
+
+        release.countDown();
+        assertEquals("{\"kind\":\"registration\"}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals("{\"kind\":\"telemetry\"}", bodies.poll(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void dropsRequestsWhenWaitQueueIsFull() throws Exception {
+        start(List.of());
+        client.stop();
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), "test-token", 10, 1, 1);
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
+        assertNotNull(bodies.poll(5, TimeUnit.SECONDS));
+
+        // Second fills the 1-slot wait queue; third must be dropped immediately.
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 2), "dev-2");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 3), "dev-3");
+
+        release.countDown();
+        assertEquals("{\"n\":2}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    void releasesPermitAfterServerError() throws Exception {
+        start(List.of(500, 201, 201));
+        client.stop();
+        client = new IngestClient(
+                "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(), "test-token", 50, 1);
+
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 1), "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 2), "dev-2");
+
+        // dev-1 fails with 500 and releases the single slot so dev-2 proceeds before dev-1 retries.
+        assertEquals("{\"n\":1}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals("{\"n\":2}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals("{\"n\":1}", bodies.poll(5, TimeUnit.SECONDS));
+    }
 }
