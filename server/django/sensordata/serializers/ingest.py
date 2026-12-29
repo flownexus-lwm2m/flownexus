@@ -10,6 +10,7 @@ from rest_framework import serializers
 from ..ingest import EVENT_RESOURCE_IDS, Source
 from ..models import Endpoint, ResourceType
 
+MAX_BATCH_ITEMS = 500
 TRANSPORT_HELP = (
     "dtls_x509: DTLS with an X.509 client certificate (5684/udp); plaintext: CoAP (5683/udp)"
 )
@@ -123,4 +124,87 @@ class TimestampedResourceSerializer(serializers.Serializer):
         choices=[Source.DEVICE.value, Source.OBSERVE.value],
         default=Source.DEVICE.value,
         help_text="device: LwM2M Send; observe: notification of an observation",
+    )
+
+
+class TimestampedBatchSerializer(serializers.Serializer):
+    """OpenAPI only: the view validates each item on its own."""
+
+    items = serializers.ListField(
+        child=TimestampedResourceSerializer(), min_length=1, max_length=MAX_BATCH_ITEMS
+    )
+
+
+class RejectedItemSerializer(serializers.Serializer):
+    index = serializers.IntegerField(help_text="Position in items")
+    status = serializers.IntegerField(
+        help_text="Status the single endpoint would answer; 500 asks for a retry of the item"
+    )
+    detail = serializers.JSONField()
+    code = serializers.CharField(required=False)
+
+
+class TimestampedBatchResultSerializer(serializers.Serializer):
+    accepted = serializers.IntegerField()
+    rejected = RejectedItemSerializer(many=True)
+
+
+_KINDS = frozenset(ResourceDataSerializer.KIND_CHOICES)
+_TYPES = frozenset(ResourceType.VALUE_FIELDS)
+_TRANSPORTS = frozenset(Endpoint.TransportSecurity.values)
+_SOURCES = frozenset({Source.DEVICE.value, Source.OBSERVE.value})
+_timestamped = TimestampedResourceSerializer()
+
+
+def validate_timestamped(data) -> dict:
+    """Validate like TimestampedResourceSerializer, without its cost for what Leshan sends."""
+    return data if _is_plain_timestamped(data) else _timestamped.run_validation(data)
+
+
+def _is_plain_timestamped(data) -> bool:
+    """True if the serializer would accept data and leave the known fields unchanged."""
+    if type(data) is not dict or not _is_plain_text(data.get("ep")) or len(data["ep"]) > 255:
+        return False
+    transport, source, val = data.get("transport_security"), data.get("source"), data.get("val")
+    if type(transport) is not str or transport not in _TRANSPORTS:
+        return False
+    if "source" in data and (type(source) is not str or source not in _SOURCES):
+        return False
+    if type(val) is not list:
+        return False
+    for entry in val:
+        if type(entry) is not dict:
+            return False
+        for item in entry.values():
+            if type(item) is not dict or type(nodes := item.get("nodes")) is not dict:
+                return False
+            if not all(map(_is_plain_node, nodes.values())):
+                return False
+    return True
+
+
+def _is_plain_node(node) -> bool:
+    if type(node) is not dict or type(node.get("id")) is not int:
+        return False
+    kind, data_type = node.get("kind"), node.get("type")
+    if type(kind) is not str or kind not in _KINDS:
+        return False
+    if type(data_type) is not str or data_type not in _TYPES:
+        return False
+    if "value" in node and node["value"] != "" and not _is_plain_text(node["value"]):
+        return False
+    if "values" in node:
+        values = node["values"]
+        return type(values) is dict and all(map(_is_plain_text, values.values()))
+    return True
+
+
+def _is_plain_text(value) -> bool:
+    """True for text that CharField neither trims nor has to check for invalid characters."""
+    return (
+        type(value) is str
+        and value.isascii()
+        and "\0" not in value
+        and value != ""
+        and value == value.strip()
     )

@@ -26,6 +26,8 @@ Environment=FLOWNEXUS_PKI_DIR=/etc/flownexus/pki
 Environment=FLOWNEXUS_ALLOW_PLAINTEXT_COAP={{ flownexus_allow_plaintext_coap | bool | lower }}
 Environment=DATA_SENDER_URI=http://flownexus-django:8000
 Environment=INGEST_MAX_CONCURRENCY={{ flownexus_ingest_max_concurrency }}
+Environment=INGEST_BATCH_MAX_SIZE={{ flownexus_ingest_batch_max_size }}
+Environment=INGEST_BATCH_FLUSH_MS={{ flownexus_ingest_batch_flush_ms }}
 Environment=LOG_LEVEL={{ flownexus_log_level }}
 Environment=FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS={{ flownexus_queue_mode_awake_seconds }}
 Environment="JAVA_TOOL_OPTIONS={{ flownexus_leshan_java_opts }}"

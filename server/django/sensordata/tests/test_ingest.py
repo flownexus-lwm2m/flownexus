@@ -93,7 +93,21 @@ class TestIngest:
         assert len(type_queries) == 1
         assert Resource.objects.count() == 2
 
-    def test_duplicate_event_is_rolled_back_and_keeps_first_values(self):
+    def test_resource_types_are_cached_but_unknown_ones_are_not(self):
+        def types(*keys):
+            with CaptureQueriesContext(connection) as ctx:
+                found = ingest._resource_types(keys)
+            return set(found), len(ctx.captured_queries)
+
+        known, new = (3303, 5700), (3303, 9999)
+        assert types(known, new) == ({known}, 1)
+        assert types(known) == ({known}, 0)
+        ResourceTypeFactory(object_id=3303, resource_id=9999)
+        assert types(known, new) == ({known, new}, 1)
+        with patch("sensordata.ingest.monotonic", return_value=float("inf")):
+            assert types(known) == ({known}, 1)
+
+    def test_duplicate_event_is_not_stored_and_keeps_first_values(self):
         def group(temp, hum):
             return ReadingGroup(
                 3303,
@@ -111,14 +125,8 @@ class TestIngest:
         values = Resource.objects.order_by("resource_type__object_id")
         assert list(values.values_list("float_value", flat=True)) == [21.0, 50.0]
         sqls = [q["sql"] for q in ctx.captured_queries]
-        assert not any('DELETE FROM "sensordata_event"' in sql for sql in sqls)
-        resource_selects = [
-            sql
-            for sql in sqls
-            if sql.lstrip().upper().startswith("SELECT") and '"sensordata_resource"' in sql
-        ]
-        assert resource_selects
-        assert all('"timestamp_created"' in sql for sql in resource_selects)
+        assert not any('"sensordata_event"' in sql for sql in sqls)
+        assert not any("SAVEPOINT" in sql for sql in sqls)
 
     def test_partial_duplicate_keeps_event_for_the_new_resource(self):
         ingest.ingest("ep", [ReadingGroup(None, [reading(single(5700, "21.0"), 3303, T1)])])
@@ -169,6 +177,18 @@ class TestIngest:
         group = ReadingGroup(None, [reading(single(0, "xyz", "OPAQUE"), 19000, T1)])
         with pytest.raises(IngestError, match="Invalid hex"):
             ingest.ingest("ep", [group])
+
+    @pytest.mark.parametrize(
+        ("obj_id", "node"),
+        [
+            (3303, single(5700, "warm")),
+            (3, multi(7, {"0": "1.5"})),
+            (1, single(17, str(2**63), "UNSIGNED_INTEGER")),
+        ],
+    )
+    def test_unconvertible_value_raises(self, obj_id, node):
+        with pytest.raises(IngestError):
+            ingest.ingest("ep", [ReadingGroup(None, [reading(node, obj_id, T1)])])
 
     def test_group_without_event_type_stores_no_event(self):
         ingest.ingest("ep", [ReadingGroup(None, [reading(single(5700, "1"), 3303, T1)])])

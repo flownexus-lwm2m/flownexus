@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from django.db.models.signals import post_save
 
@@ -22,6 +22,16 @@ def publish_endpoint_change(kind: str, endpoint: Endpoint) -> None:
     """Publish a change event of the endpoint's site after the transaction commits."""
     events.publish(events.site_topic(endpoint.site_id, kind), [endpoint.pk])
     publish_summary(endpoint.site_id)
+
+
+def publish_data_changes(endpoints: Iterable[Endpoint]) -> None:
+    """Publish one data event per site for all given endpoints."""
+    by_site: dict[int, list[int]] = {}
+    for endpoint in endpoints:
+        by_site.setdefault(endpoint.site_id, []).append(endpoint.pk)
+    for site_id, endpoint_ids in by_site.items():
+        events.publish(events.site_topic(site_id, "data"), endpoint_ids)
+        publish_summary(site_id)
 
 
 def publish_site_transfer(endpoint_ids: list[int], old_site_id: int, new_site_id: int) -> None:

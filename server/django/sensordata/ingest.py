@@ -5,13 +5,15 @@
 #
 """LwM2M ingest: normalize Leshan payloads into readings, store them, run post-ingest hooks."""
 
-from collections.abc import Callable, Iterable
+import logging
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from time import monotonic
 from typing import Any
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -24,14 +26,13 @@ from .fota import (
     on_device_firmware_version,
     on_object5_report,
 )
-from .live_events import publish_endpoint_change
+from .live_events import publish_data_changes, publish_endpoint_change
 from .models import (
     Endpoint,
     EndpointOperation,
     Event,
     FirmwareUpdate,
     Observation,
-    Resource,
     ResourceType,
     Site,
 )
@@ -41,10 +42,12 @@ from .tasks import process_pending_operations, read_device_object, read_firmware
 log = get_logger(__name__)
 
 # Skip the last_seen_at write while the stored value is this fresh
-LAST_SEEN_RESOLUTION = timedelta(seconds=5)
+LAST_SEEN_RESOLUTION = timedelta(seconds=30)
+RESOURCE_TYPE_TTL_SECONDS = 60.0
 # Registration events are stored as resources of the internal object 10240
 EVENT_RESOURCE_IDS = {"registered": 0, "unregistered": 1, "updated": 2}
 MAX_INSTANCE_ID = 65534
+_INT64 = range(-(2**63), 2**63)
 # Operations that process_pending_operations can dispatch, recover, or reconcile.
 _PENDING_OP_Q = Q(
     status__in=(EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING)
@@ -197,25 +200,91 @@ def ingest_composite(
     return ingest(ep, groups, source=source)
 
 
+@dataclass(frozen=True)
+class TimestampedPayload:
+    """A validated Send or notification; transport_security None skips the downgrade check."""
+
+    ep: str
+    val: list[dict]
+    source: Source = Source.DEVICE
+    transport_security: str | None = None
+
+
+@dataclass
+class _Prepared:
+    """Validated rows of one payload, without endpoint and event ID."""
+
+    groups: list[tuple[int | None, list[tuple]]] = field(default_factory=list)
+    prunes: list[tuple[ResourceType, Reading]] = field(default_factory=list)
+    known: list[Reading] = field(default_factory=list)
+
+
 def ingest_timestamped(
     ep: str,
     val: list[dict],
     *,
     source: Source = Source.DEVICE,
     transport_security: str | None = None,
-) -> Endpoint:
+) -> None:
     """Store timestamped nodes; nodes of a multi-node or multi-entry payload share one Event."""
-    endpoint = None
-    if transport_security is not None:
-        # Lock a row even on first contact, so a concurrent registration cannot slip in.
-        endpoint, _ = Endpoint.objects.select_for_update().get_or_create(
-            endpoint=ep,
-            defaults={"site": Site.default, "transport_security": transport_security},
-        )
-        check_transport(endpoint, transport_security)
-        if endpoint.transport_security != transport_security:
-            endpoint.transport_security = transport_security
+    errors = ingest_timestamped_batch([TimestampedPayload(ep, val, source, transport_security)])
+    if errors:
+        raise errors[0]
+
+
+def ingest_timestamped_batch(payloads: Sequence[TimestampedPayload]) -> dict[int, IngestError]:
+    """Store all valid payloads and return the errors of the others by index.
+
+    Call inside a transaction. A rejected payload writes nothing.
+    """
+    errors: dict[int, IngestError] = {}
+    endpoints = {
+        e.endpoint: e for e in Endpoint.objects.filter(endpoint__in={p.ep for p in payloads})
+    }
+    parsed: list[tuple[int, TimestampedPayload, list[ReadingGroup]]] = []
+    for index, payload in enumerate(payloads):
+        try:
+            if (endpoint := endpoints.get(payload.ep)) is not None:
+                check_transport(endpoint, payload.transport_security)
+            parsed.append((index, payload, _timestamped_groups(payload.val)))
+        except IngestError as exc:
+            errors[index] = exc
+
+    types = _resource_types(
+        (r.object_id, r.resource_id) for _, _, groups in parsed for g in groups for r in g.readings
+    )
+    items: list[tuple[Endpoint, _Prepared, Source]] = []
+    for index, payload, groups in parsed:
+        try:
+            prepared = _prepare(payload.ep, groups, types)
+            items.append((_sending_endpoint(payload, endpoints), prepared, payload.source))
+        except IngestError as exc:
+            errors[index] = exc
+    _store(items)
+    return errors
+
+
+def _sending_endpoint(payload: TimestampedPayload, endpoints: dict[str, Endpoint]) -> Endpoint:
+    """Return the endpoint; lock its row only to create it or to record another transport."""
+    transport = payload.transport_security
+    endpoint = endpoints.get(payload.ep)
+    if endpoint is not None and transport in (None, endpoint.transport_security):
+        return endpoint
+    # Lock a row even on first contact, so a concurrent registration cannot slip in.
+    endpoint, _ = Endpoint.objects.select_for_update().get_or_create(
+        endpoint=payload.ep,
+        defaults={"site": Site.default, "transport_security": transport or ""},
+    )
+    if transport is not None:
+        check_transport(endpoint, transport)
+        if endpoint.transport_security != transport:
+            endpoint.transport_security = transport
             endpoint.save(update_fields=["transport_security"])
+    endpoints[payload.ep] = endpoint
+    return endpoint
+
+
+def _timestamped_groups(val: list[dict]) -> list[ReadingGroup]:
     now = timezone.now()
     loose = ReadingGroup(None)
     shared: ReadingGroup | None = None
@@ -243,26 +312,50 @@ def ingest_timestamped(
                         resource_instance_id=resource_instance_id,
                     )
                 )
-    groups = [g for g in (loose, shared) if g is not None]
-    return ingest(ep, groups, source=source, endpoint=endpoint)
+    return [g for g in (loose, shared) if g is not None]
 
 
-def ingest(
-    ep: str,
-    groups: list[ReadingGroup],
-    *,
-    source: Source = Source.DEVICE,
-    endpoint: Endpoint | None = None,
-) -> Endpoint:
+def ingest(ep: str, groups: list[ReadingGroup], *, source: Source = Source.DEVICE) -> Endpoint:
     """Validate and store readings, then run the post-ingest hooks; call inside a transaction."""
-    if endpoint is None:
-        endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
-    types = _resource_types(r for g in groups for r in g.readings)
-    batches: list[tuple[Event | None, list[Resource]]] = []
-    prunes: list[tuple[ResourceType, Reading]] = []
-    known: list[Reading] = []
+    types = _resource_types((r.object_id, r.resource_id) for g in groups for r in g.readings)
+    prepared = _prepare(ep, groups, types)
+    endpoint, _ = Endpoint.objects.get_or_create(endpoint=ep, defaults={"site": Site.default})
+    _store([(endpoint, prepared, source)])
+    return endpoint
+
+
+_resource_type_cache: dict[tuple[int, int], tuple[float, ResourceType]] = {}
+
+
+def clear_resource_type_cache() -> None:
+    _resource_type_cache.clear()
+
+
+def _resource_types(keys: Iterable[tuple[int, int]]) -> dict[tuple[int, int], ResourceType]:
+    """Return the known types; unknown ones are looked up again on every call."""
+    now = monotonic()
+    types: dict[tuple[int, int], ResourceType] = {}
+    query = Q()
+    for key in set(keys):
+        expires, res_type = _resource_type_cache.get(key, (0.0, None))
+        if res_type is not None and now < expires:
+            types[key] = res_type
+        else:
+            query |= Q(object_id=key[0], resource_id=key[1])
+    if query:
+        for res_type in ResourceType.objects.filter(query):
+            key = (res_type.object_id, res_type.resource_id)
+            types[key] = res_type
+            _resource_type_cache[key] = (now + RESOURCE_TYPE_TTL_SECONDS, res_type)
+    return types
+
+
+def _prepare(
+    ep: str, groups: list[ReadingGroup], types: dict[tuple[int, int], ResourceType]
+) -> _Prepared:
+    prepared = _Prepared()
     for group in groups:
-        resources: list[Resource] = []
+        rows: list[tuple] = []
         for r in group.readings:
             res_type = types.get((r.object_id, r.resource_id))
             if res_type is None:
@@ -273,39 +366,27 @@ def ingest(
                     resource_path=r.path,
                 )
                 continue
-            resources += _resources(endpoint, r, res_type, group.event_type)
+            rows += _rows(ep, r, res_type, group.event_type)
             if r.kind == "multiResource":
-                prunes.append((res_type, r))
-            known.append(r)
-        event = None
-        if group.event_type is not None:
-            event = Event(endpoint=endpoint, event_type=group.event_type)
-        batches.append((event, resources))
-
-    _store(endpoint, batches, prunes)
-    for hook in POST_INGEST_HOOKS:
-        hook(endpoint, known, source)
-    return endpoint
+                prepared.prunes.append((res_type, r))
+            prepared.known.append(r)
+        if rows:
+            prepared.groups.append((group.event_type, rows))
+    return prepared
 
 
-def _resource_types(readings: Iterable[Reading]) -> dict[tuple[int, int], ResourceType]:
-    keys = {(r.object_id, r.resource_id) for r in readings}
-    if not keys:
-        return {}
-    query = Q()
-    for object_id, resource_id in keys:
-        query |= Q(object_id=object_id, resource_id=resource_id)
-    return {(t.object_id, t.resource_id): t for t in ResourceType.objects.filter(query)}
-
-
-def _resources(
-    endpoint: Endpoint, r: Reading, res_type: ResourceType, event_type: int | None
-) -> list[Resource]:
-    res_log = log.bind(device_id=endpoint.endpoint, resource_path=r.path)
+def _rows(ep: str, r: Reading, res_type: ResourceType, event_type: int | None) -> list[tuple]:
+    """Return the latest.COLUMNS values after endpoint_id of each resource instance."""
     value_field = ResourceType.VALUE_FIELDS.get(r.data_type)
     if not value_field:
         err = f"Unsupported data type '{r.data_type}', skipping..."
-        res_log.warning("ingest.unsupported_data_type", err, data_type=r.data_type)
+        log.warning(
+            "ingest.unsupported_data_type",
+            err,
+            device_id=ep,
+            resource_path=r.path,
+            data_type=r.data_type,
+        )
         raise IngestError(err)
     if value_field != res_type.get_value_field():
         raise IngestError(
@@ -313,88 +394,141 @@ def _resources(
             f"and Resource value type '{value_field}'"
         )
 
-    resources = []
-    size_bytes = None
+    rows = []
     for ri, raw in sorted(r.values.items()):
-        if raw is None:
-            raise IngestError(f"Missing value for {r.path}.")
-        if res_type.data_type == ResourceType.OPAQUE:
-            try:
-                binary_value = bytes.fromhex(raw)
-            except ValueError as exc:
-                raise IngestError(f"Invalid hex value for {r.path}.") from exc
-            size_bytes = (size_bytes or 0) + len(binary_value)
-            value_kwargs: dict[str, Any] = {"binary_value": binary_value}
-        else:
-            value_kwargs = {value_field: raw}
-        resources.append(
-            Resource(
-                endpoint=endpoint,
-                resource_type=res_type,
-                instance_id=r.instance_id,
-                resource_instance_id=ri,
-                timestamp_created=r.timestamp,
-                **value_kwargs,
+        value = _convert(value_field, raw, r)
+        rows.append(
+            (
+                res_type.pk,
+                r.instance_id,
+                ri,
+                value if value_field == "int_value" else None,
+                value if value_field == "float_value" else None,
+                value if value_field == "str_value" else None,
+                value if value_field == "binary_value" else None,
+                r.timestamp,
             )
         )
-    res_log.debug(
-        "ingest.resource_stored",
-        f"Stored {r.path} ({res_type.name}) for {endpoint.endpoint}",
-        instance_id=r.instance_id,
-        resource_kind=r.kind,
-        resource_instances=len(r.values) if r.kind != "singleResource" else None,
-        resource_name=res_type.name,
-        data_type=res_type.data_type,
-        size_bytes=size_bytes,
-        event_type=event_type,
-        resource_ts=r.timestamp.isoformat(),
+    if log.is_enabled_for(logging.DEBUG):
+        log.debug(
+            "ingest.resource_stored",
+            f"Stored {r.path} ({res_type.name}) for {ep}",
+            device_id=ep,
+            resource_path=r.path,
+            instance_id=r.instance_id,
+            resource_kind=r.kind,
+            resource_instances=len(r.values) if r.kind != "singleResource" else None,
+            resource_name=res_type.name,
+            data_type=res_type.data_type,
+            size_bytes=sum(len(row[6]) for row in rows) if value_field == "binary_value" else None,
+            event_type=event_type,
+            resource_ts=r.timestamp.isoformat(),
+        )
+    return rows
+
+
+def _convert(value_field: str, raw: str | None, r: Reading) -> int | float | str | bytes:
+    if raw is None:
+        raise IngestError(f"Missing value for {r.path}.")
+    if value_field == "str_value":
+        return raw
+    try:
+        if value_field == "float_value":
+            return float(raw)
+        if value_field == "binary_value":
+            return bytes.fromhex(raw)
+        number = int(raw)
+    except ValueError as exc:
+        kind = "hex" if value_field == "binary_value" else r.data_type
+        raise IngestError(f"Invalid {kind} value for {r.path}.") from exc
+    if number not in _INT64:
+        raise IngestError(f"Value for {r.path} exceeds 64 bits.")
+    return number
+
+
+_INSERT_RESOURCES = """
+    INSERT INTO sensordata_resource ({columns}, event_id) VALUES {rows}
+    ON CONFLICT DO NOTHING RETURNING event_id
+"""
+
+
+def _insert_resources(rows: list[tuple]) -> list[int | None]:
+    """Insert (*latest.COLUMNS, event_id) rows; return the event ID of each row not a duplicate."""
+    placeholder = "(" + ", ".join(["%s"] * (len(latest.COLUMNS) + 1)) + ")"
+    sql = _INSERT_RESOURCES.format(
+        columns=", ".join(latest.COLUMNS), rows=", ".join([placeholder] * len(rows))
     )
-    return resources
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [value for row in rows for value in row])
+        return [event_id for (event_id,) in cursor.fetchall()]
 
 
-def _store(
-    endpoint: Endpoint,
-    batches: list[tuple[Event | None, list[Resource]]],
-    prunes: list[tuple[ResourceType, Reading]],
-) -> None:
-    """Store idempotently; an Event whose resources were all duplicates is rolled back."""
-    touched = bool(prunes)
-    for event, resources in batches:
-        if not resources:
-            continue
-        touched = True
-        if event is None:
-            Resource.objects.bulk_create(resources, ignore_conflicts=True)
-            latest.record(resources)
-            continue
-        with transaction.atomic():
-            event.save()
-            for res in resources:
-                res.event = event
-            Resource.objects.bulk_create(resources, ignore_conflicts=True)
-            inserted = Resource.objects.filter(
-                endpoint_id=endpoint.pk,
-                event=event,
-                timestamp_created__in={res.timestamp_created for res in resources},
-            ).exists()
-            if inserted:
-                latest.record(resources)
-            else:
-                transaction.set_rollback(True)
-    for res_type, r in prunes:
-        latest.prune_instances(endpoint, res_type, r.instance_id, set(r.values), r.timestamp)
-    if not touched:
+def _reserve_event_ids(count: int) -> list[int]:
+    if not count:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT nextval(pg_get_serial_sequence('sensordata_event', 'id'))"
+            " FROM generate_series(1, %s)",
+            [count],
+        )
+        return [event_id for (event_id,) in cursor.fetchall()]
+
+
+def _store(items: list[tuple[Endpoint, _Prepared, Source]]) -> None:
+    """Store idempotently, without an Event for all-duplicate resources; then run the hooks."""
+    groups = [(endpoint, *group) for endpoint, p, _ in items for group in p.groups]
+    event_ids = iter(_reserve_event_ids(sum(et is not None for _, et, _ in groups)))
+    events: list[Event] = []
+    rows: list[tuple] = []
+    for endpoint, event_type, group_rows in groups:
+        event_id = None
+        if event_type is not None:
+            event_id = next(event_ids)
+            events.append(Event(pk=event_id, endpoint=endpoint, event_type=event_type))
+        rows += [(endpoint.pk, *row, event_id) for row in group_rows]
+    if rows:
+        # The foreign key to Event is deferred, so events can follow their resources.
+        stored = set(_insert_resources(rows))
+        Event.objects.bulk_create([event for event in events if event.pk in stored])
+        latest.record_rows(row[:-1] for row in rows if row[-1] is None or row[-1] in stored)
+    for endpoint, p, _ in items:
+        for res_type, r in p.prunes:
+            latest.prune_instances(endpoint, res_type, r.instance_id, set(r.values), r.timestamp)
+    _mark_seen({e.pk: e for e, p, _ in items if p.groups or p.prunes})
+    for endpoint, p, source in items:
+        for hook in POST_INGEST_HOOKS:
+            hook(endpoint, p.known, source)
+
+
+# Locks the rows in ID order, so that concurrent batches cannot deadlock.
+_MARK_SEEN = """
+    UPDATE sensordata_endpoint AS endpoint SET last_seen_at = %(now)s
+    FROM (
+        SELECT id FROM sensordata_endpoint WHERE id = ANY(%(ids)s)
+        ORDER BY id FOR NO KEY UPDATE
+    ) AS locked
+    WHERE endpoint.id = locked.id
+        AND (endpoint.last_seen_at IS NULL OR endpoint.last_seen_at < %(now)s)
+"""
+
+
+def _mark_seen(endpoints: dict[int, Endpoint]) -> None:
+    if not endpoints:
         return
     now = timezone.now()
-    resolution = (
-        min(LAST_SEEN_RESOLUTION, queue_mode_awake() / 5)
-        if endpoint.uses_queue_mode
-        else LAST_SEEN_RESOLUTION
-    )
-    Endpoint.objects.filter(pk=endpoint.pk).filter(
-        Q(last_seen_at__isnull=True) | Q(last_seen_at__lt=now - resolution)
-    ).update(last_seen_at=now)
-    publish_endpoint_change("data", endpoint)
+    queue_mode_resolution = min(LAST_SEEN_RESOLUTION, queue_mode_awake() / 5)
+    stale = [
+        pk
+        for pk, e in endpoints.items()
+        if e.last_seen_at is None
+        or e.last_seen_at
+        < now - (queue_mode_resolution if e.uses_queue_mode else LAST_SEEN_RESOLUTION)
+    ]
+    if stale:
+        with connection.cursor() as cursor:
+            cursor.execute(_MARK_SEEN, {"now": now, "ids": stale})
+    publish_data_changes(endpoints.values())
 
 
 def _observation_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> None:
@@ -476,31 +610,19 @@ def record_registration_event(
         check_transport(endpoint, transport_security)
 
         ep_log = log.bind(device_id=endpoint.endpoint, registration_event=event)
-        res_type = ResourceType.objects.get(object_id=10240, resource_id=EVENT_RESOURCE_IDS[event])
-        existing = Resource.objects.filter(
-            endpoint=endpoint,
-            resource_type=res_type,
-            instance_id=0,
-            resource_instance_id=-1,
-            timestamp_created=time,
-        ).exists()
-        if existing:
+        type_key = (10240, EVENT_RESOURCE_IDS[event])
+        res_type = _resource_types([type_key]).get(type_key)
+        if res_type is None:
+            raise ResourceType.DoesNotExist(f"No ResourceType {type_key[0]}/{type_key[1]}")
+        time_ms = int(time.timestamp() * 1000)
+        row = (endpoint.pk, res_type.pk, 0, -1, time_ms, None, None, None, time)
+        if not _insert_resources([(*row, None)]):
             ep_log.debug(
                 "device.registration_duplicate",
                 f"Ignoring duplicate {event} of {endpoint.endpoint} at {time.isoformat()}",
             )
             return endpoint
-
-        resource = Resource(
-            endpoint=endpoint,
-            resource_type=res_type,
-            instance_id=0,
-            resource_instance_id=-1,
-            int_value=int(time.timestamp() * 1000),
-            timestamp_created=time,
-        )
-        Resource.objects.bulk_create([resource], ignore_conflicts=True)
-        latest.record([resource])
+        latest.record_rows([row])
 
         if (
             endpoint.last_registration_event_at is not None

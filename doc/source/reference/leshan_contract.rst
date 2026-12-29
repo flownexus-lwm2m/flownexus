@@ -194,6 +194,43 @@ Leshan does not forward an error notification. It drops the observation, and
 Django observes the path again at the next contact with the endpoint. Golden
 files: ``notify_resource.json`` and ``notify_object_instance.json``.
 
+Telemetry Batches
+.................
+
+Leshan collects Sends and notifications of all devices and posts them to
+``/flownexus/ingest/resource/timestamped/batch`` with the body
+``{"items": [<body>, ...]}``. Each item is the body of a request to
+``/flownexus/ingest/resource/timestamped``. Django accepts 1 to 500 items and
+answers any other number with ``400``.
+
+Leshan posts the collected items when one of these conditions is met:
+
+- The batch contains ``INGEST_BATCH_MAX_SIZE`` (default ``50``) items.
+- The oldest item has waited ``INGEST_BATCH_FLUSH_MS`` (default ``100``)
+  milliseconds.
+- Leshan posts a registration event or a Firmware Update report of a device
+  that has an item in the batch.
+- Leshan shuts down.
+
+A single collected item goes to ``/flownexus/ingest/resource/timestamped``.
+Registration events, and Sends and notifications that contain a resource of
+the Firmware Update object (``5``), are never batched.
+
+Django stores all valid items in one transaction and answers ``200`` with
+``{"accepted": <count>, "rejected": [{"index", "status", "detail", "code"}]}``.
+``index`` is the position in ``items``, and ``code`` is present only for
+``transport_downgrade``. A rejected item does not affect the other items.
+Leshan handles ``status`` as follows:
+
+- **400 or 403:** Handles the item like a rejected single request, including the
+  ``transport_downgrade`` rule.
+- **500:** Retries this item alone as a single request. Django reports this
+  status for an item that causes an unexpected error.
+
+If Django answers the whole batch with a 4xx status, Leshan posts its items as
+single requests. After a 5xx status or a connection error, Leshan retries the
+whole batch.
+
 Events and Duplicates
 .....................
 
@@ -226,9 +263,9 @@ golden files exist for these formats.
 Responses and Delivery
 ......................
 
-Django answers ``201`` for a stored request, ``400`` for an invalid body, and
-``403`` for a missing or invalid ``X-Flownexus-Token``. Leshan handles the
-response as follows:
+Django answers ``201`` for a stored request (``200`` for a batch), ``400`` for an
+invalid body, and ``403`` for a missing or invalid ``X-Flownexus-Token``. Leshan
+handles the response to a single request as follows:
 
 - **2xx:** Marks the request complete.
 - **4xx:** Logs the error and drops the request.
@@ -240,16 +277,24 @@ Each attempt has an HTTP timeout of 10 s. Leshan keeps at most
 ``INGEST_MAX_CONCURRENCY`` (default ``32``) HTTP requests in flight across all
 devices; excess requests wait in a bounded in-memory queue (up to 10000 items,
 prioritizing registration events over telemetry) and are dropped if the queue
-is full. Pending retries are also kept in memory only, up to 10000 at a time,
-so a Leshan restart loses queued requests and retries.
+is full. Pending retries are also kept in memory only, up to 10000 items at a
+time. Each item of a batch counts towards both limits. On shutdown, Leshan
+posts the collected and queued requests for up to 4 s and drops pending
+retries.
 
 Leshan sends the requests of one device one at a time, in the order in which it
 handled the messages. Later requests do not wait for a retry, so a retried
 request can arrive after them.
 
-All four ingest endpoints run inside a single database transaction and schedule
+Each ingest request runs inside a single database transaction and schedules
 Celery tasks with ``transaction.on_commit``, so an HTTP ``500`` rolls back
-without partial writes before Leshan retries.
+without partial writes before Leshan retries. The exception is a batch that
+fails with an unexpected error: Django then stores each item in its own
+transaction.
+
+Each Django process caches ``ResourceType`` rows for 60 s, so a changed data
+type affects ingest after this time at the latest. A new row takes effect
+immediately.
 
 .. _ref-command-api:
 

@@ -74,6 +74,8 @@ flownexus_django_secret_key: ""
 flownexus_django_workers: 2
 flownexus_django_limit_concurrency: 128
 flownexus_ingest_max_concurrency: 32
+flownexus_ingest_batch_max_size: 50
+flownexus_ingest_batch_flush_ms: 100
 flownexus_log_level: "INFO"
 # Queue Mode awake window in seconds (Django reachability + Leshan PresenceService)
 flownexus_queue_mode_awake_seconds: 93

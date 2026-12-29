@@ -40,4 +40,9 @@ urlpatterns = [
         views.PostTimestampedResourceView.as_view(),
         name="post-timestamped-resource",
     ),
+    path(
+        "resource/timestamped/batch",
+        views.PostTimestampedBatchView.as_view(),
+        name="post-timestamped-batch",
+    ),
 ]

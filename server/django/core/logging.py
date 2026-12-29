@@ -305,6 +305,9 @@ class BoundLogger:
     def bind(self, **fields: Any) -> BoundLogger:
         return BoundLogger(self._logger, self._merge(fields))
 
+    def is_enabled_for(self, level: int) -> bool:
+        return self._logger.isEnabledFor(level)
+
     def log(self, level: int, event: str, msg: str, **fields: Any) -> None:
         log_event(self._logger, level, event, msg, **self._merge(fields))
 

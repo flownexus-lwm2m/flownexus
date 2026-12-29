@@ -7,6 +7,7 @@ package lwm2m;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
@@ -46,7 +47,19 @@ class IngestForwarderTest {
     }
 
     private JsonNode notification(String path, ObserveResponse response) {
-        return new IngestForwarder(null, mapper).notification(registration().build(), new LwM2mPath(path), response);
+        return new IngestForwarder(null, mapper).notification(registration().build(),
+                IngestForwarder.notifiedNodes(new LwM2mPath(path), response));
+    }
+
+    @Test
+    void recognizesFirmwareUpdateReports() {
+        ObserveResponse state = ObserveResponse.success(LwM2mSingleResource.newIntegerResource(3, 1));
+        ObserveResponse value = ObserveResponse.success(LwM2mSingleResource.newFloatResource(5700, 1.0));
+
+        assertTrue(IngestForwarder.reportsFirmwareUpdate(
+                IngestForwarder.notifiedNodes(new LwM2mPath("/5/0/3"), state)));
+        assertFalse(IngestForwarder.reportsFirmwareUpdate(
+                IngestForwarder.notifiedNodes(new LwM2mPath("/3303/0/5700"), value)));
     }
 
     @Test

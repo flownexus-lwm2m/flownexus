@@ -215,6 +215,14 @@ Leshan and Development Tooling
      - Maximum concurrent in-flight HTTP ingest requests from Leshan to Django
        across all devices. Excess requests wait in a bounded in-memory queue
        (10000 items, prioritizing registrations).
+   * - ``INGEST_BATCH_MAX_SIZE``
+     - ``50``
+     - Maximum number of Sends and notifications in one ingest request, from
+       ``1`` to ``500``. ``1`` disables batching.
+   * - ``INGEST_BATCH_FLUSH_MS``
+     - ``100``
+     - Maximum time in milliseconds that Leshan holds a Send or notification
+       to fill a batch, from ``1`` to ``10000``.
    * - ``FLOWNEXUS_LESHAN_TOKEN``
      - Required (no default)
      - Shared ingest token. Leshan exits at startup if unset or blank.

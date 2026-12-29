@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 import org.eclipse.leshan.core.node.LwM2mNode;
 import org.eclipse.leshan.core.node.LwM2mObjectInstance;
@@ -45,6 +46,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
     private static final Logger log = LoggerFactory.getLogger(IngestForwarder.class);
 
     private static final int FORBIDDEN = 403;
+    private static final int FIRMWARE_UPDATE_OBJECT = 5;
     static final String TRANSPORT_DOWNGRADE = "transport_downgrade";
 
     private final IngestClient ingest;
@@ -71,11 +73,31 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
         }
     }
 
+    /** Firmware update reports skip the batch delay. */
+    private void postValues(ObjectNode node, TimestampedLwM2mNodes data, Registration registration) {
+        if (reportsFirmwareUpdate(data)) {
+            ingest.post(IngestClient.TIMESTAMPED, node, registration.getEndpoint(), evictOnDowngrade(registration));
+        } else {
+            ingest.postTelemetry(node, registration.getEndpoint(), evictOnDowngrade(registration));
+        }
+    }
+
+    static boolean reportsFirmwareUpdate(TimestampedLwM2mNodes data) {
+        for (Instant ts : data.getTimestamps()) {
+            Map<LwM2mPath, LwM2mNode> nodes = data.getNodesAt(ts);
+            if (nodes != null && nodes.keySet().stream()
+                    .anyMatch(path -> Integer.valueOf(FIRMWARE_UPDATE_OBJECT).equals(path.getObjectId()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Django refuses plaintext traffic of an endpoint it has recorded as DTLS. */
-    private void postOrEvict(String path, ObjectNode node, Registration registration) {
+    private BiConsumer<Integer, String> evictOnDowngrade(Registration registration) {
         String endpoint = registration.getEndpoint();
         boolean plaintext = EndpointAuthorizer.PLAINTEXT.equals(EndpointAuthorizer.transportSecurity(registration));
-        ingest.post(path, node, endpoint, (status, body) -> {
+        return (status, body) -> {
             if (status != FORBIDDEN || !plaintext || registrations == null || !isDowngrade(body)) {
                 return;
             }
@@ -85,7 +107,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                         .addKeyValue("device_id", endpoint)
                         .log("Removed plaintext registration of {}: endpoint requires DTLS", endpoint);
             }
-        });
+        };
     }
 
     private ObjectNode registrationEvent(String endpoint, String event, Instant time) {
@@ -125,7 +147,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                 registration.getRegistrationDate().toInstant());
         putReachability(node, registration);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
-        postOrEvict(IngestClient.REGISTRATION, node, registration);
+        ingest.post(IngestClient.REGISTRATION, node, endpoint, evictOnDowngrade(registration));
     }
 
     @Override
@@ -138,7 +160,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
         ObjectNode node = registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant());
         putReachability(node, updatedReg);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(updatedReg));
-        postOrEvict(IngestClient.REGISTRATION, node, updatedReg);
+        ingest.post(IngestClient.REGISTRATION, node, endpoint, evictOnDowngrade(updatedReg));
     }
 
     @Override
@@ -168,7 +190,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                 .addKeyValue("event", "device.send_received")
                 .addKeyValue("device_id", endpoint)
                 .log("LwM2M Send received from {}", endpoint);
-        postOrEvict(IngestClient.TIMESTAMPED, timestamped(registration, data), registration);
+        postValues(timestamped(registration, data), data, registration);
     }
 
     private ObjectNode timestamped(Registration registration, TimestampedLwM2mNodes data) {
@@ -193,14 +215,14 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
         return root;
     }
 
-    ObjectNode notification(Registration registration, LwM2mPath path, ObserveResponse response) {
-        ObjectNode root = timestamped(registration, notifiedNodes(path, response));
+    ObjectNode notification(Registration registration, TimestampedLwM2mNodes data) {
+        ObjectNode root = timestamped(registration, data);
         root.put("source", "observe");
         return root;
     }
 
     /** Django ingests resources only, so an object instance is split into its resources. */
-    private static TimestampedLwM2mNodes notifiedNodes(LwM2mPath path, ObserveResponse response) {
+    static TimestampedLwM2mNodes notifiedNodes(LwM2mPath path, ObserveResponse response) {
         List<TimestampedLwM2mNode> values = response.getTimestampedLwM2mNodes();
         if (values == null || values.isEmpty()) {
             TimestampedLwM2mNode value = response.getTimestampedLwM2mNode();
@@ -256,7 +278,8 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                 .addKeyValue("device_id", endpoint)
                 .addKeyValue("path", path.toString())
                 .log("Notification of {} received from {}", path, endpoint);
-        postOrEvict(IngestClient.TIMESTAMPED, notification(registration, path, response), registration);
+        TimestampedLwM2mNodes data = notifiedNodes(path, response);
+        postValues(notification(registration, data), data, registration);
     }
 
     @Override

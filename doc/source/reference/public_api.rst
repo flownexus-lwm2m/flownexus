@@ -225,7 +225,8 @@ Without lifetime and binding mode (registrations from an older Leshan) the
 state is only ``online`` or ``offline``. ``last_registration_at`` records the
 time of the newest registration, registration update, or deregistration event.
 ``last_seen_at`` is the last registration, update, or data from the endpoint;
-Django updates it at most every 5 s.
+for data, Django updates it at most every 30 s (for queue mode, at most every
+fifth of the awake window if that is shorter).
 
 Operations
 ----------

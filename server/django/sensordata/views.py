@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
@@ -21,10 +21,12 @@ from .fota import start_firmware_update
 from .ingest import (
     IngestError,
     Source,
+    TimestampedPayload,
     TransportDowngradeError,
     ingest_composite,
     ingest_single,
     ingest_timestamped,
+    ingest_timestamped_batch,
     record_registration_event,
 )
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
@@ -35,10 +37,14 @@ from .serializers.generic_serializer import (
     FirmwareUpdateSerializer,
 )
 from .serializers.ingest import (
+    MAX_BATCH_ITEMS,
     CompositeResourceSerializer,
     RegistrationEventSerializer,
     SingleResourceSerializer,
+    TimestampedBatchResultSerializer,
+    TimestampedBatchSerializer,
     TimestampedResourceSerializer,
+    validate_timestamped,
 )
 
 log = get_logger(__name__)
@@ -94,24 +100,29 @@ class IngestView(APIView):
             with transaction.atomic():
                 self.ingest(serializer.validated_data)
         except TransportDowngradeError as exc:
-            audit.transport_downgrade_blocked(
-                exc.ep, recorded=exc.recorded, endpoint_view=self.endpoint_view
-            )
-            return Response(
-                {"detail": str(exc), "code": "transport_downgrade"},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return Response(self.downgrade_blocked(exc), status=status.HTTP_403_FORBIDDEN)
         except (ValidationError, IngestError) as exc:
-            detail = exc.detail if isinstance(exc, ValidationError) else [str(exc)]
-            log.warning(
-                "ingest.validation_failed",
-                self.log_message,
-                device_id=_extract_device_id(request.data),
-                endpoint_view=self.endpoint_view,
-                errors=detail,
+            return Response(
+                self.validation_failed(exc, request.data), status=status.HTTP_400_BAD_REQUEST
             )
-            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
         return Response(serializer.validated_data, status=status.HTTP_201_CREATED)
+
+    def downgrade_blocked(self, exc: TransportDowngradeError) -> dict:
+        audit.transport_downgrade_blocked(
+            exc.ep, recorded=exc.recorded, endpoint_view=self.endpoint_view
+        )
+        return {"detail": str(exc), "code": "transport_downgrade"}
+
+    def validation_failed(self, exc: ValidationError | IngestError, data):
+        detail = exc.detail if isinstance(exc, ValidationError) else [str(exc)]
+        log.warning(
+            "ingest.validation_failed",
+            self.log_message,
+            device_id=_extract_device_id(data),
+            endpoint_view=self.endpoint_view,
+            errors=detail,
+        )
+        return detail
 
 
 class PostRegistrationEventView(IngestView):
@@ -166,6 +177,100 @@ class PostTimestampedResourceView(IngestView):
             source=Source(data["source"]),
             transport_security=data["transport_security"],
         )
+
+
+class PostTimestampedBatchView(IngestView):
+    """API View for many timestamped payloads; a rejected item does not affect the others."""
+
+    serializer_class = TimestampedBatchSerializer
+    endpoint_view = "timestamped_batch"
+    log_message = "Invalid timestamped resource payload"
+
+    @extend_schema(
+        operation_id="ingest_resource_timestamped_batch",
+        responses={200: TimestampedBatchResultSerializer},
+    )
+    def post(self, request):
+        items = request.data.get("items") if isinstance(request.data, dict) else None
+        if not isinstance(items, list) or not 1 <= len(items) <= MAX_BATCH_ITEMS:
+            exc = ValidationError({"items": [f"Expected a list of 1 to {MAX_BATCH_ITEMS} items."]})
+            return Response(self.validation_failed(exc, None), status=status.HTTP_400_BAD_REQUEST)
+
+        rejected = []
+        indexes: list[int] = []
+        payloads: list[TimestampedPayload] = []
+        for index, item in enumerate(items):
+            try:
+                data = validate_timestamped(item)
+            except ValidationError as exc:
+                rejected.append(self._rejection(index, exc, item))
+                continue
+            indexes.append(index)
+            payloads.append(
+                TimestampedPayload(
+                    data["ep"],
+                    data["val"],
+                    Source(data.get("source", Source.DEVICE)),
+                    data["transport_security"],
+                )
+            )
+        for position, exc in self._store(payloads).items():
+            index = indexes[position]
+            rejected.append(self._rejection(index, exc, items[index]))
+        rejected.sort(key=lambda item: item["index"])
+        return Response({"accepted": len(items) - len(rejected), "rejected": rejected})
+
+    def _store(self, payloads: list[TimestampedPayload]) -> dict[int, Exception]:
+        if not payloads:
+            return {}
+        try:
+            with transaction.atomic():
+                return dict(ingest_timestamped_batch(payloads))
+        except OperationalError:
+            raise
+        except Exception:
+            log.error(
+                "ingest.batch_failed",
+                f"Storing a batch of {len(payloads)} failed, storing its items one by one",
+                exc_info=True,
+            )
+        errors: dict[int, Exception] = {}
+        for position, payload in enumerate(payloads):
+            try:
+                with transaction.atomic():
+                    if failed := ingest_timestamped_batch([payload]):
+                        errors[position] = failed[0]
+            except OperationalError as exc:
+                errors.update(dict.fromkeys(range(position, len(payloads)), exc))
+                break
+            except Exception as exc:
+                errors[position] = exc
+        return errors
+
+    def _rejection(self, index: int, exc: Exception, item) -> dict:
+        if isinstance(exc, TransportDowngradeError):
+            return {
+                "index": index,
+                "status": status.HTTP_403_FORBIDDEN,
+                **self.downgrade_blocked(exc),
+            }
+        if isinstance(exc, ValidationError | IngestError):
+            return {
+                "index": index,
+                "status": status.HTTP_400_BAD_REQUEST,
+                "detail": self.validation_failed(exc, item),
+            }
+        log.error(
+            "ingest.item_failed",
+            f"Storing an item of a batch failed: {type(exc).__name__}",
+            device_id=_extract_device_id(item),
+            endpoint_view=self.endpoint_view,
+        )
+        return {
+            "index": index,
+            "status": status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "detail": "Internal error.",
+        }
 
 
 class EndpointListView(APIView):
