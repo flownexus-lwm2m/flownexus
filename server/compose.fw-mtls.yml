@@ -1,0 +1,41 @@
+#
+# Copyright (c) 2026 Jonas Remmert
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Local development mTLS firmware host overlay for server/compose.yml.
+# Serves uploaded firmware binaries over HTTPS with mandatory client certificate
+# verification using devtools/test-pki (never use outside local development).
+#
+# Usage:
+#   podman-compose -f server/compose.yml -f server/compose.fw-mtls.yml up -d
+#   make server-run FW_MTLS=1
+#
+# If you override FW_MTLS_PORT (default 8443), also set FIRMWARE_BASE_URL to
+# match (for example FIRMWARE_BASE_URL=https://localhost:9443); podman-compose
+# does not evaluate nested variable defaults.
+
+version: "3.8"
+
+services:
+  django:
+    environment:
+      - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-https://localhost:8443}
+
+  celery:
+    environment:
+      - FIRMWARE_BASE_URL=${FIRMWARE_BASE_URL:-https://localhost:8443}
+
+  fw-mtls:
+    container_name: flownexus-fw-mtls
+    image: docker.io/library/nginx:1.26@sha256:41b194461e4bae16f9b25d68b0976ed4735b89ca625c89aad88e1c1c3b7e8860
+    stop_grace_period: 5s
+    ports:
+      - "${FW_MTLS_BIND:-127.0.0.1}:${FW_MTLS_PORT:-8443}:443"
+    volumes:
+      - ./nginx/fw-mtls.conf:/etc/nginx/conf.d/default.conf:ro,z
+      - ${FLOWNEXUS_PKI_HOST_PATH:-../devtools/test-pki/server}:/etc/nginx/pki:ro,z
+      - ${FIRMWARE_STORAGE_HOST_PATH:-flownexus-firmware-data}:/var/www/flownexus/binaries:ro,z
+    networks:
+      - flownexus-network
+    restart: unless-stopped

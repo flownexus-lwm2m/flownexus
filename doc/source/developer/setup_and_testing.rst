@@ -81,6 +81,28 @@ unit tests) and packages only the JRE and ``leshan-svr.jar``:
        -e FLOWNEXUS_LESHAN_TOKEN=dev-leshan-token \
        localhost/flownexus-leshan:latest
 
+Local mTLS Firmware Host
+........................
+
+``server/compose.yml`` leaves ``FIRMWARE_BASE_URL`` empty so Django emits
+relative ``/binaries/...`` Package URIs by default. To test HTTPS mutual TLS
+(mTLS) Firmware Over-the-Air (FOTA) downloads locally against the test-only
+Public Key Infrastructure (PKI) in ``devtools/test-pki/server``, pass
+``FW_MTLS=1`` to ``make server-run`` or include the nginx overlay
+``server/compose.fw-mtls.yml`` directly:
+
+.. code-block:: console
+
+   host:~/workspace/flownexus$ make server-run FW_MTLS=1
+   host:~/workspace/flownexus$ podman-compose -f server/compose.yml -f server/compose.fw-mtls.yml up -d
+
+The overlay starts ``flownexus-fw-mtls`` on ``https://127.0.0.1:8443`` with
+IoT-safe TLS settings (``ssl_buffer_size 1370``, client certificate
+verification against ``ca-root.pem``, no HTTP/2 or gzip) and sets
+``FIRMWARE_BASE_URL=https://localhost:8443`` on Django and Celery. When
+invoking ``podman-compose`` directly with a custom ``FW_MTLS_PORT``, set
+``FIRMWARE_BASE_URL`` to the matching port as well.
+
 Documentation Build and Live Reload
 ...................................
 
@@ -167,8 +189,7 @@ always stream their output.
        (needs Podman or Docker; no local Java required).
    * - ``make test-unit``
      - Runs ``test-django``, ``test-leshan``, the End-to-End (E2E) harness unit
-       tests, release helper tests, and test Public Key Infrastructure (PKI)
-       tests.
+       tests, release helper tests, and test PKI tests.
    * - ``make deploy-test``
      - Runs ``ansible-lint``, tests rendered nginx configurations (both
        customer and full setups, including the ``127.0.0.1:9430`` read-only
@@ -197,9 +218,9 @@ always stream their output.
        ``build-dtls`` link to the online (``U``), Queue Mode (``UQ``) and
        DTLS/X.509 binaries.
    * - ``make build-renode`` / ``make test-fota-renode``
-     - Builds signed ``nucleo_h753zi`` MCUboot images with Twister and runs Tier-2 Renode
-       Firmware Over-the-Air (FOTA) E2E tests (requires
-       ``antmicro/renode:latest``, ``/dev/net/tun``, and the Zephyr ARM SDK).
+     - Builds signed ``nucleo_h753zi`` MCUboot images with Twister and runs
+       Tier-2 Renode FOTA E2E tests (requires ``antmicro/renode:latest``,
+       ``/dev/net/tun``, and the Zephyr ARM SDK).
 
 ``test-contract`` and ``test-e2e`` build the ``native_sim`` binary
 automatically unless ``FLOWNEXUS_ZEPHYR_BINARY`` points to a prebuilt binary.

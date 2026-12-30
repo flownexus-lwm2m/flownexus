@@ -272,20 +272,25 @@ server-build:
 # Run server stack in foreground with persistent data (Ctrl+C to stop), built
 # from the current source. CUSTOMER_APPS lists customer app checkouts to
 # install, e.g. CUSTOMER_APPS=../waterlevel_monitor; DJANGO_BIND=0.0.0.0
-# publishes Django on all interfaces.
+# publishes Django on all interfaces; FW_MTLS=1 adds the local nginx mTLS
+# firmware host on https://localhost:8443.
 DJANGO_BIND ?= 127.0.0.1
+FW_MTLS ?=
+FW_MTLS_ENABLED := $(filter 1 true yes,$(FW_MTLS))
+SERVER_COMPOSE_FILES := -f server/compose.yml $(if $(FW_MTLS_ENABLED),-f server/compose.fw-mtls.yml)
 APPS_IMAGE := localhost/flownexus-django-apps:dev
 SERVER_ENV := DJANGO_BIND=$(DJANGO_BIND) \
+	$(if $(and $(FW_MTLS_ENABLED),$(FW_MTLS_PORT)),FW_MTLS_PORT=$(FW_MTLS_PORT) FIRMWARE_BASE_URL=$(or $(FIRMWARE_BASE_URL),https://localhost:$(FW_MTLS_PORT))) \
 	APP_VERSION=$$(git describe --always --dirty --tags 2>/dev/null || echo "dev") \
 	$(if $(CUSTOMER_APPS),FLOWNEXUS_DJANGO_IMAGE=$(APPS_IMAGE) \
 		LWM2M_MODELS_HOST_PATH=$(CURDIR)/server/.customer-apps/lwm2m-models)
 server-run: server-build
 	$(if $(CUSTOMER_APPS),@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/customer-apps localhost/flownexus-django:latest $(APPS_IMAGE) $(CUSTOMER_APPS))
-	@$(COMPOSE) -f server/compose.yml down 2>/dev/null || true
-	@trap 'echo "Shutting down containers..."; $(COMPOSE) -f server/compose.yml down; exit 0' INT TERM; \
-	$(SERVER_ENV) $(COMPOSE) -f server/compose.yml up; \
+	@$(COMPOSE) $(SERVER_COMPOSE_FILES) down --remove-orphans 2>/dev/null || true
+	@trap 'echo "Shutting down containers..."; $(COMPOSE) $(SERVER_COMPOSE_FILES) down --remove-orphans; exit 0' INT TERM; \
+	$(SERVER_ENV) $(COMPOSE) $(SERVER_COMPOSE_FILES) up; \
 	echo "Shutting down containers..."; \
-	$(COMPOSE) -f server/compose.yml down
+	$(COMPOSE) $(SERVER_COMPOSE_FILES) down --remove-orphans
 
 # --- Deployment & Releases ---
 
