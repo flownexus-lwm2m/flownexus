@@ -19,7 +19,7 @@
             "transport_security": "plaintext",
             "val": [
               {
-                "null": {
+                "<timestamp>": {
                   "nodes": {
                     "/5/0/3": {
                       "kind": "singleResource",

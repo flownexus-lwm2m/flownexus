@@ -11,6 +11,7 @@ package lwm2m.servlet;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -421,6 +422,9 @@ public class CommandServlet extends HttpServlet {
         body.put("code", String.format("%d.%02d", code / 100, code % 100));
         if (response instanceof ReadResponse read && read.getContent() != null) {
             body.put("content", read.getContent());
+            if (response.isSuccess()) {
+                body.put("received_at", Instant.now().toString());
+            }
         }
         if (response instanceof ObserveResponse observe && !(response instanceof CancelObservationResponse)
                 && response.isSuccess() && observe.getObservation() == null) {

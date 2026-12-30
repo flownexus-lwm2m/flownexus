@@ -136,10 +136,11 @@ as in registration events. For Queue Mode endpoints, Leshan marks the registrati
 post-ingest Queue Mode hook can dispatch queued operations while the device is
 still reachable. Each Send also refreshes the registration in Leshan (address
 and lifetime, for DTLS Connection ID sessions behind NAT) without an
-``updated`` event to Django. ``val`` has one entry per timestamp. The key is an ISO 8601
-timestamp, or ``"null"`` if the device sent no timestamp; Django then uses the
-time of reception. Each node uses the Leshan JSON form of an LwM2M node
-(``kind``, ``id``, ``type``, ``value``, ``values``, ``instances``,
+``updated`` event to Django. ``val`` has one entry per timestamp. The key is an
+ISO 8601 timestamp: the device timestamp when present, or the time Leshan
+received the message. Django still accepts ``"null"`` (using its own reception
+time) for backwards compatibility. Each node uses the Leshan JSON form of an
+LwM2M node (``kind``, ``id``, ``type``, ``value``, ``values``, ``instances``,
 ``resources``).
 
 Django stores the resource node kinds as follows:
@@ -361,8 +362,9 @@ the path.
 
 The response body is JSON. When the device answers, the body contains ``status``
 (Leshan response code name), ``code`` (CoAP code, for example ``2.05``),
-``content`` (the read node, for a successful read only), and ``error`` (the
-device error message, if sent).
+``content`` (the read node, for a successful read or Observe only),
+``received_at`` (ISO 8601 UTC timestamp when Leshan received ``content``), and
+``error`` (the device error message, if sent).
 
 .. list-table:: Command API HTTP Status Codes
    :header-rows: 1
@@ -373,7 +375,7 @@ device error message, if sent).
      - Body Fields
    * - ``200``
      - Device answered with success (CoAP ``2.xx``).
-     - ``status``, ``code``, ``content``
+     - ``status``, ``code``, ``content``, ``received_at``
    * - ``400``
      - Invalid path, body, query parameter, or request.
      - ``error``

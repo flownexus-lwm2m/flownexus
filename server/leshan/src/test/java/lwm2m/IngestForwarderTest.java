@@ -7,6 +7,7 @@ package lwm2m;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.Inet4Address;
@@ -91,20 +92,32 @@ class IngestForwarderTest {
 
     @Test
     void marksNotificationsAsObserve() {
+        Instant before = Instant.now();
         JsonNode body = notification("/3303/0/5700",
                 ObserveResponse.success(LwM2mSingleResource.newFloatResource(5700, 21.5)));
+        Instant after = Instant.now();
 
         assertEquals("ep", body.path("ep").asText());
         assertEquals("plaintext", body.path("transport_security").asText());
         assertEquals("observe", body.path("source").asText());
-        assertEquals("21.5", body.at("/val/0/null/nodes").path("/3303/0/5700").path("value").asText());
+        JsonNode entry = body.at("/val/0");
+        String tsKey = entry.fieldNames().next();
+        assertNotEquals("null", tsKey);
+        Instant stamped = Instant.parse(tsKey);
+        assertFalse(stamped.isBefore(before));
+        assertFalse(stamped.isAfter(after));
+        assertEquals("21.5",
+                entry.path(tsKey).path("nodes").path("/3303/0/5700").path("value").asText());
     }
 
     @Test
     void flattensAnObjectInstance() {
-        JsonNode nodes = notification("/5/0", ObserveResponse.success(new LwM2mObjectInstance(0,
+        JsonNode entry = notification("/5/0", ObserveResponse.success(new LwM2mObjectInstance(0,
                 LwM2mSingleResource.newIntegerResource(3, 0), LwM2mSingleResource.newIntegerResource(5, 7))))
-                .at("/val/0/null/nodes");
+                .at("/val/0");
+        String tsKey = entry.fieldNames().next();
+        assertNotEquals("null", tsKey);
+        JsonNode nodes = entry.path(tsKey).path("nodes");
 
         assertEquals(2, nodes.size());
         assertEquals("0", nodes.path("/5/0/3").path("value").asText());

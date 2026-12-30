@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.net.Inet4Address;
 import java.net.InetSocketAddress;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -83,6 +84,7 @@ class CommandServletTest {
         assertEquals(200, result.status());
         assertEquals("2.05", result.body().get("code"));
         assertEquals(content, result.body().get("content"));
+        Instant.parse((String) result.body().get("received_at"));
     }
 
     @Test
@@ -114,6 +116,7 @@ class CommandServletTest {
 
         assertEquals(200, result.status());
         assertEquals(content, result.body().get("content"));
+        Instant.parse((String) result.body().get("received_at"));
     }
 
     @Test

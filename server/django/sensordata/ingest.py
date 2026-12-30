@@ -187,10 +187,14 @@ def ingest_single(
 
 
 def ingest_composite(
-    ep: str, objects: dict[str, dict], *, source: Source = Source.DEVICE
+    ep: str,
+    objects: dict[str, dict],
+    *,
+    source: Source = Source.DEVICE,
+    timestamp: datetime | None = None,
 ) -> Endpoint:
     """Store path-keyed objects; each object gets its own Event."""
-    now = timezone.now()
+    now = timestamp or timezone.now()
     groups = []
     for obj in objects.values():
         group = ReadingGroup(obj["id"])

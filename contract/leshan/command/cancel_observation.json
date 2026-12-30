@@ -24,7 +24,8 @@
               "id": 5700,
               "type": "FLOAT",
               "value": "20.0"
-            }
+            },
+            "received_at": "<timestamp>"
           }
         },
         {
@@ -45,7 +46,8 @@
               "id": 5700,
               "type": "FLOAT",
               "value": "20.0"
-            }
+            },
+            "received_at": "<timestamp>"
           }
         },
         {

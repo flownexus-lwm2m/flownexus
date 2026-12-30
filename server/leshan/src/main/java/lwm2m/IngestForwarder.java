@@ -252,6 +252,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
 
     private ObjectNode timestamped(Registration registration, TimestampedLwM2mNodes data) {
         ArrayNode values = mapper.createArrayNode();
+        Instant receivedAt = null;
         for (Instant ts : data.getTimestamps()) {
             ObjectNode nodes = mapper.createObjectNode();
             Map<LwM2mPath, LwM2mNode> nodesAtTimestamp = data.getNodesAt(ts);
@@ -262,7 +263,14 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
             }
             ObjectNode entry = mapper.createObjectNode();
             entry.set("nodes", nodes);
-            values.addObject().set(ts == null ? "null" : ts.toString(), entry);
+            Instant stamp = ts;
+            if (stamp == null) {
+                if (receivedAt == null) {
+                    receivedAt = Instant.now();
+                }
+                stamp = receivedAt;
+            }
+            values.addObject().set(stamp.toString(), entry);
         }
 
         ObjectNode root = mapper.createObjectNode();

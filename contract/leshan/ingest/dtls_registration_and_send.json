@@ -36,7 +36,7 @@
             "transport_security": "dtls_x509",
             "val": [
               {
-                "null": {
+                "<timestamp>": {
                   "nodes": {
                     "/3303/0/5700": {
                       "kind": "singleResource",

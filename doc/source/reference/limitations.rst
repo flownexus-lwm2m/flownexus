@@ -40,6 +40,20 @@ LwM2M Protocol and Devices
   :ref:`lwm2m-queue-mode`).
 - **20 KB CoAP block-wise transfer cap:** Payloads above 20 KB abort with CoAP
   ``4.13 Request Entity Too Large`` (see :ref:`lwm2m-matrix`).
+- **Untimestamped Send duplicates after NAT rebinding:** Constrained
+  Application Protocol (CoAP) deduplicates retransmissions by peer address,
+  UDP port, and message ID (RFC 7252). When a Datagram Transport Layer
+  Security (DTLS) Connection ID (CID) session rebinds to a new UDP port across
+  Network Address Translation (NAT), an untimestamped LwM2M Send
+  retransmission arrives from the new port, bypasses CoAP deduplication, and
+  receives a fresh Leshan receive timestamp, producing a duplicate history
+  row. Devices that need strict deduplication under packet loss and NAT
+  rebinding should include SenML timestamps (``bt``) so Django deduplicates on
+  the natural primary key (see :ref:`ref-leshan-contract`).
+- **No ingestion-source tag for mixed Send and Observe:** Enabling both
+  periodic LwM2M Send and Observe on the same resource stores every delivery
+  in ``history/`` without a column that distinguishes Send, notification, and
+  initial post-reboot Observe reads (see :ref:`lwm2m-observe`).
 
 Device and Firmware Security
 ----------------------------

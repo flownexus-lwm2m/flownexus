@@ -63,7 +63,8 @@
               ],
               "kind": "obj",
               "id": 5
-            }
+            },
+            "received_at": "<timestamp>"
           }
         }
       ]

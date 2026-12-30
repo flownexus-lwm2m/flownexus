@@ -7,7 +7,7 @@
 import logging
 import os
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 import requests
@@ -476,8 +476,9 @@ def read_device_object(endpoint_id: str) -> bool:
             )
             return False
 
+        body = response.json()
         serializer = CompositeResourceSerializer(
-            data={"ep": endpoint_id, "val": {"/3": response.json()["content"]}}
+            data={"ep": endpoint_id, "val": {"/3": body["content"]}}
         )
         if not serializer.is_valid():
             log.error(
@@ -488,7 +489,12 @@ def read_device_object(endpoint_id: str) -> bool:
             return False
         try:
             with transaction.atomic():
-                ingest_composite(endpoint_id, serializer.validated_data["val"], source=source)
+                ingest_composite(
+                    endpoint_id,
+                    serializer.validated_data["val"],
+                    source=source,
+                    timestamp=_parse_received_at(body),
+                )
         except IngestError as exc:
             log.error(
                 "device.read_object3_invalid",
@@ -525,7 +531,8 @@ def read_firmware_object(endpoint_id: str, *, requeue_ambiguous: bool = True) ->
             )
             return False
 
-        content = response.json().get("content")
+        body = response.json()
+        content = body.get("content")
         if not isinstance(content, dict):
             log.error(
                 "device.read_object5_invalid",
@@ -552,7 +559,10 @@ def read_firmware_object(endpoint_id: str, *, requeue_ambiguous: bool = True) ->
         try:
             with transaction.atomic():
                 endpoint = ingest_composite(
-                    endpoint_id, serializer.validated_data["val"], source=Source.FIRMWARE_READ
+                    endpoint_id,
+                    serializer.validated_data["val"],
+                    source=Source.FIRMWARE_READ,
+                    timestamp=_parse_received_at(body),
                 )
                 reconcile_object5_from_read(
                     endpoint, resources_by_id, requeue_ambiguous=requeue_ambiguous
@@ -674,7 +684,23 @@ def _finish_observation(row: Observation, status: str, reason: str = "") -> None
         reconcile_observations.delay(row.endpoint.endpoint)  # cancelled while the Observe ran
 
 
-def _ingest_initial_value(endpoint_id: str, path: str, content, source) -> None:
+def _parse_received_at(body) -> datetime | None:
+    """Parse Leshan's optional ISO-8601 received_at timestamp from a command response body."""
+    if not isinstance(body, dict):
+        return None
+    raw = body.get("received_at")
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        ts = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return ts.replace(tzinfo=UTC) if timezone.is_naive(ts) else ts
+
+
+def _ingest_initial_value(
+    endpoint_id: str, path: str, content, source, *, received_at: str | None = None
+) -> None:
     from .ingest import IngestError, ingest_timestamped
     from .serializers.ingest import NodeSerializer
 
@@ -682,10 +708,11 @@ def _ingest_initial_value(endpoint_id: str, path: str, content, source) -> None:
     if isinstance(content, dict) and content.get("kind") == "instance":
         nodes = {f"{path}/{node['id']}": node for node in content["resources"]}
     serializer = NodeSerializer(data={"nodes": nodes})
+    ts_key = received_at if isinstance(received_at, str) and received_at else "null"
     try:
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            ingest_timestamped(endpoint_id, [{"null": serializer.validated_data}], source=source)
+            ingest_timestamped(endpoint_id, [{ts_key: serializer.validated_data}], source=source)
     except (ValidationError, IngestError) as exc:
         log.error(
             "observation.invalid_value",
@@ -715,7 +742,14 @@ def _observe(endpoint_id: str, path: str, row: Observation | None, source):
         return response
     if row is not None:
         _finish_observation(row, Observation.Status.ACTIVE)
-    _ingest_initial_value(endpoint_id, path, response.json().get("content"), source)
+    body = response.json()
+    _ingest_initial_value(
+        endpoint_id,
+        path,
+        body.get("content"),
+        source,
+        received_at=body.get("received_at"),
+    )
     return response
 
 

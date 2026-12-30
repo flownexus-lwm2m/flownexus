@@ -530,6 +530,45 @@ class TestFota:
             getattr(record, "event", None) == "observation.deferred" for record in caplog.records
         )
 
+    def test_initial_observe_received_at_does_not_overwrite_newer_notification(
+        self, endpoint, leshan, commit
+    ):
+        from sensordata.models import LatestResource
+
+        t_initial = timezone.now() - timedelta(seconds=2)
+        t_notify = t_initial + timedelta(seconds=1)
+        observe(endpoint, TEMPERATURE)
+
+        # Simulate a newer notification arriving in DB before the initial Observe answer is stored.
+        with commit():
+            ingest_timestamped(
+                ENDPOINT,
+                [
+                    {
+                        t_notify.isoformat().replace("+00:00", "Z"): {
+                            "nodes": {TEMPERATURE: resource(5700, 25.5, "FLOAT")}
+                        }
+                    }
+                ],
+                source=Source.OBSERVE,
+            )
+
+        leshan.overrides["POST", f"{TEMPERATURE}/observe"] = Answer(
+            200,
+            {
+                "code": "2.05",
+                "content": resource(5700, 20.0, "FLOAT"),
+                "received_at": t_initial.isoformat().replace("+00:00", "Z"),
+            },
+        )
+        reconcile_observations(ENDPOINT)
+
+        latest = LatestResource.objects.get(
+            endpoint=endpoint, resource_type__object_id=3303, resource_type__resource_id=5700
+        )
+        assert latest.float_value == 25.5
+        assert latest.timestamp_created == t_notify
+
     def test_leshan_restart_during_the_download(self, leshan, start, notify, register):
         start()
         notify(*firmware_report(1, 0))

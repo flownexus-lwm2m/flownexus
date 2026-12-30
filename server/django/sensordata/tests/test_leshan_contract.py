@@ -13,7 +13,7 @@ the recorded Leshan responses, and check the resulting database state.
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,26 +37,31 @@ from sensordata.tasks import read_firmware_object, reconcile_observations, send_
 
 GOLDEN_DIR = Path(__file__).resolve().parents[4] / "contract/leshan"
 ENDPOINT = "urn:imei:contract"
-TIMESTAMPS = ["2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"]
-TIME_MS = 1767225600000
+BASE_TIME = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
+TIME_MS = int(BASE_TIME.timestamp() * 1000)
 
 
-def _substitute(value):
+def _timestamp(offset_seconds: int) -> str:
+    return (BASE_TIME + timedelta(seconds=offset_seconds)).isoformat().replace("+00:00", "Z")
+
+
+def _substitute(value, *, step_offset: int = 0):
     """Replace golden-file placeholders with concrete values."""
 
+    base_ts = _timestamp(0)
     if isinstance(value, dict):
         return {
-            (TIMESTAMPS[0] if key == "<timestamp>" else key): _substitute(item)
+            (base_ts if key == "<timestamp>" else key): _substitute(item, step_offset=step_offset)
             for key, item in value.items()
         }
     if isinstance(value, list):
         # Each item of a timestamped Send gets its own, increasing timestamp
-        result = [_substitute(item) for item in value]
+        result = [_substitute(item, step_offset=step_offset) for item in value]
         for index, item in enumerate(value):
             if isinstance(item, dict) and list(item) == ["<timestamp>"]:
-                result[index] = {TIMESTAMPS[index]: result[index][TIMESTAMPS[0]]}
+                result[index] = {_timestamp(step_offset + index): result[index][base_ts]}
         return result
-    return {"<endpoint>": ENDPOINT, "<time>": str(TIME_MS), "<timestamp>": TIMESTAMPS[0]}.get(
+    return {"<endpoint>": ENDPOINT, "<time>": str(TIME_MS), "<timestamp>": base_ts}.get(
         value, value
     )
 
@@ -83,12 +88,13 @@ def command_response(name, index=0):
 
 def replay(client, name, *, step=None):
     steps = golden("ingest", name)["steps"]
-    for current in steps if step is None else [steps[step]]:
+    selected = list(enumerate(steps)) if step is None else [(step, steps[step])]
+    for step_idx, current in selected:
         for request in current["requests"]:
             response = client.generic(
                 request["method"],
                 request["path"],
-                json.dumps(_substitute(request["body"])),
+                json.dumps(_substitute(request["body"], step_offset=step_idx)),
                 content_type="application/json",
             )
             assert response.status_code == 201, (request["path"], response.content)
@@ -215,7 +221,7 @@ class TestSend:
         rows = Resource.objects.filter(endpoint__endpoint=ENDPOINT).order_by("timestamp_created")
         assert [r.get_value() for r in rows] == [10.5, 11.5, 12.5]
         assert [r.timestamp_created for r in rows] == [
-            datetime.fromisoformat(ts).replace(tzinfo=UTC) for ts in TIMESTAMPS
+            BASE_TIME + timedelta(seconds=i) for i in range(3)
         ]
 
     def test_fota_state_and_result_transitions_active_update(self, leshan_client):
