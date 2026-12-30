@@ -41,6 +41,8 @@ _CANCELLABLE_OP_STATUSES = (
     EndpointOperation.Status.SENDING,
     EndpointOperation.Status.AMBIGUOUS,
 )
+# The request of a Package URI write cancelled in SENDING has ended after this time
+URI_WRITE_MAX_SECONDS = 12
 _TERMINAL_UPDATE_FIELDS = ["status", "failure_reason", "completed_at", "timestamp_updated"]
 
 
@@ -60,6 +62,12 @@ def _schedule_device_read(endpoint_id: str) -> None:
     from .tasks import read_device_object
 
     transaction.on_commit(lambda: read_device_object.delay(endpoint_id))
+
+
+def _schedule_operation(operation_id: int, delay: float) -> None:
+    from .tasks import send_operation
+
+    transaction.on_commit(lambda: send_operation.apply_async((operation_id,), countdown=delay))
 
 
 def _audit_on_commit(event: str, msg: str, **kwargs: Any) -> None:
@@ -160,6 +168,95 @@ def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
                 publish_endpoint_change("operations", fw_update.endpoint)
 
 
+def is_abort_write(op: EndpointOperation) -> bool:
+    """Return True for the empty 5/0/1 write that aborts the download of a cancelled update."""
+    rt = op.resource_type
+    return rt.object_id == 5 and rt.resource_id == 1 and op.str_value == ""
+
+
+def _package_uri_writes(endpoint_id: int):
+    return EndpointOperation.objects.filter(
+        endpoint=endpoint_id, resource_type__object_id=5, resource_type__resource_id=1
+    )
+
+
+def _open_abort_writes(endpoint_id: int):
+    return _package_uri_writes(endpoint_id).filter(
+        str_value="", status__in=_CANCELLABLE_OP_STATUSES
+    )
+
+
+def is_held_back(operation_id: int) -> bool:
+    """Return True if a 5/0/1 write must wait, so that the device gets these writes in order."""
+    op = (
+        EndpointOperation.objects.select_related("resource_type")
+        .filter(pk=operation_id, resource_type__object_id=5, resource_type__resource_id=1)
+        .first()
+    )
+    if op is None:
+        return False
+    if not is_abort_write(op):
+        return _open_abort_writes(op.endpoint_id).filter(pk__lt=op.pk).exists()
+    return (
+        _package_uri_writes(op.endpoint_id)
+        .filter(
+            pk__lt=op.pk,
+            status=EndpointOperation.Status.CANCELLED,
+            last_attempt__gt=timezone.now() - timedelta(seconds=URI_WRITE_MAX_SECONDS),
+        )
+        .exists()
+    )
+
+
+def _device_may_have_uri(fw_update: FirmwareUpdate) -> bool:
+    """Return True if the device can hold the Package URI and 5/0/2 was not sent."""
+    status = EndpointOperation.Status
+    operations = EndpointOperation.objects.select_for_update().in_bulk(
+        [
+            pk
+            for pk in (fw_update.send_uri_operation_id, fw_update.execute_operation_id)
+            if pk is not None
+        ]
+    )
+    if fw_update.status == FirmwareUpdate.Status.PENDING:
+        write = operations.get(fw_update.send_uri_operation_id)
+        return write is not None and (
+            write.status in (status.SENDING, status.AMBIGUOUS)
+            or (write.status == status.QUEUED and write.transmit_counter > 0)
+        )
+    if fw_update.status == FirmwareUpdate.Status.DOWNLOADED:
+        execute = operations.get(fw_update.execute_operation_id)
+        return execute is None or execute.status == status.QUEUED
+    return fw_update.status in (
+        FirmwareUpdate.Status.URI_SENT,
+        FirmwareUpdate.Status.DOWNLOADING,
+    )
+
+
+def _queue_abort_write(fw_update: FirmwareUpdate, actor: Actor) -> None:
+    endpoint = fw_update.endpoint
+    op = EndpointOperation.objects.create(
+        endpoint=endpoint,
+        resource_type=ResourceType.objects.get(object_id=5, resource_id=1),
+        str_value="",
+        operation_type="write",
+        **actor.operation_fields(),
+    )
+    if is_held_back(op.pk):
+        _schedule_operation(op.pk, URI_WRITE_MAX_SECONDS)
+    else:
+        _schedule_dispatch(endpoint.endpoint)
+    _audit_on_commit(
+        "command.queued",
+        f"Queued write 5/0/1 (operation {op.id}) to abort the download of {endpoint.endpoint}",
+        device_id=endpoint.endpoint,
+        fota_id=fw_update.id,
+        operation_id=op.id,
+        operation_type="write",
+        resource_path="5/0/1",
+    )
+
+
 def start_firmware_update(
     endpoint: Endpoint, firmware: Firmware, actor: Actor | None = None
 ) -> FirmwareUpdate:
@@ -248,9 +345,13 @@ def start_firmware_update(
 
 
 def cancel_firmware_update(
-    fw_update: FirmwareUpdate, reason: str = "Cancelled by user", *, cancelled_by=None
+    fw_update: FirmwareUpdate,
+    reason: str = "Cancelled by user",
+    *,
+    cancelled_by=None,
+    actor: Actor | None = None,
 ) -> FirmwareUpdate:
-    """Cancel an active FirmwareUpdate server-side and abort pending operations."""
+    """Cancel an active FirmwareUpdate, its pending operations, and the download on the device."""
     with transaction.atomic():
         fw_update = (
             FirmwareUpdate.objects.select_for_update(of=("self",))
@@ -260,12 +361,15 @@ def cancel_firmware_update(
         if not fw_update.is_active:
             return fw_update
 
+        abort_download = _device_may_have_uri(fw_update)
         fw_update.status = FirmwareUpdate.Status.CANCELLED
         fw_update.failure_reason = reason
         fw_update.completed_at = timezone.now()
         fw_update.cancelled_by = cancelled_by
         fw_update.save(update_fields=[*_TERMINAL_UPDATE_FIELDS, "cancelled_by"])
         abort_pending_operations(fw_update)
+        if abort_download:
+            _queue_abort_write(fw_update, actor or Actor())
 
     _audit_on_commit(
         "fota.cancelled",
@@ -459,6 +563,18 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
     result_val = _parse_int(resources_by_id.get(5), _VALID_RESULTS, "5/0/5", endpoint)
 
     if state_val is None and result_val is None:
+        return fw_update
+
+    if (
+        fw_update.status == FirmwareUpdate.Status.PENDING
+        and _open_abort_writes(endpoint.pk).exists()
+    ):
+        log.debug(
+            "fota.stale_report_ignored",
+            f"Ignoring Object 5 report of {endpoint} until the previous download is aborted",
+            device_id=endpoint.endpoint,
+            fota_id=fw_update.id,
+        )
         return fw_update
 
     before = (

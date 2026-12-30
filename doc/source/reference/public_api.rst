@@ -143,7 +143,8 @@ optional.
    * - ``GET /api/v1/endpoints/{name}/updates/{id}/``
      - One FOTA update.
    * - ``POST /api/v1/endpoints/{name}/updates/{id}/cancel/``
-     - Cancel an active FOTA update and abort its pending operations.
+     - Cancel an active FOTA update, its pending operations, and a download in
+       progress on the device (see :ref:`lwm2m-fota-failures`).
 
 ``from`` (inclusive) and ``to`` (exclusive) take ISO 8601 date-times; a
 value without a time zone is UTC. Fleet rollouts and site or user management
@@ -246,8 +247,9 @@ next registration, registration update, or LwM2M Send (see
 ``actor`` names who queued the operation: ``user:<name>``, ``token:<prefix>``,
 or ``system``. For a user, ``actor_role`` gives the role at that time
 (``viewer``, ``operator``, ``admin``, or ``superuser``); else it is ``null``.
-FOTA operations have the actor of their firmware update. ``confirmed_at`` is
-the time the device accepted the operation.
+FOTA operations have the actor of their firmware update; the empty ``5/0/1``
+write that aborts a cancelled update has the actor who cancelled it.
+``confirmed_at`` is the time the device accepted the operation.
 
 Observations
 ------------

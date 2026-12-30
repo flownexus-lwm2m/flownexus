@@ -138,8 +138,8 @@ which makes Leshan observe the wanted paths (see :ref:`ref-observe-reconcile`).
 
 If a worker crashes mid-request, ``process_pending_operations`` recovers rows
 stuck in ``SENDING`` longer than ``STALE_SENDING_SECONDS`` (35 s) using the
-same rules: ``AMBIGUOUS`` for execute commands and Firmware Over-the-Air (FOTA)
-``5/0/1`` writes, ``FAILED`` at 3 attempts, or ``QUEUED`` otherwise.
+same rules: ``AMBIGUOUS`` for execute commands and non-empty Firmware
+Over-the-Air (FOTA) ``5/0/1`` writes, ``FAILED`` at 3 attempts, or ``QUEUED`` otherwise.
 
 .. _dev-live-updates:
 

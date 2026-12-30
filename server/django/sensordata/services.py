@@ -1130,7 +1130,10 @@ def cancel_update(principal: Principal, name: str, update_id: int) -> FirmwareUp
     by = principal.user.get_username() if principal.user else principal.actor
     with log_context(actor=principal.actor):
         update = cancel_firmware_update(
-            update, reason=f"Cancelled by {by}", cancelled_by=principal.user
+            update,
+            reason=f"Cancelled by {by}",
+            cancelled_by=principal.user,
+            actor=principal.actor_for(endpoint),
         )
     # The update can end between the check above and the cancel, which then changes nothing.
     if update.status != FirmwareUpdate.Status.CANCELLED:

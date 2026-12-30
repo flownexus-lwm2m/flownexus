@@ -148,9 +148,9 @@ class MockLeshanHandler(http.server.BaseHTTPRequestHandler):
                             self.send_response(500)
                             self.end_headers()
                             return
-                        threading.Thread(
-                            target=mock_backend.process_fota, args=(endpoint, uri)
-                        ).start()
+                        target = mock_backend.process_fota if uri else mock_backend.abort_fota
+                        args = (endpoint, uri) if uri else (endpoint,)
+                        threading.Thread(target=target, args=args).start()
                         return
         except Exception as e:
             print(f"Error in MockLeshanHandler PUT: {e}")
@@ -349,9 +349,18 @@ class MockBackend:
         if "/5/0" in self.observed.get(endpoint, set()):
             self._notify(endpoint, "/5/0")
 
+    def abort_fota(self, endpoint):
+        logger.info(f"Aborting FOTA download for {endpoint}")
+        self.fota_states.setdefault(endpoint, {})["download"] = None
+        self.report_fota_state(endpoint, 0)  # IDLE
+
     def process_fota(self, endpoint, uri):
         logger.info(f"Processing FOTA for {endpoint} with URI: {uri}")
+        info = self.fota_states.setdefault(endpoint, {})
+        download = info["download"] = object()
         time.sleep(11)
+        if info["download"] is not download:
+            return
         self.report_fota_state(endpoint, 1)  # DOWNLOADING
 
         # Verify download
@@ -388,6 +397,8 @@ class MockBackend:
             return
 
         time.sleep(11)
+        if info["download"] is not download:
+            return
         self.report_fota_state(endpoint, 2)  # DOWNLOADED
 
     def execute_fota(self, endpoint):

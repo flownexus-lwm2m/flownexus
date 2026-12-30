@@ -24,6 +24,8 @@ from core.logging import get_logger, get_request_id, log_context
 from .fota import (
     fail_timed_out_update,
     fota_deadline_seconds,
+    is_abort_write,
+    is_held_back,
     on_operation_confirmed,
     on_operation_failed,
     rebooted_since_execute,
@@ -111,6 +113,13 @@ def _leshan_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
 
 @shared_task
 def send_operation(endpointOperation_id: int) -> None:
+    if is_held_back(endpointOperation_id):
+        log.debug(
+            "command.held_back",
+            f"Operation {endpointOperation_id} waits for an earlier 5/0/1 write",
+            operation_id=endpointOperation_id,
+        )
+        return
     now = timezone.now()
     claimed = EndpointOperation.objects.filter(
         id=endpointOperation_id,
@@ -224,7 +233,7 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
         )
         e_ops.status = e_ops.Status.QUEUED
     elif (status_code == 504 or timed_out) and (
-        is_execute or _is_fota_package_uri_write(resource_type)
+        is_execute or (_is_fota_package_uri_write(resource_type) and not is_abort_write(e_ops))
     ):
         # Ambiguous timeout: device may have already received/applied the command.
         # Never blindly retry Execute or FOTA 5/0/1; mark AMBIGUOUS and reconcile via /5.
@@ -294,6 +303,8 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
 
     if should_reconcile_object5:
         read_firmware_object.delay(ep)
+    if is_abort_write(e_ops) and e_ops.status != EndpointOperation.Status.QUEUED:
+        reconcile_observations.delay(ep)  # sends the Package URI of a new update
 
 
 REACHABILITY_SWEEP_OVERLAP_SECONDS = 5.0
@@ -530,7 +541,7 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
         rt = op.resource_type
         new_counter = op.transmit_counter + 1
         resource_path = f"{rt.object_id}/{op.instance_id}/{rt.resource_id}"
-        if rt.data_type == "NONE" or _is_fota_package_uri_write(rt):
+        if rt.data_type == "NONE" or (_is_fota_package_uri_write(rt) and not is_abort_write(op)):
             new_status = EndpointOperation.Status.AMBIGUOUS
         elif new_counter >= MAX_ATTEMPTS:
             new_status = EndpointOperation.Status.FAILED

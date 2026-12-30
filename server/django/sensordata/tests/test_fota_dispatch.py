@@ -15,6 +15,7 @@ from django.core.management import call_command
 from django.urls import reverse
 from django.utils import timezone
 
+from sensordata.actors import Actor
 from sensordata.factories import (
     EndpointFactory,
     FirmwareFactory,
@@ -23,6 +24,8 @@ from sensordata.factories import (
     UserFactory,
 )
 from sensordata.fota import (
+    URI_WRITE_MAX_SECONDS,
+    cancel_firmware_update,
     on_object5_report,
     on_operation_confirmed,
     reconcile_object5_from_read,
@@ -86,6 +89,151 @@ def _login_site_admin(client, site, username: str):
     SiteMembershipFactory(user=user, site=site, role=SiteMembership.Role.ADMIN)
     client.force_login(user)
     return user
+
+
+def _abort_writes(ep):
+    return EndpointOperation.objects.filter(
+        endpoint=ep, resource_type__object_id=5, resource_type__resource_id=1, str_value=""
+    )
+
+
+@pytest.mark.django_db
+class TestCancelAbortsDownload:
+    @pytest.fixture(autouse=True)
+    def load_resource_types(self):
+        call_command("sync_lwm2m_models")
+
+    @pytest.fixture
+    def ep(self):
+        return EndpointFactory(endpoint="urn:fota:abort", binding_mode="UQ", registered=True)
+
+    def update_in(self, ep, status, *, write=None, execute=None) -> FirmwareUpdate:
+        fw_update = start_firmware_update(ep, FirmwareFactory(version="v1.0.0"))
+        if write:
+            EndpointOperation.objects.filter(pk=fw_update.send_uri_operation_id).update(**write)
+        if status != "PENDING":
+            on_operation_confirmed(fw_update.send_uri_operation)
+            if status != "URI_SENT":
+                on_object5_report(ep, {3: "1" if status == "DOWNLOADING" else "2"})
+        fw_update.refresh_from_db()
+        if execute:
+            EndpointOperation.objects.filter(pk=fw_update.execute_operation_id).update(**execute)
+        FirmwareUpdate.objects.filter(pk=fw_update.pk).update(status=status)
+        fw_update.refresh_from_db()
+        return fw_update
+
+    @pytest.mark.parametrize(
+        ("status", "write", "execute", "aborts"),
+        [
+            ("PENDING", {}, {}, False),
+            ("PENDING", {"last_attempt": timezone.now()}, {}, False),  # deferred with 404 or 503
+            ("PENDING", {"transmit_counter": 1}, {}, True),
+            ("PENDING", {"status": "SENDING"}, {}, True),
+            ("PENDING", {"status": "AMBIGUOUS"}, {}, True),
+            ("URI_SENT", {}, {}, True),
+            ("DOWNLOADING", {}, {}, True),
+            ("DOWNLOADED", {}, {}, True),
+            ("DOWNLOADED", {}, {"status": "SENDING"}, False),
+            ("DOWNLOADED", {}, {"status": "AMBIGUOUS"}, False),
+            ("UPDATING", {}, {}, False),
+            ("VERIFYING", {}, {}, False),
+        ],
+    )
+    def test_abort_write_depends_on_what_the_device_received(
+        self, ep, status, write, execute, aborts
+    ):
+        fw_update = self.update_in(ep, status, write=write, execute=execute)
+        user = UserFactory()
+        cancel_firmware_update(fw_update, actor=Actor(user=user, label="user:op"))
+
+        assert _abort_writes(ep).count() == aborts
+        for op in _abort_writes(ep):
+            assert op.status == EndpointOperation.Status.QUEUED
+            assert (op.actor, op.created_by) == ("user:op", user)
+
+    def test_abort_write_waits_for_a_uri_write_in_flight(
+        self, ep, django_capture_on_commit_callbacks
+    ):
+        fw_update = self.update_in(
+            ep, "PENDING", write={"status": "SENDING", "last_attempt": timezone.now()}
+        )
+        with (
+            patch("sensordata.tasks.reconcile_observations.delay"),
+            patch("sensordata.tasks.send_operation.apply_async") as later,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            cancel_firmware_update(fw_update)
+        abort = _abort_writes(ep).get()
+        later.assert_called_once_with((abort.pk,), countdown=URI_WRITE_MAX_SECONDS)
+
+        with patch("sensordata.tasks.requests.put") as put:
+            put.return_value.status_code = 200
+            send_operation(abort.pk)
+            put.assert_not_called()
+            EndpointOperation.objects.filter(pk=fw_update.send_uri_operation_id).update(
+                last_attempt=timezone.now() - timedelta(seconds=URI_WRITE_MAX_SECONDS)
+            )
+            with patch("sensordata.tasks.reconcile_observations.delay"):
+                send_operation(abort.pk)
+            assert put.call_args.kwargs["json"]["value"] == ""
+
+    @pytest.mark.parametrize("abort_status", [200, 502])
+    def test_new_update_waits_for_the_abort_write(self, ep, abort_status):
+        cancel_firmware_update(self.update_in(ep, "DOWNLOADED"))
+        abort = _abort_writes(ep).get()
+        new = start_firmware_update(ep, FirmwareFactory(version="v2.0.0"))
+
+        with (
+            patch("sensordata.tasks.requests.put") as put,
+            patch("sensordata.tasks.reconcile_observations.delay") as reconcile,
+        ):
+            send_operation(new.send_uri_operation_id)
+            put.assert_not_called()
+
+            # The device still holds the cancelled image
+            on_object5_report(ep, {3: "2", 5: "0"})
+            reconcile_object5_from_read(ep, {3: "2", 5: "0"})
+            new.refresh_from_db()
+            assert new.status == FirmwareUpdate.Status.PENDING
+            assert new.execute_operation is None
+
+            put.return_value.status_code = abort_status
+            put.return_value.json.return_value = {"code": "4.05"}
+            send_operation(abort.pk)
+            reconcile.assert_called_once_with(ep.endpoint)
+
+            put.return_value.status_code = 200
+            send_operation(new.send_uri_operation_id)
+        values = [call.kwargs["json"]["value"] for call in put.call_args_list]
+        assert values == ["", new.firmware.get_package_uri()]
+        new.refresh_from_db()
+        assert new.status == FirmwareUpdate.Status.URI_SENT
+
+    def test_abort_write_timeouts_end_in_failed(self, ep):
+        cancel_firmware_update(self.update_in(ep, "DOWNLOADING"))
+        abort = _abort_writes(ep).get()
+        seen = []
+        with (
+            patch("sensordata.tasks.requests.put", side_effect=req_lib.Timeout),
+            patch("sensordata.tasks.reconcile_observations.delay") as reconcile,
+        ):
+            for _ in range(3):
+                reconcile.assert_not_called()
+                send_operation(abort.pk)
+                abort.refresh_from_db()
+                seen.append(abort.status)
+            reconcile.assert_called_once_with(ep.endpoint)
+        assert seen == ["QUEUED", "QUEUED", "FAILED"]
+
+    def test_abort_write_of_a_crashed_worker_is_sent_again(self, ep):
+        cancel_firmware_update(self.update_in(ep, "DOWNLOADING"))
+        _abort_writes(ep).update(
+            status="SENDING",
+            last_attempt=timezone.now() - timedelta(seconds=STALE_SENDING_SECONDS + 1),
+        )
+        with patch("sensordata.tasks.send_operation.delay") as send:
+            process_pending_operations(ep.endpoint)
+        send.assert_called_once_with(_abort_writes(ep).get().pk)
 
 
 @pytest.mark.django_db

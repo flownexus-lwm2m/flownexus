@@ -221,6 +221,7 @@ class FirmwareUpdateAdmin(admin.ModelAdmin):
                 fw_update,
                 reason=f"Cancelled by {request.user.username}",
                 cancelled_by=request.user,
+                actor=Actor.for_user(request.user, fw_update.endpoint.site_id),
             )
             cancelled += 1
         self.message_user(request, f"Cancelled {cancelled} active firmware update(s).")

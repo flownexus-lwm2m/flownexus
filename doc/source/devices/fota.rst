@@ -180,7 +180,21 @@ device history.
 
 An operator can cancel an active update at any time. Cancellation sets status
 to ``CANCELLED`` and aborts pending server commands without altering device
-history.
+history. What happens on the device depends on the status:
+
+- ``URI_SENT``, ``DOWNLOADING``, or ``DOWNLOADED`` before ``5/0/2`` is sent:
+  the server queues a write of an empty string to ``5/0/1``. It aborts the
+  download, discards the image, and resets the device to ``5/0/3=0``. A sleeping
+  device gets the write at its next contact.
+- ``PENDING``: the server queues this write only if the device may already have
+  received the Package URI, for example after a timeout.
+- ``UPDATING`` or ``VERIFYING``, or once ``5/0/2`` is sent: the server sends
+  nothing. The device can still install the image.
+
+A new update can start at once, but its Package URI waits until the empty write
+is confirmed or has failed. Until then, Object 5 reports do not count for the new
+update. The server retries the empty write at the next contact and gives up after
+3 failed attempts. The result does not change the status of either update.
 
 To recover from dropped device reports and sleeping Queue Mode links, flownexus
 combines three server-side safeguards:

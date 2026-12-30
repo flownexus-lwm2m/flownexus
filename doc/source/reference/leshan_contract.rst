@@ -473,6 +473,8 @@ if the operation is still ``SENDING`` (preserving mid-flight cancellations):
      - No blind retry; increments ``transmit_counter``. For Object 5, Django
        reads ``GET /api/clients/{ep}/5`` (immediately and on reconnect) and
        re-queues only if device state proves the command did not take effect.
+       The empty ``5/0/1`` write that aborts a cancelled update can be repeated
+       and follows the next row instead (see :ref:`lwm2m-fota-failures`).
    * - Any other ``5xx`` or connection error
      - ``QUEUED`` or ``FAILED``
      - Increments ``transmit_counter``; re-queues while below 3 attempts, then
@@ -481,7 +483,8 @@ if the operation is still ``SENDING`` (preserving mid-flight cancellations):
 Operations stuck in ``SENDING`` longer than ``STALE_SENDING_SECONDS`` (35 s,
 ``DEVICE_TIMEOUT + 30``) after a worker crash are recovered on the next
 ``process_pending_operations`` run using the same rules: ``AMBIGUOUS`` for
-execute or ``5/0/1``, ``FAILED`` at 3 attempts, or ``QUEUED`` otherwise.
+execute or a non-empty ``5/0/1``, ``FAILED`` at 3 attempts, or ``QUEUED``
+otherwise.
 
 .. _ref-observe-reconcile:
 
