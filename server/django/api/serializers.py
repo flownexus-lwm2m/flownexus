@@ -289,7 +289,11 @@ class FirmwareUpdateSerializer(serializers.Serializer):
     send_uri_operation_id = serializers.IntegerField(allow_null=True)
     execute_operation_id = serializers.IntegerField(allow_null=True)
     created_at = serializers.DateTimeField(source="timestamp_created")
-    updated_at = serializers.DateTimeField(source="timestamp_updated")
+    updated_at = serializers.DateTimeField(
+        source="timestamp_updated",
+        help_text="Last change to status, state, result, or execute operation; unchanged by "
+        "repeated identical Object 5 reports",
+    )
     completed_at = serializers.DateTimeField(allow_null=True)
     actor = serializers.SerializerMethodField(
         help_text="Who started the update: user:<name>, token:<prefix>, or system"

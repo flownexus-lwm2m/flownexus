@@ -137,7 +137,10 @@ optional.
    * - ``GET /api/v1/endpoints/{name}/updates/``
      - FOTA updates of the endpoint, newest first. Optional ``status``
        (``active``, ``succeeded``, ``failed``, ``cancelled``, or an individual
-       state such as ``pending`` or ``downloading``).
+       state such as ``pending`` or ``downloading``). ``updated_at`` advances
+       only when update state or result fields change, so repeated identical
+       Object 5 reports do not reset inactivity deadlines (see
+       :ref:`lwm2m-fota-failures`).
    * - ``POST /api/v1/endpoints/{name}/updates/``
      - Start a FOTA update: ``{"version": "v1.0.1"}``. Returns ``202``.
    * - ``GET /api/v1/endpoints/{name}/updates/{id}/``

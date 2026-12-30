@@ -171,8 +171,11 @@ cases:
   while status is ``DOWNLOADED`` before ``5/0/2`` is sent.
 - The device reports a mismatched ``3/0/3`` version on a ``/3`` read while
   ``UPDATING`` or reverts to another version while ``VERIFYING``. If a device
-  reports its pre-update version after ``SUCCEEDED``, flownexus logs a
-  ``fota.reverted_after_success`` warning and audit event.
+  rolls back before flownexus reads the target version from ``3/0/3``, the
+  update never enters ``VERIFYING`` and reports the Object 5 ``UPDATE FAILED``
+  result instead of a rollback reason. If a device reports its pre-update
+  version after ``SUCCEEDED``, flownexus logs a ``fota.reverted_after_success``
+  warning and audit event.
 - A FOTA command fails, or an active status exceeds its inactivity deadline.
 
 When no update is active, the server still records valid Object 5 reports in
@@ -212,13 +215,18 @@ combines three server-side safeguards:
   ``FLOWNEXUS_QUEUE_MODE_AWAKE_SECONDS`` identically in Django and Leshan (see
   :ref:`ref-config-env`) to match the fleet's receive window.
 - **Inactivity deadlines:** A periodic Celery beat task
-  (``sweep_fota_deadlines``) enforces per-status deadlines without progress:
+  (``sweep_fota_deadlines``, every ``FLOWNEXUS_FOTA_DEADLINE_SWEEP_SECONDS``,
+  default 60 s) enforces per-status deadlines measured from ``updated_at``:
   ``15 min`` for ``URI_SENT``, ``1 h`` for ``DOWNLOADING``, ``DOWNLOADED``, and
   ``UPDATING``, and ``24 h`` for ``VERIFYING`` (``PENDING`` has no deadline).
-  For Queue Mode devices, each deadline is at least ``2 × lifetime`` so
-  long-sleep devices get wake-ups for reconciliation first. At expiry, the
-  server performs a final ``/5`` or ``/3`` read and marks the update ``FAILED``
-  if it does not advance.
+  Each timeout is configurable via ``FLOWNEXUS_FOTA_TIMEOUT_*_SECONDS`` (see
+  :ref:`ref-config-env`). ``updated_at`` advances only when the update status,
+  Object 5 state, Object 5 result, or linked execute operation changes, so
+  repeated identical ``5/0/3=1`` reports during a stalled download do not reset
+  the deadline. For Queue Mode devices, each deadline is at least
+  ``2 × lifetime`` so long-sleep devices get wake-ups for reconciliation first.
+  At expiry, the server performs a final ``/5`` or ``/3`` read and marks the
+  update ``FAILED`` if the status does not advance.
 
 Command errors and timeouts during FOTA follow :ref:`ref-command-mapping`:
 offline or sleeping devices keep ``5/0/1`` and ``5/0/2`` queued without burning

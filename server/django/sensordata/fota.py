@@ -672,17 +672,30 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
         else:
             fw_update.result = result_val
             label = FirmwareUpdate.Result(result_val).label
+            if fw_update.status == FirmwareUpdate.Status.VERIFYING:
+                expected = normalize_version(fw_update.firmware.version)
+                prior_raw = _pre_update_version(endpoint, fw_update)
+                prior = normalize_version(prior_raw) if prior_raw else ""
+                if prior and prior != expected:
+                    reason = (
+                        f"Firmware rollback from '{expected}' (previous version '{prior}') "
+                        f"during verification: device reported update result {result_val} "
+                        f"({label})"
+                    )
+                else:
+                    reason = (
+                        f"Firmware rollback from '{expected}' during verification: "
+                        f"device reported update result {result_val} ({label})"
+                    )
+            else:
+                reason = f"Device reported update result {result_val} ({label})"
             upd_log.error(
                 "fota.device_result_error",
                 f"FOTA Failed (5/0/5={result_val} {label}) for {endpoint.endpoint} "
                 f"(update {fw_update.id})",
                 result_code=result_val,
             )
-            _mark_failed(
-                fw_update,
-                f"Device reported update result {result_val} ({label})",
-                result_code=result_val,
-            )
+            _mark_failed(fw_update, reason, result_code=result_val)
 
     # 2. Process State (5/0/3) if update is still active.
     if fw_update.is_active and state_val is not None:
@@ -788,6 +801,23 @@ def on_object5_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> Fi
     return fw_update
 
 
+def _pre_update_version(endpoint: Endpoint, fw_update: FirmwareUpdate) -> str | None:
+    """Return the latest 3/0/3 reported at or before the update started, if any."""
+    return (
+        Resource.objects.filter(
+            endpoint=endpoint,
+            resource_type__object_id=3,
+            resource_type__resource_id=3,
+            instance_id=0,
+            resource_instance_id=-1,
+            timestamp_created__lte=fw_update.timestamp_created,
+        )
+        .order_by("-timestamp_created")
+        .values_list("str_value", flat=True)
+        .first()
+    )
+
+
 def _check_post_success_revert(endpoint: Endpoint, version: str) -> None:
     """Warn when a device reports its pre-update version after a SUCCEEDED update."""
     latest_update = (
@@ -804,19 +834,7 @@ def _check_post_success_revert(endpoint: Endpoint, version: str) -> None:
     if reported == expected:
         return
 
-    previous_version = (
-        Resource.objects.filter(
-            endpoint=endpoint,
-            resource_type__object_id=3,
-            resource_type__resource_id=3,
-            instance_id=0,
-            resource_instance_id=-1,
-            timestamp_created__lte=latest_update.timestamp_created,
-        )
-        .order_by("-timestamp_created")
-        .values_list("str_value", flat=True)
-        .first()
-    )
+    previous_version = _pre_update_version(endpoint, latest_update)
     if not previous_version or normalize_version(previous_version) != reported:
         return
 
@@ -899,10 +917,17 @@ def on_device_firmware_version(
                 expected_version=expected,
                 reported_version=reported,
             )
-            _mark_failed(
-                fw_update,
-                f"Device reverted to '{reported}' before confirmation (expected '{expected}')",
+            reason = (
+                f"Firmware rollback: device booted '{expected}' and reverted to "
+                f"'{reported}' before confirmation"
             )
+            if fw_update.result not in (
+                FirmwareUpdate.Result.RESULT_DEFAULT,
+                FirmwareUpdate.Result.RESULT_SUCCESS,
+            ):
+                label = fw_update.get_result_display()
+                reason = f"{reason} (update result {fw_update.result} {label})"
+            _mark_failed(fw_update, reason)
         elif not rebooted:
             upd_log.info(
                 "fota.version_before_reboot",

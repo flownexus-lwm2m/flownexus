@@ -249,6 +249,29 @@ class TestFotaDeadlinesF1:
         fw_update.refresh_from_db()
         assert fw_update.timestamp_updated == stale_ts
 
+    @patch("sensordata.tasks.requests.get")
+    def test_stalled_downloading_past_deadline_fails_even_when_device_answers_downloading(
+        self, mock_get, settings
+    ):
+        settings.FOTA_TIMEOUT_DOWNLOADING_SECONDS = 60
+        ep = EndpointFactory(endpoint="urn:f1:stall-dl", binding_mode="U")
+        fw_update = _advance(ep, "v1.5.1", FirmwareUpdate.Status.DOWNLOADING)
+        FirmwareUpdate.objects.filter(pk=fw_update.pk).update(
+            timestamp_updated=timezone.now() - timedelta(seconds=120)
+        )
+
+        # Device is reachable, but GET /5 confirms it is still stalled in state=1 (DOWNLOADING).
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json.return_value = _obj5_response(state=1, result=0)
+
+        assert sweep_fota_deadlines() == 1
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.FAILED
+        assert (
+            fw_update.failure_reason == "Update timed out in DOWNLOADING after 60s without progress"
+        )
+        assert fw_update.completed_at is not None
+
 
 @pytest.mark.django_db(transaction=True)
 class TestFotaReconciliationAndDispatchF2F3F4:
@@ -424,7 +447,32 @@ class TestFotaVerificationAndAwakeF5F7:
         on_device_firmware_version(ep, "v3.0.0", from_registration_read=True)
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.FAILED
+        assert "rollback" in fw_update.failure_reason.lower()
         assert "reverted" in fw_update.failure_reason.lower()
+        assert "3.1.0" in fw_update.failure_reason
+        assert "3.0.0" in fw_update.failure_reason
+        assert fw_update.completed_at is not None
+
+    def test_f5_object5_error_during_verifying_records_rollback_failure_reason(self):
+        ep = EndpointFactory(endpoint="urn:f5:rollback-obj5-verifying")
+        fw_rt = ResourceType.objects.get(object_id=3, resource_id=3)
+        Resource.objects.create(
+            endpoint=ep,
+            resource_type=fw_rt,
+            str_value="1.0.0",
+            timestamp_created=timezone.now() - timedelta(minutes=5),
+        )
+        fw_update = _advance(ep, "2.0.0", FirmwareUpdate.Status.VERIFYING)
+
+        on_object5_report(ep, {3: "0", 5: "8"})
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.FAILED
+        assert fw_update.result == FirmwareUpdate.Result.RESULT_UPDATE_FAILED
+        assert "rollback" in fw_update.failure_reason.lower()
+        assert "2.0.0" in fw_update.failure_reason
+        assert "1.0.0" in fw_update.failure_reason
+        assert "8" in fw_update.failure_reason
+        assert "UPDATE FAILED" in fw_update.failure_reason
         assert fw_update.completed_at is not None
 
     @patch("sensordata.fota.log_audit")
