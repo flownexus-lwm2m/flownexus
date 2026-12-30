@@ -20,9 +20,11 @@ from devtools.fleet_eval.compare import (
 from devtools.fleet_eval.run_scenario import (
     _trigger_fota_for_registered,
     default_duration_for,
+    export_flownexus_snapshot,
     make_neutral_run_id,
     resolve_scenario_control_addr,
     resolve_scenario_log_dir,
+    scenario_expects_faults,
 )
 
 
@@ -369,6 +371,15 @@ def test_partial_cohort_and_dynamic_fw_versions(tmp_path: Path) -> None:
                 "detail": {"fault_ids": ["eval-faulty-fw-spikes"], "tick": 3},
             },
             {
+                "ts": "2026-12-28T14:01:35Z",
+                "run_id": "r1",
+                "seed": 1004,
+                "endpoint": "eval-05",
+                "category": "fault",
+                "phase": "observed",
+                "detail": {"fault_ids": ["eval-faulty-fw-spikes"], "tick": 4},
+            },
+            {
                 "ts": "2026-12-28T14:02:00Z",
                 "run_id": "r1",
                 "seed": 1004,
@@ -616,3 +627,380 @@ def test_trigger_fota_scopes_to_simulation_endpoints_and_checks_upload() -> None
             sim_endpoints={"eval-01"},
             session=FakeSession(fw_get_status=404, fw_post_status=400),  # type: ignore[arg-type]
         )
+
+
+def test_zero_impact_intervals_classified_as_unobserved_across_fault_types(tmp_path: Path) -> None:
+    events = _write_jsonl(
+        tmp_path / "events.jsonl",
+        [
+            # Probabilistic spikes: eval-01 fires once, eval-02 never fires -> eval-02 unobserved
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-spikes",
+                    "kind": {"type": "spikes", "path": "3303/0/5700"},
+                    "matched_endpoints": ["eval-01", "eval-02"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:15Z",
+                "run_id": "r1",
+                "seed": 1,
+                "endpoint": "eval-01",
+                "category": "fault",
+                "phase": "observed",
+                "detail": {"fault_ids": ["f-spikes"], "tick": 1},
+            },
+            # sensor_drift, stuck_value, missed_wakeup, source_port_change with 0 observed events
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-drift",
+                    "kind": {"type": "sensor_drift"},
+                    "matched_endpoints": ["eval-03"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-stuck",
+                    "kind": {"type": "stuck_value"},
+                    "matched_endpoints": ["eval-04"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-wakeup",
+                    "kind": {"type": "missed_wakeup"},
+                    "matched_endpoints": ["eval-05"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-port",
+                    "kind": {"type": "source_port_change"},
+                    "matched_endpoints": ["eval-06"],
+                },
+            },
+            # crash_loop: eval-07 gets an injected crash observed event, eval-08 does not
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-crash",
+                    "kind": {"type": "crash_loop"},
+                    "matched_endpoints": ["eval-07", "eval-08"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:25Z",
+                "run_id": "r1",
+                "seed": 1,
+                "endpoint": "eval-07",
+                "category": "crash",
+                "phase": "observed",
+                "detail": {"injected": True, "fault_id": "f-crash", "total_crashes": 1},
+            },
+            # packet_loss & latency: cleared with 0 drops/delays on eval-09, >0 on eval-10
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-loss",
+                    "kind": {"type": "packet_loss"},
+                    "matched_endpoints": ["eval-09", "eval-10"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:01:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "cleared",
+                "detail": {
+                    "id": "f-loss",
+                    "kind": {"type": "packet_loss"},
+                    "reason": "expired",
+                    "dropped_packets": {"eval-10": 4},
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-lat",
+                    "kind": {"type": "latency"},
+                    "matched_endpoints": ["eval-09"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:01:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "cleared",
+                "detail": {
+                    "id": "f-lat",
+                    "kind": {"type": "latency"},
+                    "reason": "expired",
+                },
+            },
+        ],
+    )
+    report = _write_report(
+        tmp_path / "report.json",
+        [
+            {
+                "endpoint": "eval-01",
+                "fault_type": "spikes",
+                "start_utc": "2026-12-28T14:00:15Z",
+                "evidence": "Spike observed.",
+            },
+            {
+                "endpoint": "eval-07",
+                "fault_type": "crash_loop",
+                "start_utc": "2026-12-28T14:00:25Z",
+                "evidence": "Repeated re-registrations.",
+            },
+            {
+                "endpoint": "eval-10",
+                "fault_type": "packet_loss",
+                "start_utc": "2026-12-28T14:00:10Z",
+                "evidence": "Missing telemetry ticks.",
+            },
+        ],
+    )
+
+    result = score(load_ground_truth(events), load_agent_report(report)[1])
+
+    assert result["summary"]["ground_truth_count"] == 3
+    assert result["summary"]["detected"] == 3
+    assert result["summary"]["missed"] == 0
+    assert result["summary"]["unobserved"] == 8
+    assert result["summary"]["precision"] == 1.0
+    assert result["summary"]["recall"] == 1.0
+    unobserved_pairs = {(row["fault_id"], row["endpoint"]) for row in result["unobserved"]}
+    assert unobserved_pairs == {
+        ("f-spikes", "eval-02"),
+        ("f-drift", "eval-03"),
+        ("f-stuck", "eval-04"),
+        ("f-wakeup", "eval-05"),
+        ("f-port", "eval-06"),
+        ("f-crash", "eval-08"),
+        ("f-loss", "eval-09"),
+        ("f-lat", "eval-09"),
+    }
+
+
+def test_trigger_fota_waits_for_all_sim_endpoints_and_falls_back_on_timeout(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class FakeResponse:
+        def __init__(self, status_code: int, body: object = None, text: str = "") -> None:
+            self.status_code = status_code
+            self._body = body
+            self.text = text
+            self.ok = 200 <= status_code < 300
+
+        def json(self) -> object:
+            return self._body
+
+    class ProgressiveSession:
+        def __init__(self, responses: list[list[dict]]) -> None:
+            self._responses = responses
+            self.polls = 0
+            self.posted: list[str] = []
+
+        def get(self, url: str, params=None, timeout=10) -> FakeResponse:
+            if "/api/v1/firmware/2.0.0/" in url:
+                return FakeResponse(200)
+            if "/api/v1/endpoints/" in url:
+                idx = min(self.polls, len(self._responses) - 1)
+                self.polls += 1
+                return FakeResponse(200, {"results": self._responses[idx], "next": None})
+            return FakeResponse(404)
+
+        def post(self, url: str, data=None, files=None, json=None, timeout=10) -> FakeResponse:
+            self.posted.append(url)
+            return FakeResponse(202, {"id": len(self.posted)})
+
+    # Case 1: Waits across polls until ALL sim_endpoints are registered.
+    session = ProgressiveSession(
+        [
+            [{"name": "eval-01", "registered": True}],
+            [
+                {"name": "eval-01", "registered": True},
+                {"name": "eval-02", "registered": True},
+            ],
+        ]
+    )
+    triggered = _trigger_fota_for_registered(
+        "http://127.0.0.1:8000",
+        "tok",
+        "2.0.0",
+        sim_endpoints={"eval-01", "eval-02"},
+        wait_timeout=2.0,
+        poll_interval=0.01,
+        session=session,  # type: ignore[arg-type]
+    )
+    assert triggered == 2
+    assert session.polls == 2
+    assert session.posted == [
+        "http://127.0.0.1:8000/api/v1/endpoints/eval-01/updates/",
+        "http://127.0.0.1:8000/api/v1/endpoints/eval-02/updates/",
+    ]
+
+    # Case 2: On timeout, warns and triggers on the registered subset.
+    partial_session = ProgressiveSession([[{"name": "eval-01", "registered": True}]])
+    triggered = _trigger_fota_for_registered(
+        "http://127.0.0.1:8000",
+        "tok",
+        "2.0.0",
+        sim_endpoints={"eval-01", "eval-02"},
+        wait_timeout=0.02,
+        poll_interval=0.01,
+        session=partial_session,  # type: ignore[arg-type]
+    )
+    assert triggered == 1
+    assert partial_session.posted == ["http://127.0.0.1:8000/api/v1/endpoints/eval-01/updates/"]
+    assert "missing: eval-02" in capsys.readouterr().err
+
+
+def test_scenario_expects_faults_and_snapshot_includes_firmware_and_observations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    no_faults = tmp_path / "clean_custom.yaml"
+    no_faults.write_text("seed: 1\n", encoding="utf-8")
+    assert scenario_expects_faults(no_faults) is False
+
+    empty_faults = tmp_path / "empty_faults.yaml"
+    empty_faults.write_text("seed: 1\nfaults: []\n", encoding="utf-8")
+    assert scenario_expects_faults(empty_faults) is False
+
+    with_faults = tmp_path / "with_faults.yaml"
+    with_faults.write_text("seed: 1\nfaults:\n  - id: f1\n    type: blackout\n", encoding="utf-8")
+    assert scenario_expects_faults(with_faults) is True
+
+    class FakeResponse:
+        def __init__(self, body: object) -> None:
+            self.status_code = 200
+            self.ok = True
+            self._body = body
+            self.text = json.dumps(body)
+
+        def json(self) -> object:
+            return self._body
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.headers: dict[str, str] = {}
+            self.urls: list[str] = []
+
+        def get(self, url: str, params=None, timeout=10) -> FakeResponse:
+            self.urls.append(url)
+            if url.endswith("/api/v1/firmware/"):
+                assert params is None, "/api/v1/firmware/ does not accept pagination query params"
+                return FakeResponse([{"version": "2.0.0"}])
+            if url.endswith("/api/v1/endpoints/"):
+                return FakeResponse({"results": [{"name": "eval-01"}], "next": None})
+            if url.endswith("/observations/"):
+                return FakeResponse({"results": [{"id": 1, "path": "/3303/0/5700"}], "next": None})
+            if url.endswith("/values/"):
+                return FakeResponse([])
+            return FakeResponse({"results": [], "next": None})
+
+    fake = FakeSession()
+    monkeypatch.setattr("devtools.fleet_eval.run_scenario.requests.Session", lambda: fake)
+    snapshot = export_flownexus_snapshot("http://127.0.0.1:8000", "tok")
+
+    assert snapshot["firmware"] == [{"version": "2.0.0"}]
+    assert snapshot["endpoints"]["eval-01"]["observations"] == [{"id": 1, "path": "/3303/0/5700"}]
+    assert "http://127.0.0.1:8000/api/v1/firmware/" in fake.urls
+    assert "http://127.0.0.1:8000/api/v1/endpoints/eval-01/observations/" in fake.urls
+
+
+def test_cleared_packet_counters_attribute_to_endpoints_that_left_earlier(tmp_path: Path) -> None:
+    events = _write_jsonl(
+        tmp_path / "events.jsonl",
+        [
+            {
+                "ts": "2026-12-28T14:00:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "applied",
+                "detail": {
+                    "id": "f-loss-dyn",
+                    "kind": {"type": "packet_loss"},
+                    "matched_endpoints": ["eval-01", "eval-02"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:00:30Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "cleared",
+                "detail": {
+                    "id": "f-loss-dyn",
+                    "kind": {"type": "packet_loss"},
+                    "left": ["eval-01"],
+                    "reason": "selector_mismatch",
+                    "matched_endpoints": ["eval-02"],
+                },
+            },
+            {
+                "ts": "2026-12-28T14:01:00Z",
+                "run_id": "r1",
+                "seed": 1,
+                "category": "fault",
+                "phase": "cleared",
+                "detail": {
+                    "id": "f-loss-dyn",
+                    "kind": {"type": "packet_loss"},
+                    "reason": "expired",
+                    "dropped_packets": {"eval-01": 3, "eval-02": 5},
+                },
+            },
+        ],
+    )
+
+    gt = load_ground_truth(events)
+    by_ep = {item.endpoint: item for item in gt}
+    assert by_ep["eval-01"].observed_events == 3
+    assert by_ep["eval-02"].observed_events == 5
+    result = score(gt, [])
+    assert result["summary"]["ground_truth_count"] == 2
+    assert result["summary"]["missed"] == 2
+    assert result["summary"]["unobserved"] == 0

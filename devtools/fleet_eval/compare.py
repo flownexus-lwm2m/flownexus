@@ -27,6 +27,20 @@ ALLOWED_FAULT_TYPES: frozenset[str] = _load_allowed_fault_types()
 REACTIVE_FIRMWARE_FAULTS: frozenset[str] = frozenset(
     {"fota_stall", "fota_corrupt", "fota_rollback", "coap_error"}
 )
+OBSERVED_EVENT_FAULTS: frozenset[str] = (
+    frozenset(
+        {
+            "sensor_drift",
+            "stuck_value",
+            "spikes",
+            "missed_wakeup",
+            "crash_loop",
+            "source_port_change",
+        }
+    )
+    | REACTIVE_FIRMWARE_FAULTS
+)
+PACKET_COUNTER_FAULTS: frozenset[str] = frozenset({"packet_loss", "latency"})
 
 
 def parse_utc(value: str) -> datetime:
@@ -107,6 +121,7 @@ def load_ground_truth(events_path: Path) -> list[GroundTruthFault]:
     """Parse ``events.jsonl`` into per-(fault_id, endpoint) ground-truth intervals."""
     intervals: list[GroundTruthFault] = []
     open_by_key: dict[tuple[str, str], GroundTruthFault] = {}
+    latest_by_key: dict[tuple[str, str], GroundTruthFault] = {}
 
     for line_no, raw in enumerate(events_path.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw.strip()
@@ -117,14 +132,29 @@ def load_ground_truth(events_path: Path) -> list[GroundTruthFault]:
         except json.JSONDecodeError as exc:
             raise ValueError(f"{events_path}:{line_no}: invalid JSON: {exc}") from exc
 
-        if event.get("category") != "fault":
-            continue
-
+        category = event.get("category")
         phase = event.get("phase")
-        ts = parse_utc(event["ts"])
         detail = event.get("detail") or {}
         if not isinstance(detail, dict):
             continue
+
+        if category == "crash":
+            if (
+                phase == "observed"
+                and detail.get("injected") is True
+                and event.get("endpoint")
+                and detail.get("fault_id")
+            ):
+                key = (str(detail["fault_id"]), str(event["endpoint"]))
+                gt = open_by_key.get(key) or latest_by_key.get(key)
+                if gt is not None:
+                    gt.observed_events += 1
+            continue
+
+        if category != "fault":
+            continue
+
+        ts = parse_utc(event["ts"])
 
         if phase == "applied":
             fault_id = str(detail["id"])
@@ -149,6 +179,7 @@ def load_ground_truth(events_path: Path) -> list[GroundTruthFault]:
                     )
                     intervals.append(gt)
                     open_by_key[key] = gt
+                    latest_by_key[key] = gt
 
         elif phase == "cleared":
             fault_id = str(detail["id"])
@@ -162,14 +193,27 @@ def load_ground_truth(events_path: Path) -> list[GroundTruthFault]:
                 dropped = detail.get("dropped_packets") or {}
                 delayed = detail.get("delayed_packets") or {}
                 closing_keys = [key for key in open_by_key if key[0] == fault_id]
+                attributed_eps: set[str] = set()
                 for key in closing_keys:
                     gt = open_by_key.pop(key)
                     gt.end_utc = ts
                     ep = key[1]
+                    attributed_eps.add(ep)
                     if isinstance(dropped, dict) and isinstance(dropped.get(ep), int):
                         gt.observed_events += dropped[ep]
                     if isinstance(delayed, dict) and isinstance(delayed.get(ep), int):
                         gt.observed_events += delayed[ep]
+                # Also attribute final packet counters to endpoints that left earlier via "left".
+                for counter_map in (dropped, delayed):
+                    if not isinstance(counter_map, dict):
+                        continue
+                    for ep, count in counter_map.items():
+                        ep_str = str(ep)
+                        if ep_str in attributed_eps or not isinstance(count, int):
+                            continue
+                        gt = latest_by_key.get((fault_id, ep_str))
+                        if gt is not None:
+                            gt.observed_events += count
 
         elif phase == "observed":
             ep = event.get("endpoint")
@@ -179,10 +223,11 @@ def load_ground_truth(events_path: Path) -> list[GroundTruthFault]:
             fault_ids: list[str] = []
             if isinstance(detail.get("fault_ids"), list):
                 fault_ids = [str(fid) for fid in detail["fault_ids"]]
-            elif "fault_id" in detail:
+            elif detail.get("fault_id"):
                 fault_ids = [str(detail["fault_id"])]
             for fid in fault_ids:
-                gt = open_by_key.get((fid, ep_str))
+                key = (fid, ep_str)
+                gt = open_by_key.get(key) or latest_by_key.get(key)
                 if gt is not None:
                     gt.observed_events += 1
 
@@ -243,6 +288,23 @@ def _time_overlaps(gt: GroundTruthFault, finding: AgentFinding, tolerance_second
     return True
 
 
+def _is_unobserved(gt: GroundTruthFault) -> bool:
+    """Return True when a fault interval had zero observable impact in events.jsonl.
+
+    Fault types in ``OBSERVED_EVENT_FAULTS`` emit per-occurrence ``observed`` events
+    whenever they modify telemetry, skip a wakeup, inject a crash, rebind a source port,
+    or trigger a firmware fault; zero observed events means zero effect.
+    ``PACKET_COUNTER_FAULTS`` (``packet_loss``, ``latency``) report dropped/delayed packet
+    counts on ``cleared``; a closed interval with zero affected packets had zero effect.
+    ``blackout`` remains scorable even without packet counters.
+    """
+    if gt.observed_events > 0:
+        return False
+    if gt.fault_type in OBSERVED_EVENT_FAULTS:
+        return True
+    return gt.fault_type in PACKET_COUNTER_FAULTS and gt.end_utc is not None
+
+
 def score(
     ground_truth: list[GroundTruthFault],
     findings: list[AgentFinding],
@@ -258,10 +320,10 @@ def score(
        ``missed`` and ``false_alarms``.
 
     Precision/recall edge cases:
-    - Reactive firmware faults (fota_stall, fota_corrupt, fota_rollback, coap_error)
-      with ``observed_events == 0`` were never triggered during the run; they are
-      reported under ``unobserved`` and excluded from ``missed`` and the ``recall``
-      denominator.
+    - Zero-impact intervals (``observed_events == 0`` for fault types that emit
+      ``observed`` events, or closed ``packet_loss``/``latency`` intervals with 0
+      dropped/delayed packets) are reported under ``unobserved`` and excluded from
+      ``missed`` and the ``recall`` denominator.
     - Baseline with 0 scorable ground-truth faults and 0 findings: precision=1.0, recall=1.0.
     - Baseline with 0 scorable ground-truth faults and >=1 false alarms: precision=0.0, recall=1.0.
     - Non-empty scorable ground truth with 0 findings: precision=0.0, recall=0.0.
@@ -269,7 +331,7 @@ def score(
     scorable_gt: list[GroundTruthFault] = []
     unobserved: list[dict[str, Any]] = []
     for gt in ground_truth:
-        if gt.fault_type in REACTIVE_FIRMWARE_FAULTS and gt.observed_events == 0:
+        if _is_unobserved(gt):
             unobserved.append(gt.to_dict())
         else:
             scorable_gt.append(gt)
@@ -423,7 +485,7 @@ def format_table(result: dict[str, Any], *, run_id: str = "", agent_id: str = ""
         f"{'Metric':<30} {'Value':>12}",
         "-" * 72,
         f"{'Ground-truth faults':<30} {summary['ground_truth_count']:>12}",
-        f"{'Unobserved (reactive)':<30} {summary['unobserved']:>12}",
+        f"{'Unobserved (zero impact)':<30} {summary['unobserved']:>12}",
         f"{'Reported findings':<30} {summary['reported_count']:>12}",
         f"{'Detected (TP)':<30} {summary['detected']:>12}",
         f"{'Wrong fault type':<30} {summary['wrong_fault_type']:>12}",
@@ -458,7 +520,7 @@ def format_table(result: dict[str, Any], *, run_id: str = "", agent_id: str = ""
                 f"{row['start_utc']} .. {row['end_utc'] or 'open'}"
             )
     if result["unobserved"]:
-        lines.append("Unobserved (reactive firmware faults never triggered):")
+        lines.append("Unobserved (zero-impact intervals):")
         for row in result["unobserved"]:
             lines.append(
                 f"  - {row['endpoint']} [{row['fault_type']}] ({row['fault_id']}): "

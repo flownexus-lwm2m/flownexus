@@ -21,6 +21,7 @@ from typing import Any
 from urllib.parse import quote
 
 import requests
+import yaml
 
 from devtools.fleet_eval.compare import load_ground_truth
 
@@ -92,6 +93,18 @@ def resolve_scenario_control_addr(scenario_path: Path) -> str:
         if match:
             return match.group(1).strip().strip("\"'")
     return "127.0.0.1:9100"
+
+
+def scenario_expects_faults(scenario_path: Path) -> bool:
+    """Return True when the scenario YAML defines at least one entry in ``faults``."""
+    try:
+        data = yaml.safe_load(scenario_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Failed to parse scenario YAML {scenario_path}: {exc}") from exc
+    if not isinstance(data, dict):
+        return False
+    faults = data.get("faults")
+    return isinstance(faults, list) and len(faults) > 0
 
 
 def fetch_simulation_endpoints(
@@ -187,12 +200,14 @@ def export_flownexus_snapshot(
     if window_end:
         time_params["to"] = window_end
 
+    firmware_resp = _fetch_json(session, f"{base}/api/v1/firmware/")
     endpoints_resp = _fetch_all_pages(session, f"{base}/api/v1/endpoints/")
     if isinstance(endpoints_resp, dict) and "error" in endpoints_resp:
         return {
             "exported_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "flownexus_url": base,
             "window": {"from": window_start, "to": window_end},
+            "firmware": firmware_resp,
             "endpoints_error": endpoints_resp,
             "endpoint_count": 0,
             "endpoints": {},
@@ -217,6 +232,9 @@ def export_flownexus_snapshot(
             "operations": _fetch_all_pages(
                 session, f"{base}/api/v1/endpoints/{encoded}/operations/"
             ),
+            "observations": _fetch_all_pages(
+                session, f"{base}/api/v1/endpoints/{encoded}/observations/"
+            ),
             "updates": _fetch_all_pages(session, f"{base}/api/v1/endpoints/{encoded}/updates/"),
         }
 
@@ -224,6 +242,7 @@ def export_flownexus_snapshot(
         "exported_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "flownexus_url": base,
         "window": {"from": window_start, "to": window_end},
+        "firmware": firmware_resp,
         "endpoint_count": len(details),
         "endpoints": details,
     }
@@ -261,9 +280,14 @@ def _trigger_fota_for_registered(
     *,
     sim_endpoints: set[str],
     wait_timeout: float = 60.0,
+    poll_interval: float = 1.0,
     session: requests.Session | None = None,
 ) -> int:
-    """Upload a virtual-slot firmware image and trigger FOTA ONLY on this run's endpoints."""
+    """Upload a virtual-slot firmware image and trigger FOTA ONLY on this run's endpoints.
+
+    Waits until all ``sim_endpoints`` are registered (or ``wait_timeout`` expires), then
+    triggers FOTA on every registered simulation endpoint.
+    """
     if not sim_endpoints:
         raise RuntimeError("Refusing to trigger FOTA without simulation endpoint names.")
 
@@ -275,20 +299,31 @@ def _trigger_fota_for_registered(
     _ensure_firmware_version(session, base, version)
 
     deadline = time.monotonic() + wait_timeout
-    registered: list[str] = []
-    while time.monotonic() < deadline:
+    registered: set[str] = set()
+    while True:
         endpoints = _fetch_all_pages(session, f"{base}/api/v1/endpoints/")
         if isinstance(endpoints, list):
-            registered = [
+            registered = {
                 str(ep["name"])
                 for ep in endpoints
                 if ep.get("registered") is True
                 and ep.get("name")
                 and str(ep["name"]) in sim_endpoints
-            ]
-            if registered:
+            }
+            if registered >= sim_endpoints:
                 break
-        time.sleep(1.0)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(poll_interval, remaining))
+
+    missing = sorted(sim_endpoints - registered)
+    if missing:
+        print(
+            f"Warning: timed out waiting for all simulation endpoints to register "
+            f"({len(registered)}/{len(sim_endpoints)} registered; missing: {', '.join(missing)}).",
+            file=sys.stderr,
+        )
 
     triggered = 0
     for ep_name in sorted(registered):
@@ -393,6 +428,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="Output directory (default: /tmp/flownexus-fleet-eval/<neutral-run-id>).",
+    )
+    parser.add_argument(
+        "--allow-no-faults",
+        action="store_true",
+        help="Allow scenarios with configured faults to finish with 0 active ground-truth faults.",
     )
     parser.add_argument(
         "--dry-run",
@@ -520,10 +560,11 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     gt_faults = load_ground_truth(gt_events)
-    if scenario_name != "baseline" and not gt_faults:
+    if not args.allow_no_faults and scenario_expects_faults(scenario_path) and not gt_faults:
         print(
-            f"Error: non-baseline scenario {scenario_name!r} completed with 0 active "
-            f"ground-truth faults in {gt_events}.",
+            f"Error: scenario {scenario_name!r} defines faults in {scenario_path.name} "
+            f"but completed with 0 active ground-truth faults in {gt_events}. "
+            "Pass --allow-no-faults to allow zero-fault runs.",
             file=sys.stderr,
         )
         return 1
