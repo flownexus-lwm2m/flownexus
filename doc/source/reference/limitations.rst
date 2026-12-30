@@ -32,7 +32,9 @@ LwM2M Protocol and Devices
   (see :ref:`lwm2m-matrix`).
 - **No arbitrary operator Read:** Django reads ``/3`` after registration and
   ``/5`` during FOTA reconciliation; on-demand operator reads are not exposed
-  (see :ref:`lwm2m-matrix`).
+  (see :ref:`lwm2m-matrix`). A confirmed write does not change the stored value
+  either: ``values/`` and the UI show the last value that the device reported
+  (see :doc:`public_api`).
 - **No eDRX downlink dispatch:** Sleeping devices use LwM2M Queue Mode and
   receive queued downlinks on Register, Update, Send, or Notify (see
   :ref:`lwm2m-queue-mode`).

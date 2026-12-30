@@ -167,6 +167,13 @@ A write takes the same JSON types. A boolean also accepts ``0``, ``1``,
 ``"true"``, and ``"false"``. Writes to ``objlnk`` and ``corelink`` resources
 are rejected with ``400``.
 
+``values/`` and ``history/`` contain only data that the device reported: with
+LwM2M Send, in a notification or the first answer of an observation, or in the
+answer to a server Read (``/3`` after registration, ``/5`` during a FOTA update).
+A confirmed write does not change them. ``values/`` shows the previous value
+until the device reports the resource again. To get the new value after a write,
+observe the resource (see :ref:`lwm2m-observe`) or let the firmware send it.
+
 ``values/`` and ``history/`` also include internal registration lifecycle
 records under object ``10240`` (``/10240/0/0`` ``ep_registered``,
 ``/10240/0/1`` ``ep_unregistered``, and ``/10240/0/2``
@@ -239,7 +246,8 @@ next registration, registration update, or LwM2M Send (see
 
 - ``queued``: waits for delivery.
 - ``sending``: Leshan sends it now.
-- ``confirmed``: the device accepted it.
+- ``confirmed``: the device accepted it. For a write, this status is the only
+  record of the new value; ``values/`` does not change.
 - ``failed``: the device rejected it, or all attempts failed.
 - ``ambiguous``: a timeout left the result unknown.
 - ``cancelled``: Django cancelled it, for example with a firmware update.
