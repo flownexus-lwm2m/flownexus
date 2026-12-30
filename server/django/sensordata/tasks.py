@@ -651,7 +651,9 @@ def _observation_request(method: str, endpoint_id: str, path: str, json=None):
     except RequestException as e:
         log.warning("observation.deferred", f"{method} {path} of {endpoint_id} failed: {e}")
         return None
-    if response.status_code not in (200, 400, 502):
+    if response.status_code not in (200, 400, 502) and not (
+        method == "DELETE" and response.status_code == 404
+    ):
         log.info(
             "observation.deferred",
             f"{method} {path} of {endpoint_id} deferred (HTTP {response.status_code})",

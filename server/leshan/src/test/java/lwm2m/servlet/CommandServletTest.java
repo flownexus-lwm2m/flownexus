@@ -6,11 +6,24 @@
 package lwm2m.servlet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.net.Inet4Address;
+import java.net.InetSocketAddress;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.WriteListener;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.eclipse.leshan.core.ResponseCode;
 import org.eclipse.leshan.core.endpoint.EndpointUri;
@@ -20,6 +33,7 @@ import org.eclipse.leshan.core.node.LwM2mPath;
 import org.eclipse.leshan.core.node.LwM2mSingleResource;
 import org.eclipse.leshan.core.observation.ObservationIdentifier;
 import org.eclipse.leshan.core.observation.SingleObservation;
+import org.eclipse.leshan.core.peer.IpPeer;
 import org.eclipse.leshan.core.request.ContentFormat;
 import org.eclipse.leshan.core.request.WriteAttributesRequest;
 import org.eclipse.leshan.core.request.exception.InvalidRequestException;
@@ -28,11 +42,23 @@ import org.eclipse.leshan.core.response.ExecuteResponse;
 import org.eclipse.leshan.core.response.ObserveResponse;
 import org.eclipse.leshan.core.response.ReadResponse;
 import org.eclipse.leshan.core.response.WriteResponse;
+import org.eclipse.leshan.server.LeshanServer;
+import org.eclipse.leshan.server.LeshanServerBuilder;
+import org.eclipse.leshan.server.registration.InMemoryRegistrationStore;
+import org.eclipse.leshan.server.registration.Registration;
+import org.eclipse.leshan.transport.californium.server.endpoint.CaliforniumServerEndpointsProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
+import org.slf4j.event.KeyValuePair;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 class CommandServletTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -67,6 +93,14 @@ class CommandServletTest {
         CommandServlet.Result result = CommandServlet.result(ExecuteResponse.internalServerError("boom"), 5);
         assertEquals(502, result.status());
         assertEquals(Map.of("status", "INTERNAL_SERVER_ERROR", "code", "5.00", "error", "boom"), result.body());
+
+        CommandServlet.Result notImplemented = CommandServlet.result(
+                new ExecuteResponse(ResponseCode.fromCode(501), null), 5);
+        assertEquals(502, notImplemented.status());
+        assertEquals(Map.of("status", "NOT_IMPLEMENTED", "code", "5.01"), notImplemented.body());
+        assertEquals("BAD_GATEWAY", CommandServlet.responseStatusName(ResponseCode.fromCode(502)));
+        assertEquals("GATEWAY_TIMEOUT", CommandServlet.responseStatusName(ResponseCode.fromCode(504)));
+        assertEquals("PROXYING_NOT_SUPPORTED", CommandServlet.responseStatusName(ResponseCode.fromCode(505)));
     }
 
     @Test
@@ -145,5 +179,91 @@ class CommandServletTest {
     @ValueSource(strings = {"0", "-1", "soon", ""})
     void rejectsInvalidTimeouts(String timeout) {
         assertThrows(IllegalArgumentException.class, () -> CommandServlet.parseTimeout(timeout));
+    }
+
+    @Test
+    void deleteMissingObservationReturns404WithoutWarningOrRejectedEvent() throws Exception {
+        InMemoryRegistrationStore store = new InMemoryRegistrationStore();
+        Registration reg = new Registration.Builder("reg-1", "ep-1",
+                new IpPeer(new InetSocketAddress(Inet4Address.getLoopbackAddress(), 5683)),
+                new EndpointUri("coap", "localhost", 5683)).build();
+        store.addRegistration(reg);
+        LeshanServer server = new LeshanServerBuilder()
+                .setEndpointsProviders(new CaliforniumServerEndpointsProvider.Builder().build())
+                .setRegistrationStore(store)
+                .build();
+
+        Logger logger = (Logger) LoggerFactory.getLogger(CommandServlet.class);
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            CommandServlet servlet = new CommandServlet(server, MAPPER);
+            Map<String, Object> attrs = new HashMap<>();
+            HttpServletRequest req = (HttpServletRequest) Proxy.newProxyInstance(
+                    HttpServletRequest.class.getClassLoader(),
+                    new Class<?>[] {HttpServletRequest.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "getMethod" -> "DELETE";
+                        case "getPathInfo" -> "/ep-1/5/0/observe";
+                        case "getHeader", "getParameter" -> null;
+                        case "getAttribute" -> attrs.get(args[0]);
+                        case "setAttribute" -> {
+                            attrs.put((String) args[0], args[1]);
+                            yield null;
+                        }
+                        default -> null;
+                    });
+            AtomicInteger status = new AtomicInteger();
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            ServletOutputStream out = new ServletOutputStream() {
+                @Override
+                public boolean isReady() {
+                    return true;
+                }
+
+                @Override
+                public void setWriteListener(WriteListener writeListener) {
+                }
+
+                @Override
+                public void write(int b) throws IOException {
+                    body.write(b);
+                }
+            };
+            HttpServletResponse resp = (HttpServletResponse) Proxy.newProxyInstance(
+                    HttpServletResponse.class.getClassLoader(),
+                    new Class<?>[] {HttpServletResponse.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "setStatus" -> {
+                            status.set((Integer) args[0]);
+                            yield null;
+                        }
+                        case "getOutputStream" -> out;
+                        default -> null;
+                    });
+
+            servlet.service(req, resp);
+
+            assertEquals(404, status.get());
+            assertEquals(Map.of("error", "no observation of /5/0"),
+                    MAPPER.readValue(body.toByteArray(), Map.class));
+            assertFalse(appender.list.isEmpty());
+            ILoggingEvent logged = appender.list.get(0);
+            assertEquals(Level.DEBUG, logged.getLevel());
+            Map<String, Object> kvps = new HashMap<>();
+            if (logged.getKeyValuePairs() != null) {
+                for (KeyValuePair kvp : logged.getKeyValuePairs()) {
+                    kvps.put(kvp.key, kvp.value);
+                }
+            }
+            assertEquals("observation.not_found", kvps.get("event"));
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previousLevel);
+            server.destroy();
+        }
     }
 }

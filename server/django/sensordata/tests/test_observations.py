@@ -521,6 +521,15 @@ class TestFota:
         notify(*firmware_report(0, 5))
         assert ("DELETE", "/5/0/observe") in leshan.calls
 
+    def test_delete_observation_404_does_not_log_deferred(self, endpoint, leshan, caplog):
+        leshan.observed = {FIRMWARE}
+        leshan.reject("DELETE", f"{FIRMWARE}/observe", 404)
+        with caplog.at_level("INFO", logger="sensordata.tasks"):
+            reconcile_observations(ENDPOINT)
+        assert not any(
+            getattr(record, "event", None) == "observation.deferred" for record in caplog.records
+        )
+
     def test_leshan_restart_during_the_download(self, leshan, start, notify, register):
         start()
         notify(*firmware_report(1, 0))

@@ -22,6 +22,7 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.eclipse.leshan.core.ResponseCode;
 import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttribute;
 import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttributeModel;
 import org.eclipse.leshan.core.link.lwm2m.attributes.LwM2mAttributeSet;
@@ -79,6 +80,11 @@ public class CommandServlet extends HttpServlet {
     private static final String OBSERVATIONS = "/observations";
     private static final Predicate<LwM2mPath> RESOURCE = path -> path.isResource() || path.isResourceInstance();
     private static final Predicate<LwM2mPath> OBSERVABLE = path -> path.isResource() || path.isObjectInstance();
+    private static final Map<Integer, String> EXTRA_COAP_STATUS_NAMES = Map.of(
+            501, "NOT_IMPLEMENTED",
+            502, "BAD_GATEWAY",
+            504, "GATEWAY_TIMEOUT",
+            505, "PROXYING_NOT_SUPPORTED");
 
     private final transient LeshanServer server;
     private final transient ObjectMapper mapper;
@@ -199,8 +205,15 @@ public class CommandServlet extends HttpServlet {
         SingleObservation observation = observations(target.registration()).stream()
                 .filter(o -> o.getPath().toString().equals(target.path())).findFirst().orElse(null);
         if (observation == null) {
-            reject(req, resp, target.path(), HttpServletResponse.SC_NOT_FOUND,
-                    "command.rejected", "no observation of " + target.path());
+            log.atDebug()
+                    .addKeyValue("event", "observation.not_found")
+                    .addKeyValue("method", req.getMethod())
+                    .addKeyValue("path", target.path())
+                    .addKeyValue("status_code", HttpServletResponse.SC_NOT_FOUND)
+                    .addKeyValue("duration_ms", durationMs(req))
+                    .log("{} {} -> {} (no observation of {})",
+                            req.getMethod(), target.path(), HttpServletResponse.SC_NOT_FOUND, target.path());
+            respond(resp, HttpServletResponse.SC_NOT_FOUND, error("no observation of " + target.path()));
             return;
         }
         try {
@@ -365,10 +378,14 @@ public class CommandServlet extends HttpServlet {
         respond(resp, status, error(message));
     }
 
+    private static double durationMs(HttpServletRequest req) {
+        long startNs = req.getAttribute(START_NS_ATTR) instanceof Long v ? v : System.nanoTime();
+        return Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
+    }
+
     private static void logCommand(HttpServletRequest req, String path, int statusCode, String coapCode,
                                    String event, String detail) {
-        long startNs = req.getAttribute(START_NS_ATTR) instanceof Long v ? v : System.nanoTime();
-        double durationMs = Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
+        double durationMs = durationMs(req);
         boolean warn = statusCode == HttpServletResponse.SC_BAD_REQUEST
                 || (statusCode >= 500 && statusCode != HttpServletResponse.SC_SERVICE_UNAVAILABLE);
         var builder = warn ? log.atWarn() : log.atInfo();
@@ -379,6 +396,14 @@ public class CommandServlet extends HttpServlet {
                 .addKeyValue("coap_code", coapCode)
                 .addKeyValue("duration_ms", durationMs)
                 .log("{} {} -> {} ({})", req.getMethod(), path, statusCode, detail);
+    }
+
+    static String responseStatusName(ResponseCode responseCode) {
+        String name = responseCode.getName();
+        if (!"UNKNOWN".equals(name)) {
+            return name;
+        }
+        return EXTRA_COAP_STATUS_NAMES.getOrDefault(responseCode.getCode(), name);
     }
 
     record Result(int status, Map<String, Object> body) {
@@ -392,7 +417,7 @@ public class CommandServlet extends HttpServlet {
         }
         Map<String, Object> body = new LinkedHashMap<>();
         int code = response.getCode().getCode();
-        body.put("status", response.getCode().getName());
+        body.put("status", responseStatusName(response.getCode()));
         body.put("code", String.format("%d.%02d", code / 100, code % 100));
         if (response instanceof ReadResponse read && read.getContent() != null) {
             body.put("content", read.getContent());

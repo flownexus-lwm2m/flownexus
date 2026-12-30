@@ -10,8 +10,11 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 
+import org.eclipse.californium.core.coap.Message;
+import org.eclipse.californium.elements.EndpointContext;
 import org.eclipse.leshan.core.node.LwM2mNode;
 import org.eclipse.leshan.core.node.LwM2mObjectInstance;
 import org.eclipse.leshan.core.node.LwM2mPath;
@@ -52,6 +55,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
     private final IngestClient ingest;
     private final ObjectMapper mapper;
     private final RegistrationStore registrations;
+    private final ConcurrentHashMap<String, Integer> lastPeerPorts = new ConcurrentHashMap<>();
 
     public IngestForwarder(IngestClient ingest, ObjectMapper mapper) {
         this(ingest, mapper, null);
@@ -102,6 +106,10 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                 return;
             }
             if (registrations.removeRegistration(registration.getId()) != null) {
+                Integer port = peerPort(registration);
+                if (port != null) {
+                    lastPeerPorts.remove(endpoint, port);
+                }
                 log.atWarn()
                         .addKeyValue("event", "security.registration_evicted")
                         .addKeyValue("device_id", endpoint)
@@ -135,14 +143,52 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
         }
     }
 
+    private static Integer peerPort(Registration registration) {
+        return registration != null ? registration.getPort() : null;
+    }
+
+    private static Integer peerPort(Object coapMessage, Registration registration) {
+        if (coapMessage instanceof Message msg) {
+            EndpointContext ctx = msg.getSourceContext();
+            if (ctx != null && ctx.getPeerAddress() != null) {
+                return ctx.getPeerAddress().getPort();
+            }
+        }
+        return peerPort(registration);
+    }
+
+    private void recordPeerPort(Registration registration, Integer newPort) {
+        if (newPort == null) {
+            return;
+        }
+        String endpoint = registration.getEndpoint();
+        Integer oldPort = lastPeerPorts.put(endpoint, newPort);
+        if (oldPort != null && !oldPort.equals(newPort)) {
+            log.atInfo()
+                    .addKeyValue("event", "device.peer_port_changed")
+                    .addKeyValue("device_id", endpoint)
+                    .addKeyValue("old_port", oldPort)
+                    .addKeyValue("new_port", newPort)
+                    .addKeyValue("transport_security", EndpointAuthorizer.transportSecurity(registration))
+                    .log("Device {} peer UDP port changed: {} -> {}", endpoint, oldPort, newPort);
+        }
+    }
+
     @Override
     public void registered(Registration registration, Registration previousReg,
                            Collection<Observation> previousObservations) {
         String endpoint = registration.getEndpoint();
-        log.atInfo()
+        boolean replacedExisting = previousReg != null;
+        Integer port = peerPort(registration);
+        var builder = log.atInfo()
                 .addKeyValue("event", "device.registered")
                 .addKeyValue("device_id", endpoint)
-                .log("Device registered: {}", endpoint);
+                .addKeyValue("replaced_existing", replacedExisting);
+        if (port != null) {
+            builder.addKeyValue("peer_port", port);
+            lastPeerPorts.put(endpoint, port);
+        }
+        builder.log("Device registered: {} (replaced_existing={})", endpoint, replacedExisting);
         ObjectNode node = registrationEvent(endpoint, "registered",
                 registration.getRegistrationDate().toInstant());
         putReachability(node, registration);
@@ -153,10 +199,19 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
     @Override
     public void updated(RegistrationUpdate update, Registration updatedReg, Registration previousReg) {
         String endpoint = updatedReg.getEndpoint();
-        log.atDebug()
+        Integer port = update != null && update.getPort() != null ? update.getPort() : peerPort(updatedReg);
+        var builder = log.atDebug()
                 .addKeyValue("event", "device.updated")
-                .addKeyValue("device_id", endpoint)
-                .log("Device registration updated: {}", endpoint);
+                .addKeyValue("device_id", endpoint);
+        if (port != null) {
+            builder.addKeyValue("peer_port", port);
+        }
+        builder.log("Device registration updated: {}", endpoint);
+        Integer prevPort = peerPort(previousReg);
+        if (prevPort != null) {
+            lastPeerPorts.putIfAbsent(endpoint, prevPort);
+        }
+        recordPeerPort(updatedReg, port);
         ObjectNode node = registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant());
         putReachability(node, updatedReg);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(updatedReg));
@@ -172,6 +227,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
             return;
         }
         String endpoint = registration.getEndpoint();
+        lastPeerPorts.remove(endpoint);
         log.atInfo()
                 .addKeyValue("event", "device.unregistered")
                 .addKeyValue("device_id", endpoint)
@@ -190,6 +246,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                 .addKeyValue("event", "device.send_received")
                 .addKeyValue("device_id", endpoint)
                 .log("LwM2M Send received from {}", endpoint);
+        recordPeerPort(registration, peerPort(request != null ? request.getCoapRequest() : null, registration));
         postValues(timestamped(registration, data), data, registration);
     }
 
@@ -252,9 +309,15 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
 
     @Override
     public void cancelled(Observation observation) {
-        log.atInfo()
-                .addKeyValue("event", "observation.cancelled")
-                .log("Observation cancelled: {}", observation);
+        Registration reg = registrations != null
+                ? registrations.getRegistration(observation.getRegistrationId())
+                : null;
+        var builder = log.atInfo()
+                .addKeyValue("event", "observation.cancelled");
+        if (reg != null) {
+            builder.addKeyValue("device_id", reg.getEndpoint());
+        }
+        builder.log("Observation cancelled: {}", observation);
     }
 
     @Override
@@ -278,6 +341,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                 .addKeyValue("device_id", endpoint)
                 .addKeyValue("path", path.toString())
                 .log("Notification of {} received from {}", path, endpoint);
+        recordPeerPort(registration, peerPort(response.getCoapResponse(), registration));
         TimestampedLwM2mNodes data = notifiedNodes(path, response);
         postValues(notification(registration, data), data, registration);
     }
