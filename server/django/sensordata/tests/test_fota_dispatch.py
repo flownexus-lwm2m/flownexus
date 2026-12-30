@@ -28,6 +28,7 @@ from sensordata.fota import (
     reconcile_object5_from_read,
     start_firmware_update,
 )
+from sensordata.ingest import record_registration_event
 from sensordata.models import EndpointOperation, FirmwareUpdate, Resource, SiteMembership
 from sensordata.tasks import (
     STALE_SENDING_SECONDS,
@@ -197,6 +198,63 @@ class TestFotaDispatchAndReliability:
         on_object5_report(ep, {3: "0", 5: "1"})
         fw_update.refresh_from_db()
         assert fw_update.status == FirmwareUpdate.Status.SUCCEEDED
+
+    @pytest.mark.parametrize("ambiguous", [False, True])
+    @pytest.mark.parametrize(
+        ("event", "seconds", "state", "version", "expected"),
+        [
+            (None, 0, None, "v1.0.0", "active"),
+            ("registered", -1, None, "v1.0.0", "active"),
+            ("updated", 1, "3", "v1.0.0", "active"),
+            ("updated", 1, "3", "v2.0.0", "VERIFYING"),
+            ("registered", 1, None, "v2.0.0", "VERIFYING"),
+            ("registered", 1, None, "v1.0.0", "FAILED"),
+            ("updated", 1, "0", "v1.0.0", "FAILED"),
+        ],
+    )
+    def test_version_mismatch_fails_only_after_reboot(
+        self, event, seconds, state, version, expected, ambiguous
+    ):
+        ep = EndpointFactory(endpoint="urn:fota:reboot", registered=True)
+        fw_update = _start_downloaded_update(ep, FirmwareFactory(version="v2.0.0"))
+        with (
+            patch("sensordata.tasks.requests.post") as mock_post,
+            patch("sensordata.tasks.read_firmware_object.delay"),
+        ):
+            mock_post.return_value.status_code = 504 if ambiguous else 200
+            send_operation(fw_update.execute_operation_id)
+        fw_update.refresh_from_db()
+        before = fw_update.status
+
+        if event:
+            sent = fw_update.execute_operation.last_attempt
+            record_registration_event(ep.endpoint, event, sent + timedelta(seconds=seconds))
+        if state:
+            on_object5_report(ep, {3: state})
+            fw_update.refresh_from_db()
+            before = fw_update.status
+        with patch("sensordata.tasks.requests.get", return_value=_obj3_version_response(version)):
+            read_device_object(ep.endpoint)
+
+        fw_update.refresh_from_db()
+        assert fw_update.status == (before if expected == "active" else expected)
+        assert fw_update.is_active is (expected != "FAILED")
+
+    def test_reboot_during_the_version_read_does_not_fail_the_update(self):
+        ep = EndpointFactory(endpoint="urn:fota:reboot-race", registered=True)
+        fw_update = _start_downloaded_update(ep, FirmwareFactory(version="v2.0.0"))
+        with patch("sensordata.tasks.requests.post") as mock_post:
+            mock_post.return_value.status_code = 200
+            send_operation(fw_update.execute_operation_id)
+
+        def reboot_while_reading(*args, **kwargs):
+            record_registration_event(ep.endpoint, "registered", timezone.now())
+            return _obj3_version_response("v1.0.0")
+
+        with patch("sensordata.tasks.requests.get", side_effect=reboot_while_reading):
+            read_device_object(ep.endpoint)
+        fw_update.refresh_from_db()
+        assert fw_update.status == FirmwareUpdate.Status.UPDATING
 
     def test_504_on_package_uri_write_reconciles_via_object5_read(
         self, django_capture_on_commit_callbacks

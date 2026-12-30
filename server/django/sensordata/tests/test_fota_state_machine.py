@@ -260,7 +260,7 @@ class TestFotaStateMachine:
         assert fw_update.status == FirmwareUpdate.Status.UPDATING
 
         # Post-reboot registration 3/0/3 read moves to VERIFYING on match or FAILED on mismatch
-        on_device_firmware_version(ep, reported_version, from_registration_read=True)
+        on_device_firmware_version(ep, reported_version, from_registration_read=True, rebooted=True)
         fw_update.refresh_from_db()
         assert fw_update.status == expected_status
         if expect_completed:

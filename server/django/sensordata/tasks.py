@@ -26,6 +26,7 @@ from .fota import (
     fota_deadline_seconds,
     on_operation_confirmed,
     on_operation_failed,
+    rebooted_since_execute,
     reconcile_object5_from_read,
 )
 from .live_events import publish_endpoint_change, publish_reachability_changes
@@ -407,6 +408,9 @@ def read_device_object(endpoint_id: str) -> bool:
 
     with log_context(device_id=endpoint_id):
         params = _read_params(endpoint_id)
+        source = (
+            Source.REBOOT_READ if rebooted_since_execute(endpoint_id) else Source.REGISTRATION_READ
+        )
         release_db_connections()
         url = _client_url(endpoint_id, "3")
         headers = _leshan_headers()
@@ -435,9 +439,7 @@ def read_device_object(endpoint_id: str) -> bool:
             return False
         try:
             with transaction.atomic():
-                ingest_composite(
-                    endpoint_id, serializer.validated_data["val"], source=Source.REGISTRATION_READ
-                )
+                ingest_composite(endpoint_id, serializer.validated_data["val"], source=source)
         except IngestError as exc:
             log.error(
                 "device.read_object3_invalid",

@@ -80,6 +80,7 @@ def check_transport(endpoint: Endpoint | None, transport_security: str | None) -
 class Source(StrEnum):
     DEVICE = "device"
     REGISTRATION_READ = "registration_read"
+    REBOOT_READ = "reboot_read"  # registration read after the reboot of a firmware update
     FIRMWARE_READ = "firmware_read"
     OBSERVE = "observe"
     OBSERVE_READ = "observe_read"  # initial value in the answer to an Observe
@@ -559,7 +560,10 @@ def _fota_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> N
         on_object5_report(endpoint, object5)
     if fw_version is not None:
         on_device_firmware_version(
-            endpoint, fw_version, from_registration_read=source is Source.REGISTRATION_READ
+            endpoint,
+            fw_version,
+            from_registration_read=source in (Source.REGISTRATION_READ, Source.REBOOT_READ),
+            rebooted=source is Source.REBOOT_READ,
         )
 
 

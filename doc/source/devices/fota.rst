@@ -189,7 +189,9 @@ combines three server-side safeguards:
   update of a device with an active non-``PENDING`` update, the server reads
   ``/5`` to catch missed ``5/0/3=2`` or ``5/0/5=1`` reports. While status is
   ``UPDATING`` or ``VERIFYING``, registration updates also retry ``GET /3``
-  until the version is verified or confirmed.
+  until the version is verified or confirmed. While ``UPDATING``, a different
+  version fails the update only if the device has rebooted: it registered again
+  after ``5/0/2`` was sent, or reported ``5/0/3=0`` or ``5/0/5=1``.
 - **Queue Mode dispatch:** Incoming LwM2M ``Send`` messages and notifications
   from a Queue Mode device trigger dispatch of queued operations (including
   ``5/0/2`` Execute and configuration writes) while the device is awake. Set

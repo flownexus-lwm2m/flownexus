@@ -17,7 +17,15 @@ from core.logging import get_actor, get_logger, get_request_id, log_audit, log_c
 
 from .actors import Actor
 from .live_events import publish_endpoint_change
-from .models import Endpoint, EndpointOperation, Firmware, FirmwareUpdate, Resource, ResourceType
+from .models import (
+    Endpoint,
+    EndpointOperation,
+    Firmware,
+    FirmwareUpdate,
+    LatestResource,
+    Resource,
+    ResourceType,
+)
 from .versions import normalize_version
 
 log = get_logger(__name__)
@@ -290,6 +298,34 @@ def needs_version_check(fw_update: FirmwareUpdate) -> bool:
         and fw_update.execute_operation is not None
         and fw_update.execute_operation.status == EndpointOperation.Status.AMBIGUOUS
     )
+
+
+def rebooted_since_execute(endpoint_id: str) -> bool:
+    """Return True if the device has rebooted since 5/0/2 of its active update.
+
+    Call it before GET /3, so that a reboot during the read does not count.
+    """
+    fw_update = (
+        FirmwareUpdate.objects.select_related("execute_operation")
+        .filter(endpoint__endpoint=endpoint_id, status__in=FirmwareUpdate.ACTIVE_STATUSES)
+        .first()
+    )
+    if fw_update is None or not needs_version_check(fw_update):
+        return False
+    if (
+        fw_update.state == FirmwareUpdate.State.STATE_IDLE
+        or fw_update.result == FirmwareUpdate.Result.RESULT_SUCCESS
+    ):
+        return True
+    execute_op = fw_update.execute_operation
+    if execute_op is None or execute_op.last_attempt is None:
+        return False
+    return LatestResource.objects.filter(
+        endpoint=fw_update.endpoint_id,
+        resource_type__object_id=10240,
+        resource_type__resource_id=0,
+        timestamp_created__gt=execute_op.last_attempt,
+    ).exists()
 
 
 def on_operation_confirmed(op: EndpointOperation) -> None:
@@ -692,8 +728,12 @@ def on_device_firmware_version(
     version: str,
     *,
     from_registration_read: bool = False,
+    rebooted: bool = False,
 ) -> FirmwareUpdate | None:
-    """Evaluate 3/0/3 Firmware Version against an active FirmwareUpdate after reboot."""
+    """Evaluate 3/0/3 Firmware Version against an active FirmwareUpdate.
+
+    Before the reboot (see rebooted_since_execute), a mismatch is the old version.
+    """
     if not from_registration_read:
         return None
 
@@ -746,6 +786,13 @@ def on_device_firmware_version(
                 fw_update,
                 f"Device reverted to '{reported}' before confirmation (expected '{expected}')",
             )
+        elif not rebooted:
+            upd_log.info(
+                "fota.version_before_reboot",
+                f"Ignoring 3/0/3 '{reported}' of {endpoint.endpoint} before its reboot",
+                reported_version=reported,
+            )
+            return fw_update
         else:
             upd_log.error(
                 "fota.version_mismatch",

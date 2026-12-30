@@ -350,11 +350,18 @@ class TestFotaHook:
     def test_device_report_triggers_fota(self, fota):
         endpoint = self.device_read(Source.DEVICE)
         fota[0].assert_called_once_with(endpoint, {3: "2"})
-        fota[1].assert_called_once_with(endpoint, "1.2.0", from_registration_read=False)
+        fota[1].assert_called_once_with(
+            endpoint, "1.2.0", from_registration_read=False, rebooted=False
+        )
 
-    def test_registration_read_is_flagged(self, fota):
-        endpoint = self.device_read(Source.REGISTRATION_READ)
-        fota[1].assert_called_once_with(endpoint, "1.2.0", from_registration_read=True)
+    @pytest.mark.parametrize(
+        ("source", "rebooted"), [(Source.REGISTRATION_READ, False), (Source.REBOOT_READ, True)]
+    )
+    def test_registration_read_is_flagged(self, fota, source, rebooted):
+        endpoint = self.device_read(source)
+        fota[1].assert_called_once_with(
+            endpoint, "1.2.0", from_registration_read=True, rebooted=rebooted
+        )
 
     def test_firmware_read_skips_fota(self, fota):
         self.device_read(Source.FIRMWARE_READ)
