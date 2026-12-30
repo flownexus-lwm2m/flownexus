@@ -81,6 +81,15 @@ def _read_params(endpoint_id: str) -> dict[str, str | int]:
     return {"timeout": DEVICE_TIMEOUT, **_transport_params(transport)}
 
 
+def _response_coap_code(response) -> str | None:
+    """Return the CoAP code string from a Leshan JSON body if present."""
+    try:
+        code = response.json().get("code")
+    except AttributeError, ValueError:
+        return None
+    return code if isinstance(code, str) else None
+
+
 def _device_rejection(response) -> str | None:
     """Return the CoAP error code if the device rejected the request.
 
@@ -89,10 +98,7 @@ def _device_rejection(response) -> str | None:
     """
     if response.status_code != 502:
         return None
-    try:
-        return response.json().get("code")
-    except ValueError:
-        return None
+    return _response_coap_code(response)
 
 
 def _is_fota_package_uri_write(resource_type) -> bool:
@@ -147,7 +153,12 @@ def send_operation(endpointOperation_id: int) -> None:
 def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str) -> None:
     is_execute = resource_type.data_type == "NONE"
     path = f"{resource_type.object_id}/{e_ops.instance_id}/{resource_type.resource_id}"
-    op_log = log.bind(device_id=ep, operation_id=e_ops.id, resource_path=path)
+    op_log = log.bind(
+        device_id=ep,
+        operation_id=e_ops.id,
+        resource_path=path,
+        actor=e_ops.actor or None,
+    )
     op_log.debug("command.sending", f"Sending operation {e_ops.id} to endpoint {ep}")
     url = _client_url(ep, path)
     params = {
@@ -208,13 +219,17 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
     duration_ms = (time.monotonic() - start_time) * 1000.0
 
     status_code = response.status_code if response is not None else None
+    rounded_duration_ms = round(duration_ms, 2)
     failure_reason = ""
     coap_code = None
+    deferred = False
     should_reconcile_object5 = False
     res_log = op_log.bind(status_code=status_code, duration_ms=duration_ms)
 
     if status_code is not None and 200 <= status_code < 300:
+        e_ops.transmit_counter += 1
         e_ops.status = e_ops.Status.CONFIRMED
+        coap_code = _response_coap_code(response)
     elif response is not None and (code := _device_rejection(response)):
         coap_code = code
         e_ops.transmit_counter += 1
@@ -227,6 +242,7 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
     elif status_code in (404, 503):
         # Device is unregistered (404) or sleeping/offline (503). Keep QUEUED
         # without burning retry attempts; next registration/update will dispatch it.
+        deferred = True
         res_log.info(
             "command.deferred",
             f"Operation {e_ops.id} ({path}) deferred for {ep} (HTTP {status_code})",
@@ -239,15 +255,30 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
         # Never blindly retry Execute or FOTA 5/0/1; mark AMBIGUOUS and reconcile via /5.
         e_ops.transmit_counter += 1
         e_ops.status = e_ops.Status.AMBIGUOUS
+        failure_reason = (
+            "Leshan request timed out"
+            if timed_out
+            else "Device did not respond within timeout (HTTP 504)"
+        )
         if resource_type.object_id == 5:
             should_reconcile_object5 = True
     else:
         e_ops.transmit_counter += 1
         if e_ops.transmit_counter >= MAX_ATTEMPTS:
             e_ops.status = e_ops.Status.FAILED
-            failure_reason = (
-                f"Command failed after {e_ops.transmit_counter} attempts (last HTTP {status_code})"
-            )
+            if timed_out:
+                failure_reason = (
+                    f"Command timed out after {e_ops.transmit_counter} attempts (request timed out)"
+                )
+            elif status_code == 504:
+                failure_reason = (
+                    f"Command timed out after {e_ops.transmit_counter} attempts (last HTTP 504)"
+                )
+            else:
+                failure_reason = (
+                    f"Command failed after {e_ops.transmit_counter} attempts "
+                    f"(last HTTP {status_code})"
+                )
         else:
             res_log.warning(
                 "command.retry_scheduled",
@@ -257,7 +288,14 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
             e_ops.status = e_ops.Status.QUEUED
 
     with transaction.atomic():
-        fields = {"status": e_ops.status, "transmit_counter": e_ops.transmit_counter}
+        fields = {
+            "status": e_ops.status,
+            "transmit_counter": e_ops.transmit_counter,
+        }
+        if not deferred:
+            e_ops.failure_reason = fields["failure_reason"] = failure_reason
+            e_ops.coap_code = fields["coap_code"] = coap_code or ""
+            e_ops.duration_ms = fields["duration_ms"] = rounded_duration_ms
         if e_ops.status == EndpointOperation.Status.CONFIRMED:
             e_ops.timestamp_confirmed = fields["timestamp_confirmed"] = timezone.now()
         updated = EndpointOperation.objects.filter(
@@ -543,13 +581,22 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
         resource_path = f"{rt.object_id}/{op.instance_id}/{rt.resource_id}"
         if rt.data_type == "NONE" or (_is_fota_package_uri_write(rt) and not is_abort_write(op)):
             new_status = EndpointOperation.Status.AMBIGUOUS
+            stale_reason = "Recovered stale SENDING operation as AMBIGUOUS"
         elif new_counter >= MAX_ATTEMPTS:
             new_status = EndpointOperation.Status.FAILED
+            stale_reason = "Stale SENDING operation failed after max attempts"
         else:
             new_status = EndpointOperation.Status.QUEUED
+            stale_reason = ""
         updated = EndpointOperation.objects.filter(
             id=op.id, status=EndpointOperation.Status.SENDING
-        ).update(status=new_status, transmit_counter=new_counter)
+        ).update(
+            status=new_status,
+            transmit_counter=new_counter,
+            failure_reason=stale_reason,
+            coap_code="",
+            duration_ms=None,
+        )
         if updated:
             publish_endpoint_change("operations", endpoint)
         if not updated or new_status == EndpointOperation.Status.QUEUED:
@@ -558,6 +605,7 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
             device_id=endpoint.endpoint,
             operation_id=op.id,
             resource_path=resource_path,
+            actor=op.actor or None,
         )
         op_log.warning(
             "command.stale_recovered",

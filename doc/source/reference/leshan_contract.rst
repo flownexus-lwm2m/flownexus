@@ -455,13 +455,15 @@ if the operation is still ``SENDING`` (preserving mid-flight cancellations):
      - Behavior
    * - HTTP ``2xx``
      - ``CONFIRMED``
-     - Advances active FOTA state if linked to ``5/0/1`` or ``5/0/2``.
+     - Increments ``transmit_counter`` and advances active FOTA state if linked
+       to ``5/0/1`` or ``5/0/2``.
    * - HTTP ``502`` with CoAP ``code``
      - ``FAILED``
      - Fails at once without retry; increments ``transmit_counter``.
    * - HTTP ``400``
      - ``FAILED``
-     - Fails at once without retry (invalid request).
+     - Fails at once without retry (invalid request); increments
+       ``transmit_counter``.
    * - HTTP ``404`` or ``503``
      - ``QUEUED``
      - Does not increment ``transmit_counter``; device is unregistered or

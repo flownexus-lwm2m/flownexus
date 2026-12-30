@@ -669,14 +669,41 @@ class TestOperations:
             resource_type=types["utc_offset"],
             str_value="b",
             status=EndpointOperation.Status.CONFIRMED,
+            transmit_counter=1,
+            coap_code="2.04",
+            duration_ms=14.25,
+        )
+        failed = EndpointOperationFactory(
+            endpoint=endpoint,
+            resource_type=types["utc_offset"],
+            str_value="f",
+            status=EndpointOperation.Status.FAILED,
+            transmit_counter=1,
+            failure_reason="Device rejected command with CoAP 4.05",
+            coap_code="4.05",
+            duration_ms=8.5,
         )
         foreign = EndpointOperationFactory(resource_type=types["utc_offset"], str_value="c")
         base = f"{BASE}/endpoints/{endpoint.endpoint}/operations"
-        assert [r["id"] for r in api.get(base).json()["results"]] == [done.id, queued.id]
+        assert [r["id"] for r in api.get(base).json()["results"]] == [failed.id, done.id, queued.id]
         filtered = api.get(base, {"status": "confirmed"}).json()["results"]
         assert [r["id"] for r in filtered] == [done.id]
+        assert filtered[0]["attempts"] == 1
+        assert filtered[0]["coap_code"] == "2.04"
+        assert filtered[0]["failure_reason"] == ""
+        assert filtered[0]["duration_ms"] == 14.25
+        failed_body = api.get(f"{base}/{failed.id}").json()
+        assert failed_body["attempts"] == 1
+        assert failed_body["coap_code"] == "4.05"
+        assert failed_body["failure_reason"] == "Device rejected command with CoAP 4.05"
+        assert failed_body["duration_ms"] == 8.5
         assert api.get(base, {"status": "bogus"}).status_code == 400
-        assert api.get(f"{base}/{queued.id}").json()["status"] == "queued"
+        queued_body = api.get(f"{base}/{queued.id}").json()
+        assert queued_body["status"] == "queued"
+        assert queued_body["attempts"] == 0
+        assert queued_body["failure_reason"] == ""
+        assert queued_body["coap_code"] == ""
+        assert queued_body["duration_ms"] is None
         assert api.get(f"{base}/{foreign.id}").status_code == 404
 
 

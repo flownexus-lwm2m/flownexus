@@ -585,16 +585,26 @@ class TestFirmwareFotaAndCommandAuditEvents:
             object_id=3, resource_id=4, defaults={"name": "Reboot", "data_type": "NONE"}
         )
         op_ok = EndpointOperation.objects.create(
-            endpoint=ep, resource_type=rt_exec, operation_type="execute"
+            endpoint=ep,
+            resource_type=rt_exec,
+            operation_type="execute",
+            actor="token:fnx_abcd1234",
         )
         op_timeout = EndpointOperation.objects.create(
-            endpoint=ep, resource_type=rt_exec, operation_type="execute"
+            endpoint=ep,
+            resource_type=rt_exec,
+            operation_type="execute",
+            actor="token:fnx_abcd1234",
         )
         op_reject = EndpointOperation.objects.create(
-            endpoint=ep, resource_type=rt_exec, operation_type="execute"
+            endpoint=ep,
+            resource_type=rt_exec,
+            operation_type="execute",
+            actor="token:fnx_abcd1234",
         )
 
         resp_200 = MagicMock(status_code=200, text='{"code":"2.04"}')
+        resp_200.json.return_value = {"code": "2.04"}
         resp_504 = MagicMock(status_code=504, text='{"error":"timeout"}')
         resp_502 = MagicMock(status_code=502, text='{"code":"4.05"}')
         resp_502.json.return_value = {"code": "4.05"}
@@ -621,15 +631,30 @@ class TestFirmwareFotaAndCommandAuditEvents:
         assert len(confirmed) == 1
         assert confirmed[0]["operation_id"] == op_ok.id
         assert confirmed[0]["request_id"] == "req-cmd-trace-1"
+        assert confirmed[0]["actor"] == "token:fnx_abcd1234"
 
         ambiguous = _events(caplog, "command.ambiguous", category="audit")
         assert len(ambiguous) == 1
         assert ambiguous[0]["operation_id"] == op_timeout.id
+        assert ambiguous[0]["actor"] == "token:fnx_abcd1234"
 
         rejected = _events(caplog, "command.rejected", category="audit")
         assert len(rejected) == 1
         assert rejected[0]["operation_id"] == op_reject.id
         assert rejected[0]["coap_code"] == "4.05"
+        assert rejected[0]["actor"] == "token:fnx_abcd1234"
+
+        op_ok.refresh_from_db()
+        op_timeout.refresh_from_db()
+        op_reject.refresh_from_db()
+        assert (op_ok.transmit_counter, op_ok.coap_code, op_ok.failure_reason) == (1, "2.04", "")
+        assert op_ok.duration_ms is not None
+        assert (op_timeout.transmit_counter, op_timeout.coap_code) == (1, "")
+        assert "504" in op_timeout.failure_reason
+        assert op_timeout.duration_ms is not None
+        assert (op_reject.transmit_counter, op_reject.coap_code) == (1, "4.05")
+        assert "4.05" in op_reject.failure_reason
+        assert op_reject.duration_ms is not None
 
     def test_failed_api_firmware_start_does_not_emit_firmware_uploaded_audit(
         self, client, admin_user, tmp_path, settings, caplog

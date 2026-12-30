@@ -420,9 +420,10 @@ class TestFotaDispatchAndReliability:
             send_operation(op.id)
         op.refresh_from_db()
         assert op.status == EndpointOperation.Status.AMBIGUOUS
+        assert op.failure_reason != ""
         mock_read5.assert_called_once_with(ep.endpoint)
 
-        # Case A: GET /5 shows 5/0/3=0 (IDLE) -> re-queues 5/0/1 for retry
+        # Case A: GET /5 shows 5/0/3=0 (IDLE) -> re-queues 5/0/1 and clears failure_reason
         with (
             patch("sensordata.tasks.requests.get", return_value=_obj5_read_response(state=0)),
             patch("sensordata.tasks.process_pending_operations.delay") as mock_proc,
@@ -431,11 +432,13 @@ class TestFotaDispatchAndReliability:
             read_firmware_object(ep.endpoint)
         op.refresh_from_db()
         assert op.status == EndpointOperation.Status.QUEUED
+        assert op.failure_reason == ""
         mock_proc.assert_called_once_with(ep.endpoint)
 
-        # Case B: Next 504, but GET /5 shows 5/0/3=1 (DOWNLOADING) -> confirms op without retry
+        # Case B: Next 504, but GET /5 shows 5/0/3=1 -> confirms op and clears failure_reason
         op.status = EndpointOperation.Status.AMBIGUOUS
-        op.save(update_fields=["status"])
+        op.failure_reason = "Device did not respond within timeout (HTTP 504)"
+        op.save(update_fields=["status", "failure_reason"])
         with (
             patch("sensordata.tasks.requests.get", return_value=_obj5_read_response(state=1)),
             patch("sensordata.tasks.process_pending_operations.delay") as mock_proc,
@@ -445,6 +448,7 @@ class TestFotaDispatchAndReliability:
         op.refresh_from_db()
         fw_update.refresh_from_db()
         assert op.status == EndpointOperation.Status.CONFIRMED
+        assert op.failure_reason == ""
         assert fw_update.status == FirmwareUpdate.Status.DOWNLOADING
         mock_proc.assert_not_called()
 
@@ -453,8 +457,10 @@ class TestFotaDispatchAndReliability:
         fw_update = start_firmware_update(ep, FirmwareFactory(version="v4.5.0"))
         op = fw_update.send_uri_operation
         op.status = EndpointOperation.Status.SENDING
+        op.coap_code = "5.00"
+        op.duration_ms = 123.45
         op.last_attempt = timezone.now() - timedelta(seconds=STALE_SENDING_SECONDS + 10)
-        op.save(update_fields=["status", "last_attempt"])
+        op.save(update_fields=["status", "coap_code", "duration_ms", "last_attempt"])
 
         with (
             patch("sensordata.tasks.send_operation.delay") as mock_send,
@@ -465,8 +471,37 @@ class TestFotaDispatchAndReliability:
         op.refresh_from_db()
         assert op.status == EndpointOperation.Status.AMBIGUOUS
         assert op.transmit_counter == 1
+        assert op.coap_code == ""
+        assert op.duration_ms is None
+        assert "stale" in op.failure_reason.lower()
         mock_send.assert_not_called()
         mock_read5.assert_called_once_with(ep.endpoint)
+
+    def test_normal_write_timeout_final_failure_reports_timeout_reason(self):
+        ep = EndpointFactory(endpoint="urn:fota:write-timeout")
+        from sensordata.models import ResourceType
+
+        rt = ResourceType.objects.get(object_id=3, resource_id=14)
+        op_req = EndpointOperation.objects.create(
+            endpoint=ep, resource_type=rt, str_value="+02:00", operation_type="write"
+        )
+        with patch("sensordata.tasks.requests.put", side_effect=req_lib.Timeout):
+            for _ in range(3):
+                send_operation(op_req.id)
+        op_req.refresh_from_db()
+        assert op_req.status == EndpointOperation.Status.FAILED
+        assert "timed out after 3 attempts (request timed out)" in op_req.failure_reason
+
+        op_504 = EndpointOperation.objects.create(
+            endpoint=ep, resource_type=rt, str_value="+02:00", operation_type="write"
+        )
+        with patch("sensordata.tasks.requests.put") as mock_put:
+            mock_put.return_value.status_code = 504
+            for _ in range(3):
+                send_operation(op_504.id)
+        op_504.refresh_from_db()
+        assert op_504.status == EndpointOperation.Status.FAILED
+        assert "timed out after 3 attempts (last HTTP 504)" in op_504.failure_reason
 
     def test_atomic_ingest_rolls_back_on_mid_batch_error(self, leshan_client):
         ep = EndpointFactory(endpoint="urn:fota:atomic")

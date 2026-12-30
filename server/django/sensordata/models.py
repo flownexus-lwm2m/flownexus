@@ -465,6 +465,9 @@ class EndpointOperation(models.Model):
         default=Status.QUEUED,
     )
     transmit_counter = models.IntegerField(default=0)
+    failure_reason = models.TextField(default="", db_default="", blank=True)
+    coap_code = models.CharField(max_length=16, default="", db_default="", blank=True)
+    duration_ms = models.FloatField(null=True, blank=True)
     timestamp_created = models.DateTimeField(auto_now_add=True, blank=True)
     last_attempt = models.DateTimeField(null=True, blank=True)
     timestamp_confirmed = models.DateTimeField(null=True, blank=True, editable=False)

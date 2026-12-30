@@ -339,8 +339,22 @@ class TestCommandResults:
 
         assert operation.status == status
         deferred = name in ("unknown_endpoint", "transport_mismatch")
-        expected_attempts = 0 if status == "CONFIRMED" or deferred else 1
+        expected_attempts = 0 if deferred else 1
         assert operation.transmit_counter == expected_attempts
+        if deferred:
+            assert operation.duration_ms is None
+            assert operation.failure_reason == ""
+            assert operation.coap_code == ""
+        else:
+            assert operation.duration_ms is not None
+        if status == "CONFIRMED":
+            assert operation.failure_reason == ""
+            assert operation.coap_code == "2.04"
+        elif name == "write_rejected":
+            assert operation.coap_code == "4.05"
+            assert "4.05" in operation.failure_reason
+        elif status == "FAILED":
+            assert operation.failure_reason != ""
 
     def test_execute_timeout_is_marked_ambiguous(self):
         operation = self.operation(5, 2)

@@ -104,7 +104,21 @@ class OperationSerializer(serializers.Serializer):
     status = serializers.SerializerMethodField(
         help_text="queued, sending, confirmed, failed, ambiguous, or cancelled"
     )
-    attempts = serializers.IntegerField(source="transmit_counter")
+    attempts = serializers.IntegerField(
+        source="transmit_counter",
+        help_text="Completed transmission attempts (1 on first-try confirmation; 0 while queued "
+        "or deferred)",
+    )
+    failure_reason = serializers.CharField(
+        help_text="Error reason when failed or ambiguous; empty otherwise"
+    )
+    coap_code = serializers.CharField(
+        help_text="CoAP response code from the device (for example 2.04 or 4.05); empty if none"
+    )
+    duration_ms = serializers.FloatField(
+        allow_null=True,
+        help_text="Round-trip duration of the last transmission attempt in milliseconds",
+    )
     created_at = serializers.DateTimeField(source="timestamp_created")
     last_attempt_at = serializers.DateTimeField(source="last_attempt", allow_null=True)
     confirmed_at = serializers.DateTimeField(source="timestamp_confirmed", allow_null=True)

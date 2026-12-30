@@ -513,7 +513,8 @@ def _confirm_if_ambiguous(op: EndpointOperation | None) -> None:
     if op is not None and op.status == EndpointOperation.Status.AMBIGUOUS:
         op.status = EndpointOperation.Status.CONFIRMED
         op.timestamp_confirmed = timezone.now()
-        op.save(update_fields=["status", "timestamp_confirmed"])
+        op.failure_reason = ""
+        op.save(update_fields=["status", "timestamp_confirmed", "failure_reason"])
 
 
 def is_leftover_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> bool:
@@ -988,11 +989,14 @@ def _reconcile_ambiguous_op(
         return
     if op.transmit_counter >= MAX_WRITE_RETRIES:
         op.status = EndpointOperation.Status.FAILED
-        op.save(update_fields=["status"])
+        op.failure_reason = max_retries_reason
+        op.save(update_fields=["status", "failure_reason"])
         on_operation_failed(op, reason=max_retries_reason)
     else:
         op.status = EndpointOperation.Status.QUEUED
-        op.save(update_fields=["status"])
+        op.failure_reason = ""
+        op.coap_code = ""
+        op.save(update_fields=["status", "failure_reason", "coap_code"])
         _schedule_dispatch(endpoint_id)
 
 

@@ -257,7 +257,14 @@ or ``system``. For a user, ``actor_role`` gives the role at that time
 (``viewer``, ``operator``, ``admin``, or ``superuser``); else it is ``null``.
 FOTA operations have the actor of their firmware update; the empty ``5/0/1``
 write that aborts a cancelled update has the actor who cancelled it.
-``confirmed_at`` is the time the device accepted the operation.
+``attempts`` counts completed transmission attempts (``1`` on a first-try
+confirmation; ``0`` while queued or deferred on an offline or sleeping
+endpoint). ``confirmed_at`` is the time the device accepted the operation.
+``failure_reason`` describes why a ``failed`` or ``ambiguous`` operation did
+not succeed (empty otherwise). ``coap_code`` holds the Constrained Application
+Protocol (CoAP) response code returned by the device (for example ``2.04`` or
+``4.05``; empty if none). ``duration_ms`` is the round-trip duration of the
+last transmission attempt in milliseconds, or ``null`` before any attempt.
 
 Observations
 ------------
