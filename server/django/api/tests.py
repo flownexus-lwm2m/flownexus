@@ -360,6 +360,108 @@ class TestEndpoints:
         assert page["next"]
         assert len(api.get(page["next"]).json()["results"]) == 1
 
+    def test_endpoint_exposes_registration_and_unregistration_metadata(
+        self, site, api, client, settings
+    ):
+        from django.core.management import call_command
+
+        call_command("sync_lwm2m_models")
+        ep = EndpointFactory(site=site, endpoint="urn:imei:reg-meta", registered=False)
+        now = timezone.now().replace(microsecond=0)
+
+        def fmt(dt):
+            return dt.isoformat().replace("+00:00", "Z")
+
+        t_reg = fmt(now - timedelta(seconds=30))
+        t_exp = fmt(now - timedelta(seconds=20))
+        t_rereg = fmt(now - timedelta(seconds=10))
+        t_dereg = fmt(now)
+        headers = {"HTTP_X_FLOWNEXUS_TOKEN": settings.LESHAN_TOKEN}
+
+        with (
+            mock.patch("sensordata.ingest.read_device_object.delay"),
+            mock.patch("sensordata.ingest.process_pending_operations.delay"),
+        ):
+            r = client.post(
+                "/flownexus/ingest/registration",
+                {
+                    "ep": ep.endpoint,
+                    "event": "registered",
+                    "time": t_reg,
+                    "lifetime": 300,
+                    "binding_mode": "U",
+                    "transport_security": "plaintext",
+                },
+                content_type="application/json",
+                **headers,
+            )
+            assert r.status_code == 201
+            body = api.get(f"{BASE}/endpoints/{ep.endpoint}/").json()
+            assert body["registered"] is True
+            assert body["reachability"] == "online"
+            assert body["last_registration_at"] == t_reg
+            assert body["last_unregistered_at"] is None
+            assert body["last_unregistered_expired"] is None
+
+            r = client.post(
+                "/flownexus/ingest/registration",
+                {
+                    "ep": ep.endpoint,
+                    "event": "unregistered",
+                    "time": t_exp,
+                    "expired": True,
+                    "transport_security": "plaintext",
+                },
+                content_type="application/json",
+                **headers,
+            )
+            assert r.status_code == 201
+            body = api.get(f"{BASE}/endpoints/{ep.endpoint}/").json()
+            assert body["registered"] is False
+            assert body["reachability"] == "offline"
+            assert body["last_registration_at"] == t_reg
+            assert body["last_unregistered_at"] == t_exp
+            assert body["last_unregistered_expired"] is True
+
+            r = client.post(
+                "/flownexus/ingest/registration",
+                {
+                    "ep": ep.endpoint,
+                    "event": "registered",
+                    "time": t_rereg,
+                    "lifetime": 300,
+                    "binding_mode": "U",
+                    "transport_security": "plaintext",
+                },
+                content_type="application/json",
+                **headers,
+            )
+            assert r.status_code == 201
+            body = api.get(f"{BASE}/endpoints/{ep.endpoint}/").json()
+            assert body["registered"] is True
+            assert body["last_registration_at"] == t_rereg
+            assert body["last_unregistered_at"] == t_exp
+            assert body["last_unregistered_expired"] is True
+
+            r = client.post(
+                "/flownexus/ingest/registration",
+                {
+                    "ep": ep.endpoint,
+                    "event": "unregistered",
+                    "time": t_dereg,
+                    "expired": False,
+                    "transport_security": "plaintext",
+                },
+                content_type="application/json",
+                **headers,
+            )
+            assert r.status_code == 201
+            body = api.get(f"{BASE}/endpoints/{ep.endpoint}/").json()
+            assert body["registered"] is False
+            assert body["last_registration_at"] == t_rereg
+            assert body["last_unregistered_at"] == t_dereg
+            assert body["last_unregistered_expired"] is False
+
 
 class TestReachability:
     now = timezone.now()

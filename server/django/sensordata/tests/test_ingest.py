@@ -5,7 +5,7 @@
 #
 """Unit tests of sensordata.ingest without the HTTP layer."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -414,6 +414,38 @@ class TestRegistration:
         record("ep", "registered", T1, lifetime=60, binding_mode="UQ")
         endpoint = Endpoint.objects.get()
         assert (endpoint.lifetime, endpoint.binding_mode) == (60, "UQ")
+        assert endpoint.last_registered_at == T1
+        assert endpoint.last_unregistered_at is None
+        assert endpoint.last_unregistered_expired is None
+
+    def test_unregistration_preserves_last_registered_at_and_records_expired(self, tasks, record):
+        t3 = T2 + timedelta(seconds=30)
+        t4 = t3 + timedelta(seconds=30)
+
+        record("ep", "registered", T1, lifetime=60, binding_mode="U")
+        record("ep", "unregistered", T2, expired=True)
+        endpoint = Endpoint.objects.get()
+        assert endpoint.registered is False
+        assert endpoint.last_registration_event_at == T2
+        assert endpoint.last_registered_at == T1
+        assert endpoint.last_unregistered_at == T2
+        assert endpoint.last_unregistered_expired is True
+
+        # Re-registering advances last_registered_at while keeping last_unregistered_* history.
+        record("ep", "registered", t3, lifetime=60, binding_mode="U")
+        endpoint.refresh_from_db()
+        assert endpoint.registered is True
+        assert endpoint.last_registered_at == t3
+        assert endpoint.last_unregistered_at == T2
+        assert endpoint.last_unregistered_expired is True
+
+        # Explicit deregistration sets last_unregistered_expired=False and keeps last_registered_at.
+        record("ep", "unregistered", t4, expired=False)
+        endpoint.refresh_from_db()
+        assert endpoint.registered is False
+        assert endpoint.last_registered_at == t3
+        assert endpoint.last_unregistered_at == t4
+        assert endpoint.last_unregistered_expired is False
 
     @pytest.mark.parametrize(
         ("status", "woken"),

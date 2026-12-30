@@ -56,6 +56,12 @@ class RegistrationEventSerializer(serializers.Serializer):
     transport_security = serializers.ChoiceField(
         choices=Endpoint.TransportSecurity.choices, help_text=TRANSPORT_HELP
     )
+    expired = serializers.BooleanField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text="True on lifetime expiry, false on explicit deregistration (unregistered only)",
+    )
 
 
 class SingleResourceSerializer(serializers.Serializer):

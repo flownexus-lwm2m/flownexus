@@ -115,8 +115,10 @@ optional.
        ``/3303/0/5700,/3323/0/5700``), ``from``, ``to``.
    * - ``GET /api/v1/endpoints/{name}/events/``
      - Events (one LwM2M Send or read each), newest first, with ``id``,
-       ``type``, ``time``, and ``resources``. ``type`` is the object ID (the
-       first object ID for a multi-object Send). Optional ``from``, ``to``.
+       ``type``, ``time``, and ``resources``. ``type`` is the object ID of the
+       event (for a multi-object Send, the object ID of the first resource,
+       while ``resources`` lists all objects in the Send). Optional ``from``,
+       ``to``.
    * - ``POST /api/v1/endpoints/{name}/write/``
      - Queue a write: ``{"path": "/3/0/14", "value": "+02:00"}``.
    * - ``POST /api/v1/endpoints/{name}/execute/``
@@ -181,7 +183,9 @@ observe the resource (see :ref:`lwm2m-observe`) or let the firmware send it.
 records under object ``10240`` (``/10240/0/0`` ``ep_registered``,
 ``/10240/0/1`` ``ep_unregistered``, and ``/10240/0/2``
 ``ep_registration_update``) as epoch-millisecond integers (see
-:ref:`ref-lwm2m-types`).
+:ref:`ref-lwm2m-types`). Query
+``GET /api/v1/endpoints/{name}/history/?path=/10240`` to inspect the full
+registration and unregistration timeline of an endpoint.
 
 Pagination
 ----------
@@ -234,10 +238,16 @@ derives it from the registration data that Leshan forwards (see
 
 Without lifetime and binding mode (registrations from an older Leshan) the
 state is only ``online`` or ``offline``. ``last_registration_at`` records the
-time of the newest registration, registration update, or deregistration event.
-``last_seen_at`` is the last registration, update, or data from the endpoint;
-for data, Django updates it at most every 30 s (for queue mode, at most every
-fifth of the awake window if that is shorter).
+time of the newest registration or registration update (it is not overwritten
+by deregistration). ``last_unregistered_at`` records the time of the newest
+deregistration or registration expiry, or ``null`` if the endpoint has never
+unregistered. ``last_unregistered_expired`` is ``true`` when the last
+unregistration was a lifetime expiry, ``false`` for an explicit deregistration,
+or ``null`` if unknown. ``last_seen_at`` is the last registration, update, or
+data from the endpoint; for data, Django throttles updates to at most once
+every 30 s (for queue mode, at most once every fifth of the awake window if
+that is shorter), so ``last_seen_at`` can lag up to 30 s behind the newest
+reading in ``values/`` or ``history/``.
 
 Operations
 ----------

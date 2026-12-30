@@ -600,6 +600,7 @@ def record_registration_event(
     lifetime: int | None = None,
     binding_mode: str | None = None,
     transport_security: str | None = None,
+    expired: bool | None = None,
 ) -> Endpoint:
     """Store a registration, registration update or deregistration seen by Leshan."""
     with transaction.atomic():
@@ -638,12 +639,15 @@ def record_registration_event(
             )
             return endpoint
 
+        was_registered = endpoint.registered
+        previous_event_at = endpoint.last_registration_event_at
         endpoint.registered = event != "unregistered"
         endpoint.last_registration_event_at = time
         update_fields = ["registered", "last_registration_event_at"]
         if endpoint.registered:
+            endpoint.last_registered_at = time
             endpoint.last_seen_at = max(filter(None, (endpoint.last_seen_at, time)))
-            update_fields.append("last_seen_at")
+            update_fields.extend(["last_registered_at", "last_seen_at"])
             for name, value in (
                 ("lifetime", lifetime),
                 ("binding_mode", binding_mode),
@@ -652,12 +656,30 @@ def record_registration_event(
                 if value is not None:
                     setattr(endpoint, name, value)
                     update_fields.append(name)
+        else:
+            if (
+                endpoint.last_registered_at is None
+                and was_registered
+                and previous_event_at is not None
+            ):
+                endpoint.last_registered_at = previous_event_at
+                update_fields.append("last_registered_at")
+            endpoint.last_unregistered_at = time
+            endpoint.last_unregistered_expired = expired
+            update_fields.extend(["last_unregistered_at", "last_unregistered_expired"])
         endpoint.save(update_fields=update_fields)
         publish_endpoint_change("endpoints", endpoint)
         endpoint_id = endpoint.endpoint
-        if event in ("registered", "unregistered"):
-            ep_log.info(f"device.{event}", f"Device {endpoint_id} {event}")
+        if event == "registered":
+            ep_log.info("device.registered", f"Device {endpoint_id} registered")
             # Leshan drops the observations of the previous registration
+            endpoint.observations.update(status=Observation.Status.PENDING, failure_reason="")
+        elif event == "unregistered":
+            ep_log.info(
+                "device.unregistered",
+                f"Device {endpoint_id} unregistered",
+                expired=expired,
+            )
             endpoint.observations.update(status=Observation.Status.PENDING, failure_reason="")
         active_update = (
             FirmwareUpdate.objects.select_related("execute_operation")

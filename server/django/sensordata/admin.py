@@ -40,7 +40,14 @@ log = logging.getLogger("sensordata")
 class EndpointAdmin(admin.ModelAdmin):
     list_display = ("endpoint", "registered", "last_registration_event_at")
     search_fields = ("endpoint",)
-    readonly_fields = ("endpoint", "registered", "last_registration_event_at")
+    readonly_fields = (
+        "endpoint",
+        "registered",
+        "last_registration_event_at",
+        "last_registered_at",
+        "last_unregistered_at",
+        "last_unregistered_expired",
+    )
 
     def has_add_permission(self, request):
         return False

@@ -140,6 +140,7 @@ class PostRegistrationEventView(IngestView):
             lifetime=data.get("lifetime"),
             binding_mode=data.get("binding_mode"),
             transport_security=data.get("transport_security"),
+            expired=data.get("expired"),
         )
 
 

@@ -45,11 +45,29 @@ class EndpointSerializer(serializers.Serializer):
     lifetime = serializers.IntegerField(allow_null=True, help_text="Registration lifetime (s)")
     binding_mode = serializers.CharField(help_text="LwM2M binding letters; Q = queue mode")
     last_registration_at = serializers.DateTimeField(
-        source="last_registration_event_at",
+        source="effective_last_registered_at",
         allow_null=True,
-        help_text="Time of the last registration, registration update, or deregistration event",
+        help_text="Time of the last registration or registration update (not overwritten by "
+        "deregistration)",
     )
-    last_seen_at = serializers.DateTimeField(allow_null=True)
+    last_unregistered_at = serializers.DateTimeField(
+        allow_null=True,
+        help_text="Time of the last deregistration or registration expiry, or null if never "
+        "unregistered",
+    )
+    last_unregistered_expired = serializers.BooleanField(
+        allow_null=True,
+        help_text="True if the last unregistration was a lifetime expiry, false for explicit "
+        "deregistration, or null if unknown",
+    )
+    last_seen_at = serializers.DateTimeField(
+        allow_null=True,
+        help_text=(
+            "Time of the last registration, update, or data from the endpoint; "
+            "throttled to at most once every 30 s for data (or one-fifth of the "
+            "queue-mode awake window if shorter)"
+        ),
+    )
     firmware_version = serializers.CharField(
         help_text="Latest reported firmware version (3/0/3); empty if none"
     )

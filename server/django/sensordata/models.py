@@ -191,6 +191,22 @@ class Endpoint(models.Model):
     endpoint = models.CharField(max_length=255, unique=True)
     registered = models.BooleanField(default=False)
     last_registration_event_at = models.DateTimeField(null=True, blank=True)
+    last_registered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Last registration or registration update time",
+    )
+    last_unregistered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Last deregistration or expiry time",
+    )
+    last_unregistered_expired = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="True if the last deregistration was a lifetime expiry, False for explicit "
+        "deregistration, null if unknown",
+    )
     lifetime = models.PositiveIntegerField(
         null=True, blank=True, help_text="Registration lifetime in seconds"
     )
@@ -232,6 +248,15 @@ class Endpoint(models.Model):
     @property
     def uses_queue_mode(self) -> bool:
         return "Q" in self.binding_mode
+
+    @property
+    def effective_last_registered_at(self):
+        """Last registration or update time, falling back for legacy registered rows."""
+        if self.last_registered_at is not None:
+            return self.last_registered_at
+        if self.registered:
+            return self.last_registration_event_at
+        return None
 
     def __str__(self):
         return Path(self.endpoint).name

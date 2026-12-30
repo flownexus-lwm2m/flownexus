@@ -227,7 +227,11 @@ class HistoryView(ApiView):
 
     @extend_schema(
         operation_id="endpoints_history",
-        description="Stored values, newest first, optionally below LwM2M paths.",
+        description=(
+            "Stored values, newest first, optionally below LwM2M paths. Registration lifecycle "
+            "events are stored under /10240 (/10240/0/0 ep_registered, /10240/0/1 "
+            "ep_unregistered, /10240/0/2 ep_registration_update)."
+        ),
         parameters=[PATH_FILTER, *TIME_WINDOW],
         responses=ResourceValueSerializer(many=True),
     )
