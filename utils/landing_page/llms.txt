@@ -13,6 +13,7 @@
 - [Public device API reference](https://docs.flownexus.org/reference/public_api_redoc.html): interactive OpenAPI reference for the public device API.
 - [Public device API schema](https://dashboard.flownexus.org/api/v1/schema/): OpenAPI schema served without authentication.
 - [Production deployment](https://docs.flownexus.org/admin/deployment.md): Ansible deployment on a single host.
+- [Sizing and performance](https://docs.flownexus.org/admin/sizing.md): measured DTLS capacity, telemetry throughput, and FOTA wave limits on a 1 vCPU, 2 GB RAM server.
 
 ## Repository
 
