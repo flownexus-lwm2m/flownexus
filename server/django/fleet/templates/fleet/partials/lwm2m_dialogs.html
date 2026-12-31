@@ -1,4 +1,32 @@
-{% load i18n ui %}{# Write and Execute dialogs of the LwM2M tab; fleet.js fills them from the data attributes of the trigger. A rejected write renders write (fleet.lwm2m.WriteForm) and opens the dialog. #}
+{% load i18n ui %}{# Read, Write and Execute dialogs of the LwM2M tab; fleet.js fills them from the data attributes of the trigger. A rejected write renders write (fleet.lwm2m.WriteForm) and opens the dialog; a rejected Read path renders read (path, error). The Read buttons of the table submit fleet-read-form. #}
+<form id="fleet-read-form" method="post" action="{% url 'fleet:endpoint-read' endpoint.endpoint %}" hidden>{% csrf_token %}<input type="hidden" name="q" value="{{ q }}"></form>
+<div class="modal modal-blur fade" id="fleet-read-dialog" tabindex="-1" aria-labelledby="fleet-read-title" aria-hidden="true"{% if read %} data-ui-open{% endif %}>
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="post" action="{% url 'fleet:endpoint-read' endpoint.endpoint %}">
+      {% csrf_token %}
+      <input type="hidden" name="q" value="{{ q }}">
+      <div class="modal-header">
+        <h2 class="modal-title" id="fleet-read-title">{% translate "Read a path" %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% translate 'Close' %}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="fleet-read-path">{% translate "Path" %}</label>
+        <input class="form-control{% if read.error %} is-invalid{% endif %}" id="fleet-read-path" name="path" value="{{ read.path }}" autocomplete="off" required{% if read.error %} aria-invalid="true"{% endif %} aria-describedby="fleet-read-error fleet-read-hint">
+        <div class="invalid-feedback" id="fleet-read-error">{{ read.error }}</div>
+        <div class="form-hint" id="fleet-read-hint">{{ read_hint }}</div>
+        {% if wait == "wakeup" %}
+        <div class="fnx-callout fnx-tone-sleeping mt-3 mb-0">{% icon "zzz" %}<div class="fnx-callout-body">{% translate "The endpoint is sleeping. The read is sent at its next wake-up." %}</div></div>
+        {% elif wait == "registration" %}
+        <div class="fnx-callout fnx-tone-unknown mt-3 mb-0">{% icon "hourglass" %}<div class="fnx-callout-body">{% translate "The endpoint is offline. The read is sent when it registers." %}</div></div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-bs-dismiss="modal">{% translate "Cancel" %}</button>
+        <button type="submit" class="btn btn-primary">{% icon "refresh" %}{% translate "Read" context "LwM2M operation" %}</button>
+      </div>
+    </form>
+  </div>
+</div>
 <div class="modal modal-blur fade" id="fleet-write-dialog" tabindex="-1" aria-labelledby="fleet-write-title" aria-hidden="true" data-fleet-dialog{% if write %} data-ui-open{% endif %}>
   <div class="modal-dialog modal-dialog-centered">
     <form class="modal-content" method="post" action="{% url 'fleet:endpoint-write' endpoint.endpoint %}">

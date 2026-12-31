@@ -242,7 +242,7 @@
 
   document.addEventListener("shown.bs.modal", (event) => {
     const field = event.target.querySelector(
-      "[data-fleet-input]:not([hidden]), select[name='endpoint'], select[name='firmware'], input[name='version']:not([type='hidden'])",
+      "[data-fleet-input]:not([hidden]), select[name='endpoint'], select[name='firmware'], input[name='version']:not([type='hidden']), input[name='path']:not([type='hidden'])",
     );
     field?.focus();
   });

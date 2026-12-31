@@ -165,6 +165,16 @@ SCENARIOS = {
         steps=((f"http GET {DEVICE}/5?timeout=5",),),
         kind="command",
     ),
+    "read_object_instance": Scenario(
+        "Read of an object instance, as Django requests it for a Read operation.",
+        steps=((f"http GET {DEVICE}/3303/0?timeout=5",),),
+        kind="command",
+    ),
+    "read_resource": Scenario(
+        "Read of one resource, as Django requests it for a Read operation.",
+        steps=((f"http GET {DEVICE}/3303/0/5700?timeout=5",),),
+        kind="command",
+    ),
     "write_package_uri": Scenario(
         "Write of Firmware Update Package URI (5/0/1).",
         steps=(

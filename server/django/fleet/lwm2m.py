@@ -44,6 +44,7 @@ FIRMWARE_OBJECT = 5
 PENDING_STATUSES = (EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING)
 
 
+READ_HINT = _("Object instance or resource, for example /3303/0 or /3303/0/5700.")
 FIRMWARE_ERROR = _(
     "Firmware update resources (Object 5) are written by firmware updates, not by hand. "
     "Start or cancel an update on the Firmware tab."
@@ -142,12 +143,15 @@ class ResourceRow:
     actions: bool
     current: str
     pending: EndpointOperation | None
+    read_path: str = ""
 
 
 @dataclass
 class InstanceGroup:
     path: str
     instance_id: int
+    readable: bool = False
+    pending: EndpointOperation | None = None
     rows: list[ResourceRow] = field(default_factory=list)
 
 
@@ -188,7 +192,8 @@ def _matches(row: ResourceRow, q: str) -> bool:
 def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url: str):
     """Latest value of each resource plus the executable resources of reported instances.
 
-    Writes target resources (three levels), so resource instances are not writable.
+    Writes target resources (three levels), so resource instances are not writable. A Read of a
+    resource instance reads its whole resource.
     """
     latest = list(services.latest_values(principal, endpoint.endpoint))
     pending = {}
@@ -200,6 +205,7 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
     for operation in operations:
         pending[services.operation_path(operation)] = operation
     instances = sorted({(row.resource_type.object_id, row.instance_id) for row in latest})
+    readable = {row.resource_type.object_id for row in latest if row.resource_type.readable}
     executable = ResourceType.objects.filter(
         object_id__in={object_id for object_id, _ in instances}, operations="E"
     ).order_by("object_id", "resource_id")
@@ -221,6 +227,7 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
         resource = LwM2MPath(rt.object_id, instance_id, rt.resource_id)
         target = LwM2MPath(rt.object_id, instance_id, rt.resource_id, resource_instance)
         path = str(target if multi else resource)
+        operation = pending.get(str(resource))
         item = ResourceRow(
             path=path,
             name=f"{rt.name} [{resource_instance}]" if multi else rt.name,
@@ -232,7 +239,8 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
             executable=rt.executable and not multi,
             actions=rt.object_id != FIRMWARE_OBJECT,
             current=input_value(row) if row else "",
-            pending=None if multi else pending.get(str(resource)),
+            pending=operation if operation and (operation.is_read or not multi) else None,
+            read_path=str(resource) if rt.readable else "",
         )
         total += 1
         if not _matches(item, q):
@@ -240,7 +248,12 @@ def current_values(principal: Principal, endpoint: Endpoint, q: str, history_url
         shown += 1
         group = groups.setdefault(rt.object_id, ObjectGroup(rt.object_id, rt.object_name))
         if not group.instances or group.instances[-1].instance_id != instance_id:
-            group.instances.append(InstanceGroup(f"/{rt.object_id}/{instance_id}", instance_id))
+            instance = str(LwM2MPath(rt.object_id, instance_id))
+            group.instances.append(
+                InstanceGroup(
+                    instance, instance_id, rt.object_id in readable, pending.get(instance)
+                )
+            )
         group.instances[-1].rows.append(item)
     return CurrentValues(list(groups.values()), total, shown)
 

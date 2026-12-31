@@ -258,11 +258,13 @@ class TestPermissions:
             assert response.status_code == 400, path
             assert response.json() == {bad: ["Unknown query parameter."]}
 
-    def test_read_scope_cannot_write(self, site, endpoint, types, no_dispatch):
+    @pytest.mark.parametrize("action", ["write", "read"])
+    def test_read_scope_cannot_send_operations(self, site, endpoint, types, no_dispatch, action):
         client = client_for(issue(site, scope=ApiToken.Scope.READ))
+        body = {"path": "/3/0/14"} | ({"value": "+01:00"} if action == "write" else {})
         response = client.post(
-            f"{BASE}/endpoints/{endpoint.endpoint}/write",
-            {"path": "/3/0/14", "value": "+01:00"},
+            f"{BASE}/endpoints/{endpoint.endpoint}/{action}",
+            body,
             content_type="application/json",
         )
         assert response.status_code == 403
@@ -734,6 +736,61 @@ class TestOperations:
         assert response.status_code == 202
         assert response.json()["type"] == "execute"
         assert response.json()["value"] is None
+
+    @pytest.mark.parametrize(
+        ("path", "stored", "object_name"),
+        [
+            ("/3303/0/5700", (3303, 0, 5700), None),
+            ("3303/2/", (3303, 2, None), "Temperature"),
+            ("/5/0", (5, 0, None), "Firmware Update"),
+        ],
+    )
+    def test_read(
+        self,
+        api,
+        endpoint,
+        types,
+        no_dispatch,
+        django_capture_on_commit_callbacks,
+        path,
+        stored,
+        object_name,
+    ):
+        ResourceTypeFactory(object_id=5, resource_id=3, object_name="Firmware Update")
+        with (
+            mock.patch("core.audit.log_audit") as log_audit,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            response = self.post(api, endpoint, "read", {"path": path})
+        assert response.status_code == 202
+        data = response.json()
+        assert data["path"] == f"/{path.strip('/')}"
+        assert (data["type"], data["value"], data["status"]) == ("read", None, "queued")
+        operation = EndpointOperation.objects.get(pk=data["id"])
+        rt = operation.resource_type
+        target = (rt.object_id, operation.instance_id, rt.resource_id) if rt else None
+        assert (target or (operation.object_id, operation.instance_id, None)) == stored
+        no_dispatch.assert_called_once_with(endpoint.endpoint)
+        assert log_audit.call_args.args[0] == "command.queued"
+        assert log_audit.call_args.kwargs["resource_path"] == path.strip("/")
+
+        base = f"{BASE}/endpoints/{endpoint.endpoint}/operations"
+        assert api.get(f"{base}/{operation.pk}").json() == data
+        assert api.get(base).json()["results"] == [data]
+        principal = Principal.for_user(UserFactory(is_superuser=True))
+        found = services.query_operations(principal, services.OperationQuery(type="read"))
+        assert [op.object_name for op in found.queryset] == [object_name]
+
+    @pytest.mark.parametrize(
+        "path",
+        ["", "/3", "/3/0/x", "/3/0/7/1", "/4711/0", "/3/0/12345", "/3/0/4", "/10240/0", "/65536/0"],
+    )
+    def test_invalid_read_is_400(self, api, endpoint, types, no_dispatch, path):
+        ResourceTypeFactory(object_id=10240, resource_id=0, operations="")
+        response = self.post(api, endpoint, "read", {"path": path})
+        assert response.status_code == 400
+        assert "path" in response.json()
+        assert not EndpointOperation.objects.exists()
 
     @pytest.mark.parametrize(
         ("action", "body", "field"),

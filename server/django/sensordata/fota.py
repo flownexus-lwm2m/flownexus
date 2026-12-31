@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.conf import settings
@@ -56,6 +56,12 @@ def _schedule_reconcile(endpoint_id: str) -> None:
     from .tasks import reconcile_observations
 
     transaction.on_commit(lambda: reconcile_observations.delay(endpoint_id))
+
+
+def _schedule_reads(endpoint_pk: int) -> None:
+    from .tasks import dispatch_reads
+
+    transaction.on_commit(lambda: dispatch_reads(endpoint_pk))
 
 
 def _schedule_device_read(endpoint_id: str) -> None:
@@ -158,6 +164,7 @@ def get_active_update(endpoint: Endpoint) -> FirmwareUpdate | None:
 def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
     """Cancel any non-terminal operations and the observation of a finished FirmwareUpdate."""
     _schedule_reconcile(fw_update.endpoint.endpoint)
+    cancelled = False
     for op in (fw_update.send_uri_operation, fw_update.execute_operation):
         if op is not None:
             updated = EndpointOperation.objects.filter(
@@ -166,18 +173,21 @@ def abort_pending_operations(fw_update: FirmwareUpdate) -> None:
             if updated:
                 op.status = EndpointOperation.Status.CANCELLED
                 publish_endpoint_change("operations", fw_update.endpoint)
+                cancelled = True
+    if cancelled and fw_update.endpoint.registered:
+        _schedule_reads(fw_update.endpoint_id)
 
 
 def is_abort_write(op: EndpointOperation) -> bool:
     """Return True for the empty 5/0/1 write that aborts the download of a cancelled update."""
     rt = op.resource_type
-    return rt.object_id == 5 and rt.resource_id == 1 and op.str_value == ""
+    return rt is not None and rt.object_id == 5 and rt.resource_id == 1 and op.str_value == ""
 
 
 def _package_uri_writes(endpoint_id: int):
     return EndpointOperation.objects.filter(
         endpoint=endpoint_id, resource_type__object_id=5, resource_type__resource_id=1
-    )
+    ).exclude(operation_type=EndpointOperation.READ)
 
 
 def _open_abort_writes(endpoint_id: int):
@@ -191,6 +201,7 @@ def is_held_back(operation_id: int) -> bool:
     op = (
         EndpointOperation.objects.select_related("resource_type")
         .filter(pk=operation_id, resource_type__object_id=5, resource_type__resource_id=1)
+        .exclude(operation_type=EndpointOperation.READ)
         .first()
     )
     if op is None:
@@ -517,7 +528,9 @@ def _confirm_if_ambiguous(op: EndpointOperation | None) -> None:
         op.save(update_fields=["status", "timestamp_confirmed", "failure_reason"])
 
 
-def is_leftover_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> bool:
+def is_leftover_report(
+    endpoint: Endpoint, resources_by_id: dict[int, Any], reported_at: datetime
+) -> bool:
     """Return True for observed state and result that belong to an earlier update.
 
     Writing 5/0/1 triggers a notification of /5/0, often before the device resets both values.
@@ -548,8 +561,11 @@ def is_leftover_report(endpoint: Endpoint, resources_by_id: dict[int, Any]) -> b
         )
         if str(resources_by_id.get(resource_id, before)) != str(before):
             return False
-        # A change since the write shows that the device has left the earlier update
-        if any(v != before for v in values.filter(timestamp_created__gt=uri_op.last_attempt)):
+        # A change from the write to this report shows that the device left the earlier update
+        since = values.filter(
+            timestamp_created__gt=uri_op.last_attempt, timestamp_created__lte=reported_at
+        )
+        if any(v != before for v in since):
             return False
     return True
 

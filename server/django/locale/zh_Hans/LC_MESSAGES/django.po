@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 13:21+0000\n"
+"POT-Creation-Date: 2026-12-30 20:06+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: Chinese (Simplified)\n"
@@ -187,6 +187,9 @@ msgstr "请至少选择一个 Endpoint。"
 msgid "Choose a site other than the source."
 msgstr "请选择源站点以外的站点。"
 
+msgid "Object instance or resource, for example /3303/0 or /3303/0/5700."
+msgstr "Object Instance 或 Resource，例如 /3303/0 或 /3303/0/5700。"
+
 msgid ""
 "Firmware update resources (Object 5) are written by firmware updates, not by "
 "hand. Start or cancel an update on the Firmware tab."
@@ -272,6 +275,10 @@ msgstr "Write"
 
 msgid "Execute"
 msgstr "Execute"
+
+msgctxt "LwM2M operation"
+msgid "Read"
+msgstr "Read"
 
 msgid "Firmware update steps"
 msgstr "Firmware 更新步骤"
@@ -430,8 +437,8 @@ msgid "%(count)s operation pending"
 msgid_plural "%(count)s operations pending"
 msgstr[0] "%(count)s 个 Operation 待处理"
 
-msgid "Writes and executes, last 7 days"
-msgstr "Write 和 Execute，最近 7 天"
+msgid "Reads, writes, and executes, last 7 days"
+msgstr "Read、Write 和 Execute，最近 7 天"
 
 #, python-format
 msgid "confirmed of %(count)s completed operation"
@@ -636,9 +643,13 @@ msgstr ""
 "Endpoint 报告的所有值，最新在前。带时间戳的值（LwM2M Send）显示设备时间。"
 
 msgid ""
-"The last reported value of each resource. Write and Execute are queued as "
-"operations."
-msgstr "每个 Resource 最后报告的值。Write 和 Execute 将作为 Operation 排队。"
+"The last reported value of each resource. Read, Write, and Execute are "
+"queued as operations."
+msgstr ""
+"每个 Resource 最后报告的值。Read、Write 和 Execute 将作为 Operation 排队。"
+
+msgid "Read path…"
+msgstr "Read 路径…"
 
 msgid "Endpoint not found"
 msgstr "未找到 Endpoint"
@@ -1052,11 +1063,11 @@ msgstr "截至"
 
 #, python-format
 msgid ""
-"Writes, executes, and firmware update steps sent to endpoints in %(scope)s, "
-"with who created them."
+"Reads, writes, executes, and firmware update steps sent to endpoints in "
+"%(scope)s, with who created them."
 msgstr ""
-"发送到 %(scope)s 中 Endpoint 的 Write、Execute 和 Firmware 更新步骤，以及创建"
-"者。"
+"发送到 %(scope)s 中 Endpoint 的 Read、Write、Execute 和 Firmware 更新步骤，以"
+"及创建者。"
 
 msgid "Operation summary"
 msgstr "Operation 摘要"
@@ -1324,6 +1335,10 @@ msgid "Execute %(name)s (%(path)s)"
 msgstr "Execute %(name)s (%(path)s)"
 
 #, python-format
+msgid "Read %(name)s (%(path)s)"
+msgstr "Read %(name)s (%(path)s)"
+
+#, python-format
 msgid "History of %(name)s (%(path)s)"
 msgstr "%(name)s (%(path)s) 的历史"
 
@@ -1341,6 +1356,15 @@ msgstr "Endpoint 尚未注册，因此尚未报告任何 Resource。"
 
 msgid "The endpoint has not reported any resources."
 msgstr "Endpoint 尚未报告任何 Resource。"
+
+msgid "Read a path"
+msgstr "Read 路径"
+
+msgid "The endpoint is sleeping. The read is sent at its next wake-up."
+msgstr "Endpoint 处于休眠状态。Read 将在下次唤醒时发送。"
+
+msgid "The endpoint is offline. The read is sent when it registers."
+msgstr "Endpoint 已离线。Read 将在其注册时发送。"
 
 msgid "Write resource"
 msgstr "Write Resource"
@@ -1402,6 +1426,10 @@ msgstr "请尝试其他路径或时间段，或重置筛选。"
 
 msgid "Values appear here once the endpoint reports resources."
 msgstr "Endpoint 报告 Resource 后，值会显示在此处。"
+
+#, python-format
+msgid "Read %(path)s"
+msgstr "Read %(path)s"
 
 msgid "Observe a path"
 msgstr "Observe 路径"
@@ -1468,8 +1496,9 @@ msgid "No operations yet"
 msgstr "暂无 Operation"
 
 msgid ""
-"Writes, executes, and firmware update steps appear here once they are queued."
-msgstr "Write、Execute 和 Firmware 更新步骤在排队后会显示在此处。"
+"Reads, writes, executes, and firmware update steps appear here once they are "
+"queued."
+msgstr "Read、Write、Execute 和 Firmware 更新步骤在排队后会显示在此处。"
 
 msgid "Create site"
 msgstr "创建站点"
@@ -1780,12 +1809,12 @@ msgid "User"
 msgstr "用户"
 
 msgid ""
-"Viewer: reads everything and exports CSV. Operator: also writes, executes, "
-"reboots and starts firmware updates. Admin: also manages members and API "
-"tokens of the site."
+"Viewer: reads everything and exports CSV. Operator: also reads from the "
+"device, writes, executes, reboots and starts firmware updates. Admin: also "
+"manages members and API tokens of the site."
 msgstr ""
-"Viewer：可读取全部内容并导出 CSV。Operator：还可 Write、Execute、重启并启动 "
-"Firmware 更新。Admin：还可管理站点的成员和 API Token。"
+"Viewer：可读取全部内容并导出 CSV。Operator：还可 Read 设备、Write、Execute、"
+"重启并启动 Firmware 更新。Admin：还可管理站点的成员和 API Token。"
 
 msgid "About roles"
 msgstr "关于角色"
@@ -1860,9 +1889,11 @@ msgid "Operator"
 msgstr "Operator"
 
 msgid ""
-"Also writes and executes resources, reboots, and starts and cancels firmware "
-"updates."
-msgstr "还可 Write 和 Execute Resource、重启，以及启动和取消 Firmware 更新。"
+"Also reads, writes, and executes resources on the device, reboots, and "
+"starts and cancels firmware updates."
+msgstr ""
+"还可 Read、Write 和 Execute 设备上的 Resource、重启，以及启动和取消 Firmware "
+"更新。"
 
 msgid "Admin"
 msgstr "Admin"
@@ -2104,13 +2135,13 @@ msgstr "范围"
 
 msgid ""
 "Read: lists endpoints, values, history, operations, firmware and updates. "
-"Read and write: also writes, executes and starts or cancels updates. Read, "
-"write, and firmware (superusers only): also uploads and deletes global "
-"firmware images."
+"Read and write: also sends reads, writes, and executes and starts or cancels "
+"updates. Read, write, and firmware (superusers only): also uploads and "
+"deletes global firmware images."
 msgstr ""
-"读取：列出 Endpoint、值、历史、Operation、Firmware 和更新。读写：还可 Write、"
-"Execute 并启动或取消更新。读写与 Firmware（仅 Superuser）：还可上传和删除全"
-"局 Firmware Image。"
+"读取：列出 Endpoint、值、历史、Operation、Firmware 和更新。读写：还可 Read、"
+"Write、Execute 并启动或取消更新。读写与 Firmware（仅 Superuser）：还可上传和"
+"删除全局 Firmware Image。"
 
 msgid "About scopes"
 msgstr "关于范围"
@@ -2180,10 +2211,11 @@ msgid "Lists endpoints, values, history, operations, firmware and updates."
 msgstr "列出 Endpoint、值、历史、Operation、Firmware 和更新。"
 
 msgid ""
-"Also writes, executes and starts or cancels firmware updates on endpoints of "
-"this site."
+"Also sends reads, writes, and executes and starts or cancels firmware "
+"updates on endpoints of this site."
 msgstr ""
-"还可对此站点 Endpoint 进行 Write、Execute 以及启动或取消 Firmware 更新。"
+"还可对此站点 Endpoint 进行 Read、Write、Execute 以及启动或取消 Firmware 更"
+"新。"
 
 msgid "Also uploads and deletes global firmware images across all sites."
 msgstr "还可上传和删除所有站点共享的全局 Firmware Image。"
@@ -2318,9 +2350,6 @@ msgstr "硬件版本"
 
 msgid "Battery"
 msgstr "电池"
-
-msgid "Object instance or resource, for example /3303/0 or /3303/0/5700."
-msgstr "Object Instance 或 Resource，例如 /3303/0 或 /3303/0/5700。"
 
 msgid "Minimum period"
 msgstr "最小间隔"
@@ -2526,6 +2555,18 @@ msgid "Execute of %(path)s queued. It is sent when the endpoint registers."
 msgstr "已排队对 %(path)s 的 Execute。将在 Endpoint 注册时发送。"
 
 #, python-format
+msgid "Read of %(path)s queued. It is sent to the endpoint now."
+msgstr "已排队对 %(path)s 的 Read。现在发送到 Endpoint。"
+
+#, python-format
+msgid "Read of %(path)s queued. It is sent at the next wake-up."
+msgstr "已排队对 %(path)s 的 Read。将在下次唤醒时发送。"
+
+#, python-format
+msgid "Read of %(path)s queued. It is sent when the endpoint registers."
+msgstr "已排队对 %(path)s 的 Read。将在 Endpoint 注册时发送。"
+
+#, python-format
 msgid "Observation of %(path)s requested."
 msgstr "已请求对 %(path)s 的 Observation。"
 
@@ -2707,8 +2748,9 @@ msgstr "步长必须大于 0。"
 msgid "Must be greater than the lower threshold plus two steps."
 msgstr "必须大于下限阈值加两个步长。"
 
-msgid "Observe Object 5 as /5/0, without attributes."
-msgstr "Object 5 只能以 /5/0 进行 Observe，且不带属性。"
+msgid ""
+"Enter an object instance or a resource, such as /3303/0 or /3303/0/5700."
+msgstr "请输入 Object Instance 或 Resource，例如 /3303/0 或 /3303/0/5700。"
 
 msgid "Unknown object."
 msgstr "未知的 Object。"
@@ -2719,12 +2761,14 @@ msgstr "未知的 Resource。"
 msgid "This resource cannot be read."
 msgstr "此 Resource 无法读取。"
 
+msgid "This object has no readable resources."
+msgstr "此 Object 没有可读的 Resource。"
+
+msgid "Observe Object 5 as /5/0, without attributes."
+msgstr "Object 5 只能以 /5/0 进行 Observe，且不带属性。"
+
 msgid "Only for a numeric resource."
 msgstr "仅适用于数值型 Resource。"
-
-msgid ""
-"Enter an object instance or a resource, such as /3303/0 or /3303/0/5700."
-msgstr "请输入 Object Instance 或 Resource，例如 /3303/0 或 /3303/0/5700。"
 
 msgid "This path is already observed."
 msgstr "此路径已在 Observe。"

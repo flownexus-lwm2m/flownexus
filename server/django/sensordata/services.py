@@ -197,8 +197,7 @@ def resource_path(resource: Resource) -> str:
 
 
 def operation_path(operation: EndpointOperation) -> str:
-    rt = operation.resource_type
-    return str(LwM2MPath(rt.object_id, operation.instance_id, rt.resource_id))
+    return f"/{operation.target_path}"
 
 
 def external_value(data_type: str, value: Any) -> Any:
@@ -666,18 +665,22 @@ def _queue_operation(
         raise InvalidRequest({"path": f"Resource {target} is not writable."})
     if operation_type == "execute" and not resource_type.executable:
         raise InvalidRequest({"path": f"Resource {target} is not executable."})
-    value_kwargs = parse_operation_value(resource_type, value)
+    return _create_operation(
+        principal,
+        endpoint,
+        resource_type=resource_type,
+        instance_id=target.instance_id,
+        operation_type=operation_type,
+        **parse_operation_value(resource_type, value),
+    )
 
+
+def _create_operation(principal: Principal, endpoint: Endpoint, **fields: Any) -> EndpointOperation:
     from .tasks import process_pending_operations
 
     with transaction.atomic():
         operation = EndpointOperation.objects.create(
-            endpoint=endpoint,
-            resource_type=resource_type,
-            instance_id=target.instance_id,
-            operation_type=operation_type,
-            **value_kwargs,
-            **principal.actor_for(endpoint).operation_fields(),
+            endpoint=endpoint, **fields, **principal.actor_for(endpoint).operation_fields()
         )
         if endpoint.registered:
             endpoint_name = endpoint.endpoint
@@ -693,6 +696,48 @@ def queue_write(principal: Principal, name: str, path: str, value: Any) -> Endpo
 
 def queue_execute(principal: Principal, name: str, path: str) -> EndpointOperation:
     return _queue_operation(principal, name, "execute", path, None)
+
+
+def _parse_readable(path: str) -> tuple[LwM2MPath, ResourceType | None]:
+    """Return the target and, for a resource path, its type; else it is an object instance."""
+    try:
+        target = LwM2MPath.parse(path, levels=(2, 3))
+    except InvalidRequest as exc:
+        raise InvalidRequest(
+            {"path": _("Enter an object instance or a resource, such as /3303/0 or /3303/0/5700.")}
+        ) from exc
+    types = ResourceType.objects.filter(object_id=target.object_id)
+    if target.resource_id is None:
+        if not types.exists():
+            raise InvalidRequest({"path": _("Unknown object.")})
+        return target, None
+    resource_type = types.filter(resource_id=target.resource_id).first()
+    if resource_type is None:
+        raise InvalidRequest({"path": _("Unknown resource.")})
+    if not resource_type.readable:
+        raise InvalidRequest({"path": _("This resource cannot be read.")})
+    return target, resource_type
+
+
+def queue_read(principal: Principal, name: str, path: str) -> EndpointOperation:
+    """Queue a Read of an object instance or a resource; the answer is stored as reported values.
+
+    It waits for earlier writes and executes of the endpoint, so it can verify a write.
+    """
+    endpoint = get_endpoint(principal, name, Capability.OPERATE)
+    target, resource_type = _parse_readable(path)
+    if resource_type is None and not (
+        ResourceType.objects.filter(object_id=target.object_id, operations__contains="R").exists()
+    ):
+        raise InvalidRequest({"path": _("This object has no readable resources.")})
+    return _create_operation(
+        principal,
+        endpoint,
+        resource_type=resource_type,
+        object_id=target.object_id if resource_type is None else None,
+        instance_id=target.instance_id,
+        operation_type=EndpointOperation.READ,
+    )
 
 
 def list_operations(
@@ -732,25 +777,17 @@ def list_observations(principal: Principal, name: str) -> QuerySet[Observation]:
     return Observation.objects.filter(endpoint=get_endpoint(principal, name)).order_by("id")
 
 
-def _check_observable(target: LwM2MPath, attributes: Mapping[str, Any]) -> None:
+def _check_attributes(
+    target: LwM2MPath, resource_type: ResourceType | None, attributes: Mapping[str, Any]
+) -> None:
     given = {name for name, value in attributes.items() if value is not None}
     if target.object_id == 5 and (target.resource_id is not None or given):
         raise InvalidRequest({"path": _("Observe Object 5 as /5/0, without attributes.")})
-    types = ResourceType.objects.filter(object_id=target.object_id)
-    if target.resource_id is None:
-        if not types.exists():
-            raise InvalidRequest({"path": _("Unknown object.")})
-        numeric = False
-    else:
-        resource_type = types.filter(resource_id=target.resource_id).first()
-        if resource_type is None:
-            raise InvalidRequest({"path": _("Unknown resource.")})
-        if "R" not in resource_type.operations:
-            raise InvalidRequest({"path": _("This resource cannot be read.")})
-        numeric = (
-            resource_type.get_value_field() in ("int_value", "float_value")
-            and resource_type.data_type != ResourceType.BOOLEAN
-        )
+    numeric = (
+        resource_type is not None
+        and resource_type.get_value_field() in ("int_value", "float_value")
+        and resource_type.data_type != ResourceType.BOOLEAN
+    )
     if not numeric and (thresholds := given.intersection(Observation.THRESHOLDS)):
         raise InvalidRequest(dict.fromkeys(thresholds, _("Only for a numeric resource.")))
 
@@ -760,13 +797,8 @@ def create_observation(
 ) -> Observation:
     """Observe an object instance or a resource; Leshan gets it when the endpoint is reachable."""
     endpoint = get_endpoint(principal, name, Capability.OPERATE)
-    try:
-        target = LwM2MPath.parse(path, levels=(2, 3))
-    except InvalidRequest as exc:
-        raise InvalidRequest(
-            {"path": _("Enter an object instance or a resource, such as /3303/0 or /3303/0/5700.")}
-        ) from exc
-    _check_observable(target, attributes)
+    target, resource_type = _parse_readable(path)
+    _check_attributes(target, resource_type, attributes)
     observation = Observation(endpoint=endpoint, path=str(target), **attributes)
     try:
         observation.clean_fields()
@@ -808,7 +840,7 @@ OPERATION_STATUS_GROUPS = {
     "cancelled": (EndpointOperation.Status.CANCELLED,),
 }
 # "fota": the writes and executes of a firmware update.
-OPERATION_TYPES = ("write", "execute", "fota")
+OPERATION_TYPES = ("write", "execute", "read", "fota")
 OPERATION_SORTS = ("created", "-created")
 
 
@@ -818,6 +850,11 @@ def _fota_step() -> Exists:
             Q(send_uri_operation=OuterRef("pk")) | Q(execute_operation=OuterRef("pk"))
         )
     )
+
+
+def _object_name() -> Subquery:
+    types = ResourceType.objects.filter(object_id=OuterRef("object_id"))
+    return Subquery(types.values("object_name")[:1])
 
 
 @dataclass(frozen=True)
@@ -878,15 +915,15 @@ def query_operations(
 ) -> Listing:
     """Return the operations of the readable endpoints, narrowed to endpoints if given.
 
-    Rows carry is_fota (a step of a firmware update) and their endpoint, site, resource
-    type, user, and API token.
+    Rows carry is_fota (a step of a firmware update), object_name (Read of an object instance),
+    and their endpoint, site, resource type, user, and API token.
     """
     readable = principal.endpoints(Capability.READ)
     if endpoints is not None:
         readable = readable.filter(pk__in=endpoints.values("pk"))
     operations = (
         EndpointOperation.objects.filter(endpoint__in=readable)
-        .annotate(is_fota=_fota_step())
+        .annotate(is_fota=_fota_step(), object_name=_object_name())
         .select_related("endpoint__site", "resource_type", "created_by", "api_token")
     )
     return Listing(query.filter(operations), query.ordering())

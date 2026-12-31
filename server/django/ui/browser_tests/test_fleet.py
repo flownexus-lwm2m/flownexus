@@ -248,6 +248,46 @@ def test_lwm2m_write_dialog_under_strict_csp(
     ]
 
 
+def test_lwm2m_read_under_strict_csp(
+    page, console_errors, live_server, operator_fleet, monkeypatch
+):
+    monkeypatch.setattr("sensordata.tasks.process_pending_operations.delay", lambda *a, **k: None)
+    alpha = Endpoint.objects.get(endpoint="alpha")
+    level = ResourceTypeFactory(object_id=3303, resource_id=5700, name="Sensor Value")
+    ResourceFactory(endpoint=alpha, resource_type=level, float_value=21.5)
+    url = f"{live_server.url}{reverse('fleet:endpoint-tab', args=['alpha', 'lwm2m'])}"
+    page.route(f"{live_server.url}/fleet/endpoints/alpha/**", _with_strict_csp)
+
+    page.goto(url)
+    for name, path in (
+        ("Read Sensor Value (/3303/0/5700)", "/3303/0/5700"),
+        ("Read /3303/0", "/3303/0"),
+    ):
+        page.get_by_role("button", name=name, exact=True).click()
+        expect(page.locator("#ui-toasts")).to_contain_text(f"Read of {path} queued.")
+        expect(page).to_have_url(url)
+        assert EndpointOperation.objects.latest("pk").target_path == path.strip("/")
+    expect(page.locator(".fnx-st-link")).to_have_count(2)
+
+    page.get_by_role("button", name="Read path…").click()
+    dialog = page.get_by_role("dialog", name="Read a path")
+    path = dialog.get_by_label("Path")
+    expect(path).to_be_focused()
+    path.fill("/3303")
+    dialog.get_by_role("button", name="Read").click()
+    expect(dialog).to_be_visible()
+    expect(path).to_have_value("/3303")
+    expect(dialog.locator("#fleet-read-error")).to_be_visible()
+    path.fill("/3303/1")
+    path.press("Enter")
+    expect(page).to_have_url(url)
+    expect(page.locator("#ui-toasts")).to_contain_text("Read of /3303/1 queued.")
+    assert EndpointOperation.objects.count() == 3
+    assert console_errors == [
+        "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    ]
+
+
 def test_operations_filter_under_strict_csp(page, console_errors, live_server, operator_fleet):
     alpha = Endpoint.objects.get(endpoint="alpha")
     battery = ResourceType.objects.get(object_id=3, resource_id=9)

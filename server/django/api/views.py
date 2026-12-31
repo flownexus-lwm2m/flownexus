@@ -33,6 +33,7 @@ from .serializers import (
     ObservationRequestSerializer,
     ObservationSerializer,
     OperationSerializer,
+    ReadRequestSerializer,
     ResourceValueSerializer,
     StartUpdateRequestSerializer,
     TokenInfoSerializer,
@@ -294,6 +295,22 @@ class ExecuteView(ApiView):
         body = ExecuteRequestSerializer(data=request.data)
         body.is_valid(raise_exception=True)
         operation = services.queue_execute(self.principal, name, body.validated_data["path"])
+        return Response(OperationSerializer(operation).data, status=status.HTTP_202_ACCEPTED)
+
+
+class ReadView(ApiView):
+    @extend_schema(
+        operation_id="endpoints_read",
+        description="Queue a read of an object instance or a resource, delivered like a write but "
+        "after all earlier writes and executes of the endpoint. Once the operation is confirmed, "
+        "values and history contain the answer. Needs scope read+write.",
+        request=ReadRequestSerializer,
+        responses={202: OperationSerializer},
+    )
+    def post(self, request, name):
+        body = ReadRequestSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        operation = services.queue_read(self.principal, name, body.validated_data["path"])
         return Response(OperationSerializer(operation).data, status=status.HTTP_202_ACCEPTED)
 
 

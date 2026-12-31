@@ -39,7 +39,7 @@
         <tr>
           <th>{% translate "User" %}</th>
           {% if all_sites %}<th>{% translate "Site" %}</th>{% endif %}
-          <th><span class="fnx-th-info">{% translate "Role" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Viewer: reads everything and exports CSV. Operator: also writes, executes, reboots and starts firmware updates. Admin: also manages members and API tokens of the site.' %}" aria-label="{% translate 'About roles' %}">{% icon "info-circle" %}</button></span></th>
+          <th><span class="fnx-th-info">{% translate "Role" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Viewer: reads everything and exports CSV. Operator: also reads from the device, writes, executes, reboots and starts firmware updates. Admin: also manages members and API tokens of the site.' %}" aria-label="{% translate 'About roles' %}">{% icon "info-circle" %}</button></span></th>
           <th><span class="fnx-th-info">{% translate "Access" %}<button type="button" class="fnx-info-btn" data-bs-toggle="tooltip" title="{% translate 'Fleet: the fleet UI and the customer apps of the site. Apps only: customer apps only, without the fleet UI.' %}" aria-label="{% translate 'About access' %}">{% icon "info-circle" %}</button></span></th>
           <th>{% translate "Member since" %}</th>
           {% if writable %}<th class="w-1"><span class="visually-hidden">{% translate "Actions" %}</span></th>{% endif %}
@@ -98,7 +98,7 @@
           <legend class="form-label">{% translate "Role" %}</legend>
           {% with chosen=member_form.role.value|default:"VIEWER" %}
           <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="role" value="VIEWER"{% if chosen == "VIEWER" %} checked{% endif %}><span class="form-check-label">{% translate "Viewer" %}<span class="fnx-choice-hint">{% translate "Reads everything and exports CSV." %}</span></span></label>
-          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="role" value="OPERATOR"{% if chosen == "OPERATOR" %} checked{% endif %}><span class="form-check-label">{% translate "Operator" %}<span class="fnx-choice-hint">{% translate "Also writes and executes resources, reboots, and starts and cancels firmware updates." %}</span></span></label>
+          <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="role" value="OPERATOR"{% if chosen == "OPERATOR" %} checked{% endif %}><span class="form-check-label">{% translate "Operator" %}<span class="fnx-choice-hint">{% translate "Also reads, writes, and executes resources on the device, reboots, and starts and cancels firmware updates." %}</span></span></label>
           <label class="form-check fnx-choice"><input class="form-check-input" type="radio" name="role" value="ADMIN"{% if chosen == "ADMIN" %} checked{% endif %}><span class="form-check-label">{% translate "Admin" %}<span class="fnx-choice-hint">{% translate "Also manages the members and API tokens of this site." %}</span></span></label>
           {% endwith %}
         </fieldset>

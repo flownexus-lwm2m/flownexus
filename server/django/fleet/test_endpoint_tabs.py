@@ -5,6 +5,7 @@
 #
 """Endpoint detail tabs LwM2M, Operations, and Firmware, and the update actions (step 3.3b)."""
 
+import re
 from datetime import timedelta
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -43,6 +44,7 @@ pytestmark = pytest.mark.django_db
 __all__ = ["no_dispatch", "resource_types"]
 
 WRITE = reverse("fleet:endpoint-write", args=["ep"])
+READ = reverse("fleet:endpoint-read", args=["ep"])
 EXECUTE = reverse("fleet:endpoint-execute", args=["ep"])
 OBSERVE = reverse("fleet:observation-create", args=["ep"])
 UNOBSERVE = reverse("fleet:observation-cancel", args=["ep"])
@@ -419,6 +421,86 @@ class TestWriteExecute:
         all_sites(client, endpoint)
         assert client.post(WRITE, {"path": "/3/0/9", "value": "1"}).status_code == 403
         assert client.post(EXECUTE, {"path": "/3/0/4"}).status_code == 403
+        assert not EndpointOperation.objects.exists()
+
+
+class TestRead:
+    def buttons(self, page):
+        return re.findall(r'form="fleet-read-form" name="path" value="([^"]+)"', page)
+
+    def test_buttons_on_instances_and_readable_resources(self, client, endpoint, operator):
+        value(endpoint, 3, 9, int_value=50)
+        value(endpoint, 5, 3, int_value=0)
+        page = html(client.get(detail("ep", "lwm2m")))
+        assert set(self.buttons(page)) == {"/3/0", "/3/0/9", "/5/0", "/5/0/3"}
+        assert "fleet-read-dialog" in page
+
+        value(endpoint, 3, 9, int_value=60, instance_id=1)
+        page = html(client.get(detail("ep", "lwm2m"), {"q": "/3"}))
+        assert set(self.buttons(page)) == {"/3/0", "/3/0/9", "/3/1", "/3/1/9"}
+
+    def test_resource_instance_reads_its_resource(self, client, endpoint, operator):
+        value(endpoint, 3, 9, int_value=50, resource_instance_id=2)
+        services.queue_read(services.Principal.for_user(operator), "ep", "/3/0/9")
+        response = client.get(detail("ep", "lwm2m"))
+        assert self.buttons(html(response)) == ["/3/0", "/3/0/9"]
+        (group,) = response.context["values"].groups
+        row = next(row for row in group.instances[0].rows if row.path == "/3/0/9/2")
+        assert row.pending is not None
+
+    def test_viewer_history_and_empty_tab(self, client, endpoint, operator):
+        page = html(client.get(detail("ep", "lwm2m")))
+        assert 'data-bs-target="#fleet-read-dialog"' in page
+        assert self.buttons(page) == []
+        value(endpoint, 3, 9, int_value=50)
+        page = html(client.get(detail("ep", "lwm2m"), {"view": "history"}))
+        assert 'data-bs-target="#fleet-read-dialog"' not in page
+        login(client, Role.VIEWER, site=endpoint.site)
+        assert "fleet-read" not in html(client.get(detail("ep", "lwm2m")))
+
+    @pytest.mark.parametrize("path", ["/3/0", "/3/0/9", "/5/0"])
+    def test_read_is_queued_and_pending(self, client, endpoint, operator, no_dispatch, path):
+        value(endpoint, 3, 9, int_value=50)
+        value(endpoint, 5, 3, int_value=0)
+        response = client.post(READ, {"path": path, "q": "/3"}, follow=True)
+        assert response.redirect_chain == [(f"{detail('ep', 'lwm2m')}?q=%2F3", 302)]
+        page = html(response)
+        assert f"Read of {path} queued. It is sent to the endpoint now." in page
+        operation = EndpointOperation.objects.get()
+        assert (operation.operation_type, operation.created_by) == ("read", operator)
+        assert page.count('class="fnx-st-link"') == (0 if path == "/5/0" else 1)
+
+        page = html(client.get(detail("ep", "operations"), {"type": "read"}))
+        assert path in page and ">Read</span>" in page
+
+    def test_operations_name_the_object_of_an_instance(self, client, endpoint, operator):
+        EndpointOperationFactory(
+            endpoint=endpoint, resource_type=None, object_id=3, operation_type="read"
+        )
+        EndpointOperationFactory(
+            endpoint=endpoint, resource_type=None, object_id=4711, operation_type="read"
+        )
+        for url in (detail("ep", "operations"), reverse("fleet:operations")):
+            page = html(client.get(url))
+            assert f"<td>{rt(3, 9).object_name}</td>" in page
+            assert "<td>Object 4711</td>" in page
+
+    @pytest.mark.parametrize("path", ["", "/3", "/3/0/4", "/4711/0"])
+    def test_rejected_path_reopens_the_dialog(self, client, endpoint, operator, path):
+        response = client.post(READ, {"path": path})
+        assert response.status_code == 400
+        page = html(response)
+        assert re.search(r'id="fleet-read-dialog"[^>]* data-ui-open', page)
+        assert f'name="path" value="{path}"' in page
+        assert not EndpointOperation.objects.exists()
+
+    def test_viewer_all_sites_and_other_site_are_denied(self, client, endpoint):
+        login(client, Role.VIEWER, site=endpoint.site)
+        assert client.post(READ, {"path": "/3/0"}).status_code == 403
+        all_sites(client, endpoint)
+        assert client.post(READ, {"path": "/3/0"}).status_code == 403
+        login(client, Role.OPERATOR)
+        assert client.post(READ, {"path": "/3/0"}).status_code == 404
         assert not EndpointOperation.objects.exists()
 
 

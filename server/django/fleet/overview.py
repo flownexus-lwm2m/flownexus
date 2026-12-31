@@ -517,7 +517,7 @@ def _operations_widget(request, principal: Principal, scope, all_sites: bool, no
             "oldest": data.oldest_pending,
         }
     return {
-        "subtitle": _("Writes and executes, last 7 days"),
+        "subtitle": _("Reads, writes, and executes, last 7 days"),
         "done": data.done,
         "pending": pending,
         "rate": percent(data.confirmed, data.done),

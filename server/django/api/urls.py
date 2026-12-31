@@ -32,6 +32,7 @@ v1 = [
     route(f"endpoints/{NAME}/events", views.EventListView, "endpoint-events"),
     route(f"endpoints/{NAME}/write", views.WriteView, "endpoint-write"),
     route(f"endpoints/{NAME}/execute", views.ExecuteView, "endpoint-execute"),
+    route(f"endpoints/{NAME}/read", views.ReadView, "endpoint-read"),
     route(f"endpoints/{NAME}/operations", views.OperationListView, "operation-list"),
     route(
         rf"endpoints/{NAME}/operations/(?P<operation_id>[0-9]+)",

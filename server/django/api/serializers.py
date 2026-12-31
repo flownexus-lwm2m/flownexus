@@ -116,9 +116,13 @@ class EventSerializer(serializers.Serializer):
 class OperationSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     endpoint = serializers.CharField(source="endpoint.endpoint")
-    type = serializers.CharField(source="operation_type", help_text="write or execute")
-    path = serializers.SerializerMethodField()
-    value = serializers.SerializerMethodField(help_text=VALUE_HELP)
+    type = serializers.CharField(source="operation_type", help_text="write, execute, or read")
+    path = serializers.SerializerMethodField(
+        help_text="Resource path, or the object instance path of a read"
+    )
+    value = serializers.SerializerMethodField(
+        help_text=f"Written value; null for execute and read. {VALUE_HELP}"
+    )
     status = serializers.SerializerMethodField(
         help_text="queued, sending, confirmed, failed, ambiguous, or cancelled"
     )
@@ -151,6 +155,8 @@ class OperationSerializer(serializers.Serializer):
         return services.operation_path(operation)
 
     def get_value(self, operation) -> int | float | bool | str | None:
+        if operation.resource_type is None:
+            return None
         return services.external_value(operation.resource_type.data_type, operation.get_value())
 
     def get_status(self, operation) -> str:
@@ -208,6 +214,12 @@ class WriteRequestSerializer(serializers.Serializer):
 
 class ExecuteRequestSerializer(serializers.Serializer):
     path = serializers.CharField(help_text="Resource path /object/instance/resource")
+
+
+class ReadRequestSerializer(serializers.Serializer):
+    path = serializers.CharField(
+        help_text="Object instance /object/instance or resource /object/instance/resource"
+    )
 
 
 @functools.lru_cache(maxsize=256)

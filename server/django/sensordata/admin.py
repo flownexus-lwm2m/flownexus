@@ -84,7 +84,7 @@ class EndpointOperationAdmin(admin.ModelAdmin):
     list_display = (
         "endpoint",
         "resource_type",
-        "instance_id",
+        "target_path",
         "operation_type",
         "status",
         "timestamp_created",
@@ -111,6 +111,7 @@ class EndpointOperationAdmin(admin.ModelAdmin):
             return (
                 "endpoint",
                 "resource_type",
+                "object_id",
                 "instance_id",
                 "int_value",
                 "float_value",

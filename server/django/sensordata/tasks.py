@@ -7,6 +7,8 @@
 import logging
 import os
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -117,12 +119,53 @@ def _leshan_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
     return headers
 
 
+def _read_waits(operation_id: int) -> bool:
+    """Return True if a Read must wait for an earlier Write or Execute of its endpoint."""
+    endpoint_pk = (
+        EndpointOperation.objects.filter(pk=operation_id, operation_type=EndpointOperation.READ)
+        .values_list("endpoint_id", flat=True)
+        .first()
+    )
+    return (
+        endpoint_pk is not None
+        and EndpointOperation.objects.filter(
+            endpoint=endpoint_pk,
+            pk__lt=operation_id,
+            status__in=(EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING),
+        )
+        .exclude(operation_type=EndpointOperation.READ)
+        .exists()
+    )
+
+
+def dispatch_reads(endpoint_pk: int) -> None:
+    """Send the Reads that waited for a Write or Execute that ended; retries wait for a contact."""
+    operations = EndpointOperation.objects.filter(endpoint=endpoint_pk).order_by("pk")
+    reads = operations.filter(
+        operation_type=EndpointOperation.READ,
+        status=EndpointOperation.Status.QUEUED,
+        transmit_counter=0,
+    )
+    still_open = (
+        operations.filter(
+            status__in=(EndpointOperation.Status.QUEUED, EndpointOperation.Status.SENDING)
+        )
+        .exclude(operation_type=EndpointOperation.READ)
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if still_open is not None:
+        reads = reads.filter(pk__lt=still_open)
+    for operation_id in reads.values_list("pk", flat=True):
+        send_operation.delay(operation_id)
+
+
 @shared_task
 def send_operation(endpointOperation_id: int) -> None:
-    if is_held_back(endpointOperation_id):
+    if is_held_back(endpointOperation_id) or _read_waits(endpointOperation_id):
         log.debug(
             "command.held_back",
-            f"Operation {endpointOperation_id} waits for an earlier 5/0/1 write",
+            f"Operation {endpointOperation_id} waits for an earlier operation",
             operation_id=endpointOperation_id,
         )
         return
@@ -144,23 +187,86 @@ def send_operation(endpointOperation_id: int) -> None:
     )
     publish_endpoint_change("operations", e_ops.endpoint)
 
-    resource_type = e_ops.resource_type
     ep = e_ops.endpoint.endpoint
     with log_context(device_id=ep):
-        _execute_claimed_operation(e_ops, resource_type, ep)
+        op_log = log.bind(
+            device_id=ep,
+            operation_id=e_ops.id,
+            resource_path=e_ops.target_path,
+            actor=e_ops.actor or None,
+        )
+        op_log.debug("command.sending", f"Sending operation {e_ops.id} to endpoint {ep}")
+        if e_ops.is_read:
+            _execute_claimed_read(e_ops, ep, op_log)
+        else:
+            _execute_claimed_operation(e_ops, e_ops.resource_type, ep, op_log)
 
 
-def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str) -> None:
+class _UnusableAnswer(Exception):
+    """The device answered a Read, but the content cannot be stored."""
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """The answer of Leshan to a command; response is None if the request failed."""
+
+    response: requests.Response | None
+    timed_out: bool
+    duration_ms: float
+
+    @property
+    def status_code(self) -> int | None:
+        return self.response.status_code if self.response is not None else None
+
+    @property
+    def device_timeout(self) -> bool:
+        return self.timed_out or self.status_code == 504
+
+
+def _send_command(e_ops: EndpointOperation, op_log, send: Callable, **kwargs) -> _Answer:
+    url = _client_url(e_ops.endpoint.endpoint, e_ops.target_path)
+    # Return the DB connection to the pool before blocking on the Leshan HTTP call.
+    release_db_connections()
+
+    response = None
+    timed_out = False
+    start_time = time.monotonic()
+    try:
+        response = send(url, timeout=DEVICE_TIMEOUT + 5, **kwargs)
+    except requests.Timeout as e:
+        timed_out = True
+        op_log.warning(
+            "command.leshan_timeout",
+            f"Leshan request for operation {e_ops.id} timed out: {e}",
+        )
+    except RequestException as e:
+        op_log.error(
+            "command.leshan_error",
+            f"Leshan request for operation {e_ops.id} failed: {e}",
+        )
+    return _Answer(response, timed_out, (time.monotonic() - start_time) * 1000.0)
+
+
+def _execute_claimed_read(e_ops: EndpointOperation, ep: str, op_log) -> None:
+    from .ingest import Source
+
+    params = {"timeout": DEVICE_TIMEOUT, **_transport_params(e_ops.endpoint.transport_security)}
+    answer = _send_command(e_ops, op_log, requests.get, params=params, headers=_leshan_headers())
+
+    def store() -> None:
+        try:
+            body = answer.response.json()
+            _ingest_content(ep, f"/{e_ops.target_path}", body, Source.OPERATOR_READ)
+        except ValidationError as exc:
+            raise _UnusableAnswer("The answer of the device cannot be stored") from exc
+        except ValueError as exc:
+            raise _UnusableAnswer(f"The answer of the device cannot be stored: {exc}") from exc
+
+    _finish_operation(e_ops, op_log, answer, store=store)
+
+
+def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str, op_log) -> None:
     is_execute = resource_type.data_type == "NONE"
-    path = f"{resource_type.object_id}/{e_ops.instance_id}/{resource_type.resource_id}"
-    op_log = log.bind(
-        device_id=ep,
-        operation_id=e_ops.id,
-        resource_path=path,
-        actor=e_ops.actor or None,
-    )
-    op_log.debug("command.sending", f"Sending operation {e_ops.id} to endpoint {ep}")
-    url = _client_url(ep, path)
     params = {
         "timeout": DEVICE_TIMEOUT,
         "format": "CBOR",
@@ -189,42 +295,47 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
             fota_id=fota_id,
         )
 
-    # Return the DB connection to the pool before blocking on the Leshan HTTP call.
-    release_db_connections()
-
     # NONE type means this resource is an execute command (POST without body).
-    response = None
-    timed_out = False
-    start_time = time.monotonic()
-    try:
-        if is_execute:
-            response = requests.post(
-                url, params=params, headers=headers, timeout=DEVICE_TIMEOUT + 5
-            )
-        else:
-            response = requests.put(
-                url, params=params, headers=headers, json=data, timeout=DEVICE_TIMEOUT + 5
-            )
-    except requests.Timeout as e:
-        timed_out = True
-        op_log.warning(
-            "command.leshan_timeout",
-            f"Leshan request for operation {e_ops.id} timed out: {e}",
+    if is_execute:
+        answer = _send_command(e_ops, op_log, requests.post, params=params, headers=headers)
+    else:
+        answer = _send_command(
+            e_ops, op_log, requests.put, params=params, headers=headers, json=data
         )
-    except RequestException as e:
-        op_log.error(
-            "command.leshan_error",
-            f"Leshan request for operation {e_ops.id} failed: {e}",
-        )
-    duration_ms = (time.monotonic() - start_time) * 1000.0
 
-    status_code = response.status_code if response is not None else None
-    rounded_duration_ms = round(duration_ms, 2)
+    # Never blindly retry Execute or FOTA 5/0/1 after a timeout: the device may have applied it.
+    no_retry = is_execute or (
+        _is_fota_package_uri_write(resource_type) and not is_abort_write(e_ops)
+    )
+    if not _finish_operation(e_ops, op_log, answer, ambiguous=no_retry and answer.device_timeout):
+        return
+    if e_ops.status == EndpointOperation.Status.AMBIGUOUS and resource_type.object_id == 5:
+        read_firmware_object.delay(ep)
+    if e_ops.status != EndpointOperation.Status.QUEUED:
+        dispatch_reads(e_ops.endpoint_id)
+        if is_abort_write(e_ops):
+            reconcile_observations.delay(ep)  # sends the Package URI of a new update
+
+
+def _finish_operation(
+    e_ops: EndpointOperation,
+    op_log,
+    answer: _Answer,
+    *,
+    ambiguous: bool = False,
+    store: Callable[[], None] | None = None,
+) -> bool:
+    """Derive the new status from the answer and save it; False if the operation changed meanwhile.
+
+    store saves the content of a successful answer in the same transaction; if it raises
+    _UnusableAnswer, the operation fails.
+    """
+    ep, path = e_ops.endpoint.endpoint, e_ops.target_path
+    response, status_code, timed_out = answer.response, answer.status_code, answer.timed_out
     failure_reason = ""
     coap_code = None
     deferred = False
-    should_reconcile_object5 = False
-    res_log = op_log.bind(status_code=status_code, duration_ms=duration_ms)
+    res_log = op_log.bind(status_code=status_code, duration_ms=answer.duration_ms)
 
     if status_code is not None and 200 <= status_code < 300:
         e_ops.transmit_counter += 1
@@ -248,11 +359,7 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
             f"Operation {e_ops.id} ({path}) deferred for {ep} (HTTP {status_code})",
         )
         e_ops.status = e_ops.Status.QUEUED
-    elif (status_code == 504 or timed_out) and (
-        is_execute or (_is_fota_package_uri_write(resource_type) and not is_abort_write(e_ops))
-    ):
-        # Ambiguous timeout: device may have already received/applied the command.
-        # Never blindly retry Execute or FOTA 5/0/1; mark AMBIGUOUS and reconcile via /5.
+    elif ambiguous:
         e_ops.transmit_counter += 1
         e_ops.status = e_ops.Status.AMBIGUOUS
         failure_reason = (
@@ -260,8 +367,6 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
             if timed_out
             else "Device did not respond within timeout (HTTP 504)"
         )
-        if resource_type.object_id == 5:
-            should_reconcile_object5 = True
     else:
         e_ops.transmit_counter += 1
         if e_ops.transmit_counter >= MAX_ATTEMPTS:
@@ -287,31 +392,30 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
             )
             e_ops.status = e_ops.Status.QUEUED
 
-    with transaction.atomic():
-        fields = {
-            "status": e_ops.status,
-            "transmit_counter": e_ops.transmit_counter,
+    fields = {"status": e_ops.status, "transmit_counter": e_ops.transmit_counter}
+    if not deferred:
+        fields |= {
+            "failure_reason": failure_reason,
+            "coap_code": coap_code or "",
+            "duration_ms": round(answer.duration_ms, 2),
         }
-        if not deferred:
-            e_ops.failure_reason = fields["failure_reason"] = failure_reason
-            e_ops.coap_code = fields["coap_code"] = coap_code or ""
-            e_ops.duration_ms = fields["duration_ms"] = rounded_duration_ms
-        if e_ops.status == EndpointOperation.Status.CONFIRMED:
-            e_ops.timestamp_confirmed = fields["timestamp_confirmed"] = timezone.now()
-        updated = EndpointOperation.objects.filter(
-            id=e_ops.id, status=EndpointOperation.Status.SENDING
-        ).update(**fields)
-        if not updated:
-            op_log.info(
-                "command.in_flight_changed",
-                f"Operation {e_ops.id} status changed while in flight; skipping update",
-            )
-            return
-        publish_endpoint_change("operations", e_ops.endpoint)
-        if e_ops.status == EndpointOperation.Status.CONFIRMED:
-            on_operation_confirmed(e_ops)
-        elif e_ops.status == EndpointOperation.Status.FAILED:
-            on_operation_failed(e_ops, reason=failure_reason)
+    try:
+        updated = _save_outcome(e_ops, fields, store)
+    except _UnusableAnswer as exc:
+        failure_reason = str(exc)
+        op_log.error(
+            "command.invalid_answer",
+            f"Invalid answer to {e_ops.operation_type} {path} from {ep}",
+            errors=str(exc.__cause__),
+        )
+        fields |= {"status": EndpointOperation.Status.FAILED, "failure_reason": failure_reason}
+        updated = _save_outcome(e_ops, fields)
+    if not updated:
+        op_log.info(
+            "command.in_flight_changed",
+            f"Operation {e_ops.id} status changed while in flight; skipping update",
+        )
+        return False
 
     audit_log = res_log.bind(operation_type=e_ops.operation_type)
     if e_ops.status == EndpointOperation.Status.CONFIRMED:
@@ -328,7 +432,7 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
     elif e_ops.status == EndpointOperation.Status.FAILED:
         audit_event = (
             "command.rejected"
-            if (coap_code is not None or status_code == 400)
+            if status_code == 400 or (status_code == 502 and coap_code is not None)
             else "command.failed"
         )
         audit_log.audit(
@@ -338,11 +442,31 @@ def _execute_claimed_operation(e_ops: EndpointOperation, resource_type, ep: str)
             coap_code=coap_code,
             reason=failure_reason,
         )
+    return True
 
-    if should_reconcile_object5:
-        read_firmware_object.delay(ep)
-    if is_abort_write(e_ops) and e_ops.status != EndpointOperation.Status.QUEUED:
-        reconcile_observations.delay(ep)  # sends the Package URI of a new update
+
+def _save_outcome(
+    e_ops: EndpointOperation, fields: dict, store: Callable[[], None] | None = None
+) -> bool:
+    """Save the fields unless the operation left SENDING, for example by a cancel."""
+    confirmed = fields["status"] == EndpointOperation.Status.CONFIRMED
+    if confirmed:
+        fields = {**fields, "timestamp_confirmed": timezone.now()}
+    with transaction.atomic():
+        if not EndpointOperation.objects.filter(
+            id=e_ops.id, status=EndpointOperation.Status.SENDING
+        ).update(**fields):
+            return False
+        if confirmed and store is not None:
+            store()
+        for name, value in fields.items():
+            setattr(e_ops, name, value)
+        publish_endpoint_change("operations", e_ops.endpoint)
+        if confirmed:
+            on_operation_confirmed(e_ops)
+        elif e_ops.status == EndpointOperation.Status.FAILED:
+            on_operation_failed(e_ops, reason=e_ops.failure_reason)
+    return True
 
 
 REACHABILITY_SWEEP_OVERLAP_SECONDS = 5.0
@@ -588,8 +712,10 @@ def _recover_stale_sending_operations(endpoint: Endpoint) -> None:
     for op in stale_ops:
         rt = op.resource_type
         new_counter = op.transmit_counter + 1
-        resource_path = f"{rt.object_id}/{op.instance_id}/{rt.resource_id}"
-        if rt.data_type == "NONE" or (_is_fota_package_uri_write(rt) and not is_abort_write(op)):
+        resource_path = op.target_path
+        if not op.is_read and (
+            rt.data_type == "NONE" or (_is_fota_package_uri_write(rt) and not is_abort_write(op))
+        ):
             new_status = EndpointOperation.Status.AMBIGUOUS
             stale_reason = "Recovered stale SENDING operation as AMBIGUOUS"
         elif new_counter >= MAX_ATTEMPTS:
@@ -698,21 +824,37 @@ def _parse_received_at(body) -> datetime | None:
     return ts.replace(tzinfo=UTC) if timezone.is_naive(ts) else ts
 
 
-def _ingest_initial_value(
-    endpoint_id: str, path: str, content, source, *, received_at: str | None = None
-) -> None:
+def _ingest_content(endpoint_id: str, path: str, body: dict, source) -> None:
+    """Store the content of an answer to a Read or Observe of an object instance or a resource."""
     from .ingest import IngestError, ingest_timestamped
     from .serializers.ingest import NodeSerializer
 
-    nodes = {path: content}
-    if isinstance(content, dict) and content.get("kind") == "instance":
-        nodes = {f"{path}/{node['id']}": node for node in content["resources"]}
-    serializer = NodeSerializer(data={"nodes": nodes})
-    ts_key = received_at if isinstance(received_at, str) and received_at else "null"
     try:
-        serializer.is_valid(raise_exception=True)
-        with transaction.atomic():
-            ingest_timestamped(endpoint_id, [{ts_key: serializer.validated_data}], source=source)
+        content, received_at = body.get("content"), body.get("received_at")
+        if str(content["id"]) != path.rpartition("/")[2]:
+            raise IngestError(f"Content of {path} has the ID {content['id']}.")
+        is_instance = content["kind"] == "instance"
+        if is_instance != (len(path.strip("/").split("/")) == 2):
+            raise IngestError(f"Content of {path} has kind {content['kind']}.")
+        nodes = (
+            {f"{path}/{node['id']}": node for node in content["resources"]}
+            if is_instance
+            else {path: content}
+        )
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise IngestError(f"Content of {path} is missing or malformed.") from exc
+    serializer = NodeSerializer(data={"nodes": nodes})
+    serializer.is_valid(raise_exception=True)
+    ts_key = received_at if isinstance(received_at, str) and received_at else "null"
+    with transaction.atomic():
+        ingest_timestamped(endpoint_id, [{ts_key: serializer.validated_data}], source=source)
+
+
+def _ingest_initial_value(endpoint_id: str, path: str, body: dict, source) -> None:
+    from .ingest import IngestError
+
+    try:
+        _ingest_content(endpoint_id, path, body, source)
     except (ValidationError, IngestError) as exc:
         log.error(
             "observation.invalid_value",
@@ -742,14 +884,7 @@ def _observe(endpoint_id: str, path: str, row: Observation | None, source):
         return response
     if row is not None:
         _finish_observation(row, Observation.Status.ACTIVE)
-    body = response.json()
-    _ingest_initial_value(
-        endpoint_id,
-        path,
-        body.get("content"),
-        source,
-        received_at=body.get("received_at"),
-    )
+    _ingest_initial_value(endpoint_id, path, response.json(), source)
     return response
 
 

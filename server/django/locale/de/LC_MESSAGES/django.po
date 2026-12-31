@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: flownexus\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-27 13:21+0000\n"
+"POT-Creation-Date: 2026-12-30 20:06+0000\n"
 "PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "Last-Translator: flownexus contributors\n"
 "Language-Team: German\n"
@@ -191,6 +191,9 @@ msgstr "Wähle mindestens einen Endpoint."
 msgid "Choose a site other than the source."
 msgstr "Wähle einen anderen Standort als die Quelle."
 
+msgid "Object instance or resource, for example /3303/0 or /3303/0/5700."
+msgstr "Object Instance oder Resource, zum Beispiel /3303/0 oder /3303/0/5700."
+
 msgid ""
 "Firmware update resources (Object 5) are written by firmware updates, not by "
 "hand. Start or cancel an update on the Firmware tab."
@@ -276,6 +279,10 @@ msgstr "Write"
 
 msgid "Execute"
 msgstr "Execute"
+
+msgctxt "LwM2M operation"
+msgid "Read"
+msgstr "Read"
 
 msgid "Firmware update steps"
 msgstr "Firmware-Update-Schritte"
@@ -446,8 +453,8 @@ msgid_plural "%(count)s operations pending"
 msgstr[0] "%(count)s Operation ausstehend"
 msgstr[1] "%(count)s Operations ausstehend"
 
-msgid "Writes and executes, last 7 days"
-msgstr "Writes und Executes, letzte 7 Tage"
+msgid "Reads, writes, and executes, last 7 days"
+msgstr "Reads, Writes und Executes, letzte 7 Tage"
 
 #, python-format
 msgid "confirmed of %(count)s completed operation"
@@ -662,11 +669,14 @@ msgstr ""
 "(LwM2M Send) zeigen die Gerätezeit."
 
 msgid ""
-"The last reported value of each resource. Write and Execute are queued as "
-"operations."
+"The last reported value of each resource. Read, Write, and Execute are "
+"queued as operations."
 msgstr ""
-"Der zuletzt gemeldete Wert jeder Resource. Write und Execute werden als "
-"Operations eingereiht."
+"Der zuletzt gemeldete Wert jeder Resource. Read, Write und Execute werden "
+"als Operations eingereiht."
+
+msgid "Read path…"
+msgstr "Pfad lesen…"
 
 msgid "Endpoint not found"
 msgstr "Endpoint nicht gefunden"
@@ -1118,11 +1128,11 @@ msgstr "Stand"
 
 #, python-format
 msgid ""
-"Writes, executes, and firmware update steps sent to endpoints in %(scope)s, "
-"with who created them."
+"Reads, writes, executes, and firmware update steps sent to endpoints in "
+"%(scope)s, with who created them."
 msgstr ""
-"Writes, Executes und Firmware-Update-Schritte, die an Endpoints in %(scope)s "
-"gesendet wurden, mit ihren Urhebern."
+"Reads, Writes, Executes und Firmware-Update-Schritte, die an Endpoints in "
+"%(scope)s gesendet wurden, mit ihren Urhebern."
 
 msgid "Operation summary"
 msgstr "Operations-Übersicht"
@@ -1409,6 +1419,10 @@ msgid "Execute %(name)s (%(path)s)"
 msgstr "%(name)s ausführen (%(path)s)"
 
 #, python-format
+msgid "Read %(name)s (%(path)s)"
+msgstr "%(name)s lesen (%(path)s)"
+
+#, python-format
 msgid "History of %(name)s (%(path)s)"
 msgstr "Verlauf von %(name)s (%(path)s)"
 
@@ -1429,6 +1443,16 @@ msgstr ""
 
 msgid "The endpoint has not reported any resources."
 msgstr "Der Endpoint hat keine Resources gemeldet."
+
+msgid "Read a path"
+msgstr "Pfad lesen"
+
+msgid "The endpoint is sleeping. The read is sent at its next wake-up."
+msgstr "Der Endpoint schläft. Der Read wird beim nächsten Aufwachen gesendet."
+
+msgid "The endpoint is offline. The read is sent when it registers."
+msgstr ""
+"Der Endpoint ist offline. Der Read wird gesendet, wenn er sich registriert."
 
 msgid "Write resource"
 msgstr "Resource schreiben"
@@ -1492,6 +1516,10 @@ msgstr ""
 
 msgid "Values appear here once the endpoint reports resources."
 msgstr "Werte erscheinen hier, sobald der Endpoint Resources meldet."
+
+#, python-format
+msgid "Read %(path)s"
+msgstr "%(path)s lesen"
 
 msgid "Observe a path"
 msgstr "Pfad beobachten"
@@ -1564,10 +1592,11 @@ msgid "No operations yet"
 msgstr "Noch keine Operations"
 
 msgid ""
-"Writes, executes, and firmware update steps appear here once they are queued."
+"Reads, writes, executes, and firmware update steps appear here once they are "
+"queued."
 msgstr ""
-"Writes, Executes und Firmware-Update-Schritte erscheinen hier, sobald sie "
-"eingereiht sind."
+"Reads, Writes, Executes und Firmware-Update-Schritte erscheinen hier, sobald "
+"sie eingereiht sind."
 
 msgid "Create site"
 msgstr "Standort erstellen"
@@ -1904,13 +1933,13 @@ msgid "User"
 msgstr "Benutzer"
 
 msgid ""
-"Viewer: reads everything and exports CSV. Operator: also writes, executes, "
-"reboots and starts firmware updates. Admin: also manages members and API "
-"tokens of the site."
+"Viewer: reads everything and exports CSV. Operator: also reads from the "
+"device, writes, executes, reboots and starts firmware updates. Admin: also "
+"manages members and API tokens of the site."
 msgstr ""
-"Betrachter: liest alles und exportiert CSV. Bediener: schreibt und führt "
-"zusätzlich aus, startet neu und startet Firmware-Updates. Admin: verwaltet "
-"zusätzlich Mitglieder und API-Tokens des Standorts."
+"Betrachter: liest alles und exportiert CSV. Bediener: liest zusätzlich vom "
+"Gerät, schreibt, führt aus, startet neu und startet Firmware-Updates. Admin: "
+"verwaltet zusätzlich Mitglieder und API-Tokens des Standorts."
 
 msgid "About roles"
 msgstr "Über Rollen"
@@ -1989,11 +2018,11 @@ msgid "Operator"
 msgstr "Bediener"
 
 msgid ""
-"Also writes and executes resources, reboots, and starts and cancels firmware "
-"updates."
+"Also reads, writes, and executes resources on the device, reboots, and "
+"starts and cancels firmware updates."
 msgstr ""
-"Schreibt und führt zusätzlich Resources aus, startet neu und startet und "
-"bricht Firmware-Updates ab."
+"Liest, schreibt und führt zusätzlich Resources auf dem Gerät aus, startet "
+"neu und startet und bricht Firmware-Updates ab."
 
 msgid "Admin"
 msgstr "Admin"
@@ -2255,14 +2284,14 @@ msgstr "Scope"
 
 msgid ""
 "Read: lists endpoints, values, history, operations, firmware and updates. "
-"Read and write: also writes, executes and starts or cancels updates. Read, "
-"write, and firmware (superusers only): also uploads and deletes global "
-"firmware images."
+"Read and write: also sends reads, writes, and executes and starts or cancels "
+"updates. Read, write, and firmware (superusers only): also uploads and "
+"deletes global firmware images."
 msgstr ""
 "Lesen: listet Endpoints, Werte, Verlauf, Operations, Firmware und Updates. "
-"Lesen und Schreiben: schreibt und führt zusätzlich aus, startet Updates oder "
-"bricht sie ab. Lesen, Schreiben und Firmware (nur Superuser): lädt "
-"zusätzlich globale Firmware-Images hoch und löscht sie."
+"Lesen und Schreiben: sendet zusätzlich Reads, Writes und Executes und "
+"startet Updates oder bricht sie ab. Lesen, Schreiben und Firmware (nur "
+"Superuser): lädt zusätzlich globale Firmware-Images hoch und löscht sie."
 
 msgid "About scopes"
 msgstr "Über Scopes"
@@ -2340,11 +2369,11 @@ msgid "Lists endpoints, values, history, operations, firmware and updates."
 msgstr "Listet Endpoints, Werte, Verlauf, Operations, Firmware und Updates."
 
 msgid ""
-"Also writes, executes and starts or cancels firmware updates on endpoints of "
-"this site."
+"Also sends reads, writes, and executes and starts or cancels firmware "
+"updates on endpoints of this site."
 msgstr ""
-"Schreibt und führt zusätzlich aus, startet Firmware-Updates auf Endpoints "
-"dieses Standorts oder bricht sie ab."
+"Sendet zusätzlich Reads, Writes und Executes und startet Firmware-Updates "
+"auf Endpoints dieses Standorts oder bricht sie ab."
 
 msgid "Also uploads and deletes global firmware images across all sites."
 msgstr ""
@@ -2489,9 +2518,6 @@ msgstr "Hardware-Version"
 
 msgid "Battery"
 msgstr "Batterie"
-
-msgid "Object instance or resource, for example /3303/0 or /3303/0/5700."
-msgstr "Object Instance oder Resource, zum Beispiel /3303/0 oder /3303/0/5700."
 
 msgid "Minimum period"
 msgstr "Mindestabstand"
@@ -2720,6 +2746,21 @@ msgstr ""
 "registriert."
 
 #, python-format
+msgid "Read of %(path)s queued. It is sent to the endpoint now."
+msgstr "Read von %(path)s eingereiht. Er wird jetzt an den Endpoint gesendet."
+
+#, python-format
+msgid "Read of %(path)s queued. It is sent at the next wake-up."
+msgstr ""
+"Read von %(path)s eingereiht. Er wird beim nächsten Aufwachen gesendet."
+
+#, python-format
+msgid "Read of %(path)s queued. It is sent when the endpoint registers."
+msgstr ""
+"Read von %(path)s eingereiht. Er wird gesendet, wenn sich der Endpoint "
+"registriert."
+
+#, python-format
 msgid "Observation of %(path)s requested."
 msgstr "Observation von %(path)s angefordert."
 
@@ -2922,8 +2963,11 @@ msgstr "Der Schritt muss größer als 0 sein."
 msgid "Must be greater than the lower threshold plus two steps."
 msgstr "Muss größer sein als die untere Schwelle plus zwei Schritte."
 
-msgid "Observe Object 5 as /5/0, without attributes."
-msgstr "Object 5 nur als /5/0 und ohne Attribute beobachten."
+msgid ""
+"Enter an object instance or a resource, such as /3303/0 or /3303/0/5700."
+msgstr ""
+"Gib eine Object Instance oder Resource ein, zum Beispiel /3303/0 oder /"
+"3303/0/5700."
 
 msgid "Unknown object."
 msgstr "Unbekanntes Object."
@@ -2934,14 +2978,14 @@ msgstr "Unbekannte Resource."
 msgid "This resource cannot be read."
 msgstr "Diese Resource kann nicht gelesen werden."
 
+msgid "This object has no readable resources."
+msgstr "Dieses Object hat keine lesbaren Resources."
+
+msgid "Observe Object 5 as /5/0, without attributes."
+msgstr "Object 5 nur als /5/0 und ohne Attribute beobachten."
+
 msgid "Only for a numeric resource."
 msgstr "Nur für eine numerische Resource."
-
-msgid ""
-"Enter an object instance or a resource, such as /3303/0 or /3303/0/5700."
-msgstr ""
-"Gib eine Object Instance oder Resource ein, zum Beispiel /3303/0 oder /"
-"3303/0/5700."
 
 msgid "This path is already observed."
 msgstr "Dieser Pfad wird bereits beobachtet."

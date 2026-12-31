@@ -9,6 +9,7 @@ from .diagnostics import issues, logs
 from .endpoint import (
     endpoint,
     endpoint_execute,
+    endpoint_read,
     endpoint_reboot,
     endpoint_write,
     observation_cancel,
@@ -45,6 +46,7 @@ from .updates import update_cancel, update_start
 __all__ = [
     "endpoint",
     "endpoint_execute",
+    "endpoint_read",
     "endpoint_reboot",
     "endpoint_write",
     "endpoints",

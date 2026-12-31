@@ -313,6 +313,10 @@ class ResourceType(models.Model):
         return ResourceType.VALUE_FIELDS.get(self.data_type)
 
     @property
+    def readable(self) -> bool:
+        return "R" in self.operations
+
+    @property
     def writable(self) -> bool:
         return (
             "W" in self.operations
@@ -476,8 +480,13 @@ class EndpointOperation(models.Model):
         AMBIGUOUS = "AMBIGUOUS"
         CANCELLED = "CANCELLED"
 
+    READ = "read"
+
     endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT)
-    resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT)
+    resource_type = models.ForeignKey(ResourceType, on_delete=models.PROTECT, null=True)
+    object_id = models.IntegerField(
+        null=True, editable=False, help_text="Object of a Read of a whole object instance"
+    )
     instance_id = models.IntegerField(default=0, help_text="Object instance the operation targets")
     int_value = models.BigIntegerField(null=True, blank=True)
     float_value = models.FloatField(null=True, blank=True)
@@ -531,13 +540,33 @@ class EndpointOperation(models.Model):
                 ),
                 name="endpointoperation_at_most_one_value",
             ),
+            models.CheckConstraint(
+                condition=models.Q(resource_type__isnull=False, object_id__isnull=True)
+                | models.Q(
+                    resource_type__isnull=True, object_id__isnull=False, operation_type="read"
+                ),
+                name="endpointoperation_one_target",
+            ),
         ]
 
     def __str__(self):
-        return f"{self.endpoint} - {self.resource_type} - {self.operation_type} - {self.status}"
+        target = self.resource_type or self.target_path
+        return f"{self.endpoint} - {target} - {self.operation_type} - {self.status}"
+
+    @property
+    def is_read(self) -> bool:
+        return self.operation_type == self.READ
+
+    @property
+    def target_path(self) -> str:
+        """LwM2M path without a leading slash: a resource, or the instance of an instance Read."""
+        if self.resource_type is None:
+            return f"{self.object_id}/{self.instance_id}"
+        rt = self.resource_type
+        return f"{rt.object_id}/{self.instance_id}/{rt.resource_id}"
 
     def get_value(self):
-        value_field = self.resource_type.get_value_field()
+        value_field = self.resource_type.get_value_field() if self.resource_type else None
         if value_field:
             return getattr(self, value_field)
         return None

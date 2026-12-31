@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-"""Endpoint detail: header, tab bar, the tabs, and the Reboot, Write, and Execute actions.
+"""Endpoint detail: header, tab bar, the tabs, and the Reboot, Read, Write, and Execute actions.
 
 One view renders every tab. fleet/endpoint/base.html holds the header, the tab bar, and the
 dialogs of the header actions; each tab has its own URL, a body template, and optionally a
@@ -44,7 +44,14 @@ from ..firmware import (
     update_rows,
 )
 from ..live import site_live_url
-from ..lwm2m import FIRMWARE_ERROR, current_values, history_chart, is_firmware_path, write_form
+from ..lwm2m import (
+    FIRMWARE_ERROR,
+    READ_HINT,
+    current_values,
+    history_chart,
+    is_firmware_path,
+    write_form,
+)
 from ..operations import operation_list
 from ..values import Value, display_value
 
@@ -119,7 +126,7 @@ OBSERVE_FIELDS = (
     (
         "path",
         gettext_lazy("Path"),
-        gettext_lazy("Object instance or resource, for example /3303/0 or /3303/0/5700."),
+        READ_HINT,
         "",
     ),
     ("pmin", gettext_lazy("Minimum period"), gettext_lazy("Seconds between two reports."), "1"),
@@ -380,6 +387,7 @@ def _lwm2m(request, endpoint, detail) -> dict:
             "view": "current",
             "q": q,
             "firmware_url": tab_url(endpoint.endpoint, "firmware"),
+            "read_hint": READ_HINT,
             "values": current_values(principal, endpoint, q, url),
         }
     path = (request.GET.get("path") or "").strip()
@@ -699,6 +707,35 @@ def endpoint_execute(request, name):
             _("Execute of %(path)s queued. It is sent when the endpoint registers."),
         )
         messages.success(request, text % {"path": path})
+    return redirect(_lwm2m_return(name, q))
+
+
+@require_POST
+@fleet_role_required(SiteMembership.Role.OPERATOR)
+def endpoint_read(request, name):
+    """Queue a read from the LwM2M tab; a rejected path opens the dialog with the input."""
+    path = request.POST.get("path", "").strip()
+    q = request.POST.get("q", "")
+    try:
+        principal, ep = _writable_endpoint(request, name)
+        operation = services.queue_read(principal, ep.endpoint, path)
+    except services.NotFound:
+        return render(request, "fleet/endpoint/missing.html", status=404)
+    except services.PermissionDenied as exc:
+        raise PermissionDenied from exc
+    except services.InvalidRequest as exc:
+        extra = {
+            "read": {"path": path, "error": exc.errors["path"]},
+            "refresh_url": _lwm2m_return(name, q),
+        }
+        return _render_tab(request, name, "lwm2m", extra, status=400)
+    text = _queued_text(
+        states.wait_for(ep.fleet_state),
+        _("Read of %(path)s queued. It is sent to the endpoint now."),
+        _("Read of %(path)s queued. It is sent at the next wake-up."),
+        _("Read of %(path)s queued. It is sent when the endpoint registers."),
+    )
+    messages.success(request, text % {"path": services.operation_path(operation)})
     return redirect(_lwm2m_return(name, q))
 
 

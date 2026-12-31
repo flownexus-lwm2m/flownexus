@@ -1,0 +1,67 @@
+{
+  "scenario": "read_object_instance",
+  "description": "Read of an object instance, as Django requests it for a Read operation.",
+  "setup": [
+    "flownexus start <endpoint> <server>"
+  ],
+  "steps": [
+    {
+      "device": [
+        "http GET /api/clients/<endpoint>/3303/0?timeout=5"
+      ],
+      "requests": [],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "status": "CONTENT",
+            "code": "2.05",
+            "content": {
+              "kind": "instance",
+              "resources": [
+                {
+                  "kind": "singleResource",
+                  "id": 5601,
+                  "type": "FLOAT",
+                  "value": "20.0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 5602,
+                  "type": "FLOAT",
+                  "value": "20.0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 5603,
+                  "type": "FLOAT",
+                  "value": "-40.0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 5700,
+                  "type": "FLOAT",
+                  "value": "20.0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 5604,
+                  "type": "FLOAT",
+                  "value": "125.0"
+                },
+                {
+                  "kind": "singleResource",
+                  "id": 5701,
+                  "type": "STRING",
+                  "value": "Celsius"
+                }
+              ],
+              "id": 0
+            },
+            "received_at": "<timestamp>"
+          }
+        }
+      ]
+    }
+  ]
+}

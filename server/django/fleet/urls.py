@@ -21,6 +21,7 @@ urlpatterns = [
     re_path(rf"^endpoints/{NAME}/$", views.endpoint, name="endpoint"),
     re_path(rf"^endpoints/{NAME}/reboot/$", views.endpoint_reboot, name="endpoint-reboot"),
     re_path(rf"^endpoints/{NAME}/lwm2m/write/$", views.endpoint_write, name="endpoint-write"),
+    re_path(rf"^endpoints/{NAME}/lwm2m/read/$", views.endpoint_read, name="endpoint-read"),
     re_path(rf"^endpoints/{NAME}/lwm2m/execute/$", views.endpoint_execute, name="endpoint-execute"),
     re_path(
         rf"^endpoints/{NAME}/observations/create/$",

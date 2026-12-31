@@ -17,15 +17,16 @@
     {% translate "Executable resource: it has no value" as exec_reason %}{% translate "Not reported by the device" as not_reported %}
     {% for group in values.groups %}
     <tbody class="fnx-raw-obj" data-ui-collapsible>
-      <tr class="fnx-raw-objrow"><th colspan="6">
+      <tr class="fnx-raw-objrow"><th colspan="6"><div class="fnx-raw-objhead">
         <button type="button" class="fnx-raw-toggle" aria-expanded="true" data-ui-collapse>
           {% icon "chevron-right" "fnx-raw-caret" %}<span class="fnx-raw-id">{{ group.path }}</span><span class="fnx-raw-name">{% if group.name %}{{ group.name }}{% else %}{% blocktranslate with id=group.object_id %}Object {{ id }}{% endblocktranslate %}{% endif %}</span>
           <span class="fnx-raw-meta">{% blocktranslate count count=group.instances|length %}{{ count }} instance{% plural %}{{ count }} instances{% endblocktranslate %} · {% blocktranslate count count=group.resource_count %}{{ count }} resource{% plural %}{{ count }} resources{% endblocktranslate %}</span>
         </button>
-      </th></tr>
+        {% if group.instances|length == 1 %}{% include "fleet/partials/lwm2m_read_instance.html" with instance=group.instances.0 %}{% endif %}
+      </div></th></tr>
       {% if can_write and group.firmware %}<tr class="fnx-group-row"><td colspan="6"><span class="fnx-muted">{% translate "Firmware update resources are written by firmware updates, not by hand." %}</span> <a href="{{ firmware_url }}">{% translate "Open the Firmware tab" %}</a></td></tr>{% endif %}
       {% for instance in group.instances %}
-      {% if group.instances|length > 1 %}<tr class="fnx-group-row"><th colspan="6">{% blocktranslate with id=instance.instance_id %}Instance {{ id }}{% endblocktranslate %} <span class="fnx-path">{{ instance.path }}</span></th></tr>{% endif %}
+      {% if group.instances|length > 1 %}<tr class="fnx-group-row"><th colspan="6"><div class="fnx-raw-objhead"><span>{% blocktranslate with id=instance.instance_id %}Instance {{ id }}{% endblocktranslate %} <span class="fnx-path">{{ instance.path }}</span></span>{% include "fleet/partials/lwm2m_read_instance.html" %}</div></th></tr>{% endif %}
       {% for row in instance.rows %}
       <tr>
         <td>{% if row.pending %}<a class="fnx-st-link" href="{{ operations_url }}">{% state_badge "operation" row.pending.status "icon" wait=wait %}</a>{% endif %}</td>
@@ -36,6 +37,7 @@
         <td class="fnx-row-actions">
           {% if can_write and row.actions and row.writable %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#fleet-write-dialog" data-path="{{ row.path }}" data-name="{{ row.name }}" data-type="{{ row.data_type }}" data-value="{{ row.current }}" aria-label="{% blocktranslate with name=row.name path=row.path %}Write {{ name }} ({{ path }}){% endblocktranslate %}">{% icon "pencil" %}{% translate "Write" %}</button>{% endif %}
           {% if can_write and row.actions and row.executable %}<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="#fleet-exec-dialog" data-path="{{ row.path }}" data-name="{{ row.name }}" aria-label="{% blocktranslate with name=row.name path=row.path %}Execute {{ name }} ({{ path }}){% endblocktranslate %}">{% icon "player-play" %}{% translate "Execute" %}</button>{% endif %}
+          {% if can_write and row.read_path %}<button type="submit" form="fleet-read-form" name="path" value="{{ row.read_path }}" class="btn btn-sm btn-ghost-secondary btn-icon" title="{% translate 'Read' context 'LwM2M operation' %}" aria-label="{% blocktranslate with name=row.name path=row.read_path %}Read {{ name }} ({{ path }}){% endblocktranslate %}">{% icon "refresh" %}</button>{% endif %}
           {% if row.updated %}<a class="btn btn-sm btn-ghost-secondary btn-icon" href="{{ row.history_url }}" title="{% translate 'History' %}" aria-label="{% blocktranslate with name=row.name path=row.path %}History of {{ name }} ({{ path }}){% endblocktranslate %}">{% icon "history" %}</a>{% endif %}
         </td>
       </tr>

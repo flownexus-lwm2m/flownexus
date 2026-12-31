@@ -476,6 +476,12 @@ html[data-fnx-scope="all"] .fnx-table .fnx-ep-name { max-width: 16rem; }
 .fnx-raw-table.card-table tr.fnx-raw-objrow > th:first-child { padding: 0; background: var(--fnx-surface-muted); border-top: 1px solid var(--fnx-border); }
 .fnx-raw-toggle { display: flex; align-items: center; gap: .6rem; width: 100%; padding: .6rem 1rem; border: 0; background: none; color: var(--fnx-text);
   font: inherit; font-size: .875rem; text-align: start; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.fnx-raw-objhead { display: flex; align-items: center; justify-content: space-between; }
+.fnx-raw-objhead > .fnx-raw-toggle { flex: 1; width: auto; min-width: 0; }
+.fnx-raw-instance { display: flex; flex: none; align-items: center; gap: .3rem; }
+.fnx-raw-objrow .fnx-raw-instance { padding-inline-end: 1.25rem; }
+.fnx-raw-instance .btn { padding-block: 0; min-height: 0; gap: .3rem; }
+.fnx-raw-instance .btn .icon { margin: 0; }
 .fnx-raw-toggle:hover { background: color-mix(in oklab, var(--fnx-text) 5%, transparent); }
 :root .fnx-raw-toggle:focus-visible { outline-offset: -2px; }
 .fnx-raw-caret { flex: none; width: 1rem; height: 1rem; color: var(--tblr-secondary-color); transform: rotate(90deg); transition: transform .12s; }

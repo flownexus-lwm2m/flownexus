@@ -84,6 +84,7 @@ class Source(StrEnum):
     FIRMWARE_READ = "firmware_read"
     OBSERVE = "observe"
     OBSERVE_READ = "observe_read"  # initial value in the answer to an Observe
+    OPERATOR_READ = "operator_read"  # answer to a Read operation
 
 
 OBSERVED_SOURCES = (Source.OBSERVE, Source.OBSERVE_READ)
@@ -549,18 +550,23 @@ def _observation_hook(endpoint: Endpoint, readings: list[Reading], source: Sourc
 
 
 def _fota_hook(endpoint: Endpoint, readings: list[Reading], source: Source) -> None:
-    if source is Source.FIRMWARE_READ:
-        return  # read_firmware_object reconciles Object 5 itself
+    # read_firmware_object reconciles Object 5 itself; a Read operation never drives an update
+    if source in (Source.FIRMWARE_READ, Source.OPERATOR_READ):
+        return
     object5: dict[int, Any] = {}
+    object5_at = None
     fw_version = None
     for r in readings:
         if r.kind != "singleResource" or r.instance_id != 0:
             continue
         if r.object_id == 5:
             object5[r.resource_id] = r.values[-1]
+            object5_at = r.timestamp if object5_at is None else max(object5_at, r.timestamp)
         elif r.object_id == 3 and r.resource_id == 3:
             fw_version = r.values[-1]
-    if object5 and not (source in OBSERVED_SOURCES and is_leftover_report(endpoint, object5)):
+    if object5 and not (
+        source in OBSERVED_SOURCES and is_leftover_report(endpoint, object5, object5_at)
+    ):
         on_object5_report(endpoint, object5)
     if fw_version is not None:
         on_device_firmware_version(

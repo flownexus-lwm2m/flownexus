@@ -8,7 +8,8 @@
       <a class="nav-link{% if view == 'current' %} active{% endif %}" href="{{ current_url }}"{% if view == "current" %} aria-current="page"{% endif %}>{% translate "Current" %}</a>
       <a class="nav-link{% if view == 'history' %} active{% endif %}" href="{{ history_view_url }}"{% if view == "history" %} aria-current="page"{% endif %}>{% translate "History" %}</a>
     </nav>
-    <p class="fnx-lw-note fnx-muted">{% if view == "history" %}{% translate "Every value the endpoint reported, newest first. Timestamped values (LwM2M Send) show the device time." %}{% else %}{% translate "The last reported value of each resource. Write and Execute are queued as operations." %}{% endif %}</p>
+    <p class="fnx-lw-note fnx-muted">{% if view == "history" %}{% translate "Every value the endpoint reported, newest first. Timestamped values (LwM2M Send) show the device time." %}{% else %}{% translate "The last reported value of each resource. Read, Write, and Execute are queued as operations." %}{% endif %}</p>
+    {% if can_write and view == "current" %}<button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#fleet-read-dialog">{% icon "refresh" %}{% translate "Read path…" %}</button>{% endif %}
   </div>
   {% if view == "current" %}{% include "fleet/partials/lwm2m_current.html" %}{% else %}{% include "fleet/partials/lwm2m_history.html" %}{% endif %}
 </div>

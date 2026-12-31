@@ -36,6 +36,7 @@ class EndpointOperationSerializer(serializers.Serializer):
     last_attempt = serializers.DateTimeField(read_only=True, allow_null=True)
 
     def to_representation(self, instance):
+        rt = instance.resource_type
         val = instance.get_value()
         if isinstance(val, (bytes, bytearray, memoryview)):
             val = bytes(val).hex()
@@ -43,8 +44,8 @@ class EndpointOperationSerializer(serializers.Serializer):
         return {
             "id": instance.id,
             "endpoint": instance.endpoint.endpoint,
-            "object_id": instance.resource_type.object_id,
-            "resource_id": instance.resource_type.resource_id,
+            "object_id": rt.object_id if rt else instance.object_id,
+            "resource_id": rt.resource_id if rt else None,
             "instance_id": instance.instance_id,
             "operation_type": instance.operation_type,
             "value": val,
@@ -57,6 +58,11 @@ class EndpointOperationSerializer(serializers.Serializer):
                 else None
             ),
         }
+
+    def validate_operation_type(self, value):
+        if value == EndpointOperation.READ:
+            raise serializers.ValidationError("Use POST /api/v1/endpoints/{name}/read/.")
+        return value
 
     def validate(self, attrs):
         object_id = attrs.pop("object_id")

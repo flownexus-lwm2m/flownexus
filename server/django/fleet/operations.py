@@ -21,7 +21,7 @@ from typing import Any
 
 from django.db.models import QuerySet
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_lazy
+from django.utils.translation import gettext_lazy, pgettext_lazy
 
 from sensordata import services
 from sensordata.models import Endpoint, EndpointOperation
@@ -45,6 +45,7 @@ STATUS_OPTIONS = (
 TYPE_OPTIONS = (
     ("write", gettext_lazy("Write")),
     ("execute", gettext_lazy("Execute")),
+    ("read", pgettext_lazy("LwM2M operation", "Read")),
     ("fota", gettext_lazy("Firmware update steps")),
 )
 
@@ -167,7 +168,7 @@ def operation_list(
             operation=op,
             path=services.operation_path(op),
             wait=wait_for(op) if op.status == EndpointOperation.Status.QUEUED else None,
-            value=None if op.operation_type == "execute" else display_value(op),
+            value=None if op.is_read or op.operation_type == "execute" else display_value(op),
             actor=actor_cell(op),
         )
         for op in page.items

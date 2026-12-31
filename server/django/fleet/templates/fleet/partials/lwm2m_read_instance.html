@@ -1,0 +1,5 @@
+{% load i18n ui %}{# Pending Read and Read button of an object instance; expects instance (fleet.lwm2m.InstanceGroup). #}
+<span class="fnx-raw-instance">
+  {% if instance.pending %}<a class="fnx-st-link" href="{{ operations_url }}">{% state_badge "operation" instance.pending.status "icon" wait=wait %}</a>{% endif %}
+  {% if can_write and instance.readable %}<button type="submit" form="fleet-read-form" name="path" value="{{ instance.path }}" class="btn btn-sm btn-ghost-secondary" aria-label="{% blocktranslate with path=instance.path %}Read {{ path }}{% endblocktranslate %}">{% icon "refresh" %}{% translate "Read" context "LwM2M operation" %}</button>{% endif %}
+</span>

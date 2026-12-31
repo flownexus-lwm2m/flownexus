@@ -302,6 +302,8 @@ def test_every_command_golden_file_is_covered():
         "cancel_observation",
         "read_device_object",
         "read_firmware_object",
+        "read_object_instance",
+        "read_resource",
         "write_attributes",
     }
     for name, statuses in COMMAND_RESULTS.items():
@@ -361,6 +363,29 @@ class TestCommandResults:
             assert "4.05" in operation.failure_reason
         elif status == "FAILED":
             assert operation.failure_reason != ""
+
+    @pytest.mark.parametrize(
+        ("name", "resource_id", "count"),
+        [("read_resource", 5700, 1), ("read_object_instance", None, 6)],
+    )
+    def test_read_stores_the_content(self, name, resource_id, count):
+        endpoint = Endpoint.objects.create(site=Site.default(), endpoint=ENDPOINT, registered=True)
+        operation = EndpointOperation.objects.create(
+            endpoint=endpoint,
+            operation_type=EndpointOperation.READ,
+            resource_type=ResourceType.objects.filter(
+                object_id=3303, resource_id=resource_id
+            ).first(),
+            object_id=None if resource_id else 3303,
+        )
+        with patch("sensordata.tasks.requests.get", return_value=command_response(name)):
+            send_operation(operation.id)
+
+        operation.refresh_from_db()
+        assert (operation.status, operation.coap_code) == ("CONFIRMED", "2.05")
+        assert values(3303, 5700) == [20.0]
+        assert Resource.objects.count() == count
+        assert Resource.objects.first().timestamp_created == BASE_TIME
 
     def test_execute_timeout_is_marked_ambiguous(self):
         operation = self.operation(5, 2)
