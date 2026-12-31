@@ -175,7 +175,8 @@ cases:
   update never enters ``VERIFYING`` and reports the Object 5 ``UPDATE FAILED``
   result instead of a rollback reason. If a device reports its pre-update
   version after ``SUCCEEDED``, flownexus logs a ``fota.reverted_after_success``
-  warning and audit event.
+  warning and audit event. Without a Send of ``3/0/3`` after boot, this event can
+  be delayed until the next ``/3`` read (see :ref:`lwm2m-registration`).
 - A FOTA command fails, or an active status exceeds its inactivity deadline.
 
 When no update is active, the server still records valid Object 5 reports in

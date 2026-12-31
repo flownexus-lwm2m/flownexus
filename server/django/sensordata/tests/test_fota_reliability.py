@@ -284,7 +284,12 @@ class TestFotaReconciliationAndDispatchF2F3F4:
     def test_f2_registration_update_reads_object5_for_active_non_pending_update(
         self, mock_read_dev, mock_read_fw
     ):
-        ep = EndpointFactory(endpoint="urn:f2:lost-dl", binding_mode="UQ", registered=True)
+        ep = EndpointFactory(
+            endpoint="urn:f2:lost-dl",
+            binding_mode="UQ",
+            registered=True,
+            device_object_read_at=timezone.now(),
+        )
         _advance(ep, "v2.0.0", FirmwareUpdate.Status.DOWNLOADING)
 
         record_registration_event(ep.endpoint, "updated", timezone.now())

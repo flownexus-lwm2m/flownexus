@@ -572,15 +572,45 @@ def snapshot_fleet_state() -> int:
     return len(reachability)
 
 
+def _update_device_read(endpoint_id: str, **fields) -> None:
+    Endpoint.objects.filter(endpoint=endpoint_id).update(**fields)
+
+
+def _defer_device_read(endpoint_id: str, reason: str, **fields) -> None:
+    _update_device_read(
+        endpoint_id, device_object_read_owed=True, device_object_read_attempted_at=None
+    )
+    log.info(
+        "device.read_object3_deferred",
+        f"Reading /3 from {endpoint_id} waits for its next contact: {reason}",
+        **fields,
+    )
+
+
 @shared_task
 def read_device_object(endpoint_id: str) -> bool:
-    """Read the Device object (3) after a registration and store it."""
+    """Read the Device object (3) after a registration and store it.
+
+    If a Queue Mode device sleeps or does not answer, its next contact repeats the read.
+    """
 
     from .ingest import IngestError, Source, ingest_composite
     from .serializers.ingest import CompositeResourceSerializer
+    from .services import Reachability, reachability
 
     with log_context(device_id=endpoint_id):
-        params = _read_params(endpoint_id)
+        # Before the load: a later contact is not in the loaded row and needs its own read
+        _update_device_read(endpoint_id, device_object_read_queued_at=None)
+        endpoint = Endpoint.objects.filter(endpoint=endpoint_id).first()
+        queue_mode = endpoint is not None and endpoint.uses_queue_mode
+        if queue_mode and reachability(endpoint) is Reachability.SLEEPING:
+            _defer_device_read(endpoint_id, "the device sleeps")
+            return False
+        _update_device_read(endpoint_id, device_object_read_attempted_at=timezone.now())
+        params = {
+            "timeout": DEVICE_TIMEOUT,
+            **_transport_params(endpoint.transport_security if endpoint else None),
+        }
         source = (
             Source.REBOOT_READ if rebooted_since_execute(endpoint_id) else Source.REGISTRATION_READ
         )
@@ -592,7 +622,16 @@ def read_device_object(endpoint_id: str) -> bool:
         except RequestException as e:
             log.error("device.read_object3_failed", f"Reading /3 from {endpoint_id} failed: {e}")
             return False
+        if queue_mode and response.status_code in (503, 504):
+            _defer_device_read(
+                endpoint_id,
+                f"{response.status_code} {response.text}",
+                status_code=response.status_code,
+            )
+            return False
         if response.status_code != 200:
+            if response.status_code == 502 or not queue_mode:
+                _update_device_read(endpoint_id, device_object_read_owed=False)
             log.error(
                 "device.read_object3_failed",
                 f"Reading /3 from {endpoint_id} failed: {response.status_code} {response.text}",
@@ -600,11 +639,14 @@ def read_device_object(endpoint_id: str) -> bool:
             )
             return False
 
-        body = response.json()
-        serializer = CompositeResourceSerializer(
-            data={"ep": endpoint_id, "val": {"/3": body["content"]}}
-        )
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        content = body.get("content") if isinstance(body, dict) else None
+        serializer = CompositeResourceSerializer(data={"ep": endpoint_id, "val": {"/3": content}})
         if not serializer.is_valid():
+            _update_device_read(endpoint_id, device_object_read_owed=False)
             log.error(
                 "device.read_object3_invalid",
                 f"Invalid /3 content from {endpoint_id}",
@@ -619,7 +661,11 @@ def read_device_object(endpoint_id: str) -> bool:
                     source=source,
                     timestamp=_parse_received_at(body),
                 )
+                _update_device_read(
+                    endpoint_id, device_object_read_at=timezone.now(), device_object_read_owed=False
+                )
         except IngestError as exc:
+            _update_device_read(endpoint_id, device_object_read_owed=False)
             log.error(
                 "device.read_object3_invalid",
                 f"Invalid /3 content from {endpoint_id}",

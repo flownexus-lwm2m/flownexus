@@ -203,7 +203,7 @@ class TestIngest:
         assert not any('INSERT INTO "sensordata_event"' in q["sql"] for q in ctx.captured_queries)
         assert not Event.objects.exists()
         assert not Resource.objects.exists()
-        assert Endpoint.objects.get().last_seen_at is None
+        assert Endpoint.objects.get().last_seen_at is not None
 
     def test_type_mismatch_raises_before_storing(self):
         valid = reading(single(5700, "1"), 3303, T1)

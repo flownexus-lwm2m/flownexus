@@ -141,6 +141,14 @@ class TimestampedBatchSerializer(serializers.Serializer):
     )
 
 
+class RegistrationBatchSerializer(serializers.Serializer):
+    """OpenAPI only: the view validates each item on its own."""
+
+    items = serializers.ListField(
+        child=RegistrationEventSerializer(), min_length=1, max_length=MAX_BATCH_ITEMS
+    )
+
+
 class RejectedItemSerializer(serializers.Serializer):
     index = serializers.IntegerField(help_text="Position in items")
     status = serializers.IntegerField(
@@ -150,7 +158,7 @@ class RejectedItemSerializer(serializers.Serializer):
     code = serializers.CharField(required=False)
 
 
-class TimestampedBatchResultSerializer(serializers.Serializer):
+class BatchResultSerializer(serializers.Serializer):
     accepted = serializers.IntegerField()
     rejected = RejectedItemSerializer(many=True)
 
@@ -160,6 +168,11 @@ _TYPES = frozenset(ResourceType.VALUE_FIELDS)
 _TRANSPORTS = frozenset(Endpoint.TransportSecurity.values)
 _SOURCES = frozenset({Source.DEVICE.value, Source.OBSERVE.value})
 _timestamped = TimestampedResourceSerializer()
+_registration = RegistrationEventSerializer()
+
+
+def validate_registration(data) -> dict:
+    return _registration.run_validation(data)
 
 
 def validate_timestamped(data) -> dict:

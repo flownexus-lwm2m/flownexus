@@ -250,6 +250,7 @@ def move_endpoints(source: Site, target: Site, names: list[str]) -> int:
         Endpoint.objects.select_for_update()
         .filter(endpoint__in=names, site=source)
         .exclude(site=target)
+        .order_by("pk")
         .values_list("pk", "endpoint")
     )
     ids = [pk for pk, _name in endpoints]

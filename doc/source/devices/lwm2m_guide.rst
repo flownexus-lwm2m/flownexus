@@ -40,9 +40,9 @@ Supported Operations and Limits
        :doc:`/security/device_security`).
    * - Registration (Register, Update, De-register)
      - Supported
-     - Forwarded to Django; Django automatically reads Device Object ``/3``
-       after each Register and dispatches queued downlink commands on Register
-       and Update.
+     - Forwarded to Django; Django dispatches queued downlink commands on
+       Register and Update, and reads Device Object ``/3`` about once a day
+       (see :ref:`lwm2m-registration`).
    * - LwM2M Send (Uplink)
      - Supported
      - Primary telemetry uplink, encoded as Sensor Measurement Lists (SenML)
@@ -55,9 +55,9 @@ Supported Operations and Limits
    * - Read (Downlink)
      - Supported
      - Users and API tokens can read an object instance or a resource (see
-       :ref:`ref-public-api-read`). Django also reads ``/3`` after registration
-       and ``/5`` when reconciling ``AMBIGUOUS`` Firmware Over-the-Air (FOTA)
-       commands. Composite Read is not supported.
+       :ref:`ref-public-api-read`). Django also reads ``/3`` (see
+       :ref:`lwm2m-registration`) and ``/5`` when reconciling ``AMBIGUOUS``
+       Firmware Over-the-Air (FOTA) commands. Composite Read is not supported.
    * - Write (Downlink)
      - Supported
      - Dispatched asynchronously via Celery with ``format=CBOR`` for single
@@ -77,6 +77,28 @@ Supported Operations and Limits
 
 .. mgram:: ../diagrams/device_lifecycle.mgram
    :caption: LwM2M registration, automatic Device read, Send telemetry, Queue Mode sleep, and downlink dispatch
+
+.. _lwm2m-registration:
+
+Registration and Device Object
+------------------------------
+
+flownexus takes the firmware version and other device information from Device
+Object ``/3``. Django reads ``/3`` on a Register if no read succeeded in the last
+24 h, on an Update if none succeeded in the last 24–30 h, and on each Register or
+Update while it verifies a firmware update. A reboot alone does not cause a read.
+
+- **Firmware version:** Send ``3/0/3`` after the first Register of each boot.
+  Otherwise, flownexus can show the old version for up to 30 h plus one update
+  interval, or longer if reads fail.
+- **Other ``/3`` values:** Send values that change during operation, for example
+  the battery level (``3/0/9``), or have them observed.
+- **Queue Mode:** Stay awake after each Register and Update long enough to
+  answer a read. If the device already sleeps, Django repeats the read at the
+  next contact.
+- **Lifetime:** Each Update causes server load. For large fleets, use a lifetime
+  of 300–3600 s instead of the Zephyr default of 60 s, if the network address
+  translation (NAT) timeout permits it.
 
 .. _lwm2m-events:
 

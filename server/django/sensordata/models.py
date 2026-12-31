@@ -244,6 +244,27 @@ class Endpoint(models.Model):
         editable=False,
         help_text="Sort key of firmware_version",
     )
+    device_object_read_at = models.DateTimeField(
+        null=True, blank=True, editable=False, help_text="Last successful read of /3"
+    )
+    device_object_read_attempted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Start of the last read of /3; null if deferred",
+    )
+    device_object_read_queued_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Time read_device_object was enqueued; null once it has started",
+    )
+    device_object_read_owed = models.BooleanField(
+        default=False,
+        db_default=False,
+        editable=False,
+        help_text="True if /3 must be read at the next contact of the Queue Mode device",
+    )
 
     @property
     def uses_queue_mode(self) -> bool:

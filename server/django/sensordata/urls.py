@@ -29,6 +29,11 @@ urlpatterns = [
         name="endpoint-operations",
     ),
     path("registration", views.PostRegistrationEventView.as_view(), name="post-registration-event"),
+    path(
+        "registration/batch",
+        views.PostRegistrationBatchView.as_view(),
+        name="post-registration-batch",
+    ),
     path("resource/single", views.PostSingleResourceView.as_view(), name="post-single-resource"),
     path(
         "resource/composite",

@@ -276,8 +276,8 @@ modeling philosophy and simplifies dashboard queries, data exports, hypertable
 compression, and future public APIs.
 
 To stay O(1) and idempotent on TimescaleDB, ``Endpoint`` caches
-``last_registration_event_at``. ``RegistrationEventSerializer`` locks the
-``Endpoint`` row with ``select_for_update()`` for the stale-event check instead
-of scanning ``Resource``, and sets ``Resource.timestamp_created`` to the event
-time so primary-key deduplication drops Leshan retries without re-triggering
+``last_registration_event_at``. The ingest code (``sensordata/ingest.py``) locks
+the ``Endpoint`` row with ``select_for_update()`` for the stale-event check
+instead of scanning ``Resource``, and sets ``Resource.timestamp_created`` to the
+event time so primary-key deduplication drops Leshan retries without re-triggering
 side effects.

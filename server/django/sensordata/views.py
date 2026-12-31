@@ -20,6 +20,7 @@ from .actors import Actor
 from .fota import start_firmware_update
 from .ingest import (
     IngestError,
+    RegistrationPayload,
     Source,
     TimestampedPayload,
     TransportDowngradeError,
@@ -27,6 +28,8 @@ from .ingest import (
     ingest_single,
     ingest_timestamped,
     ingest_timestamped_batch,
+    lock_endpoints,
+    record_registration_batch,
     record_registration_event,
 )
 from .models import Endpoint, EndpointOperation, FirmwareUpdate, Resource
@@ -38,12 +41,14 @@ from .serializers.generic_serializer import (
 )
 from .serializers.ingest import (
     MAX_BATCH_ITEMS,
+    BatchResultSerializer,
     CompositeResourceSerializer,
+    RegistrationBatchSerializer,
     RegistrationEventSerializer,
     SingleResourceSerializer,
-    TimestampedBatchResultSerializer,
     TimestampedBatchSerializer,
     TimestampedResourceSerializer,
+    validate_registration,
     validate_timestamped,
 )
 
@@ -180,17 +185,17 @@ class PostTimestampedResourceView(IngestView):
         )
 
 
-class PostTimestampedBatchView(IngestView):
-    """API View for many timestamped payloads; a rejected item does not affect the others."""
+class IngestBatchView(IngestView):
+    """Base for a batch of items; a rejected item does not affect the others."""
 
-    serializer_class = TimestampedBatchSerializer
-    endpoint_view = "timestamped_batch"
-    log_message = "Invalid timestamped resource payload"
+    def parse(self, item):
+        """Return the payload of an item, or raise ValidationError."""
+        raise NotImplementedError
 
-    @extend_schema(
-        operation_id="ingest_resource_timestamped_batch",
-        responses={200: TimestampedBatchResultSerializer},
-    )
+    def store(self, payloads: list) -> dict[int, Exception]:
+        """Store the payloads and return the errors of the others by position."""
+        raise NotImplementedError
+
     def post(self, request):
         items = request.data.get("items") if isinstance(request.data, dict) else None
         if not isinstance(items, list) or not 1 <= len(items) <= MAX_BATCH_ITEMS:
@@ -199,54 +204,27 @@ class PostTimestampedBatchView(IngestView):
 
         rejected = []
         indexes: list[int] = []
-        payloads: list[TimestampedPayload] = []
+        payloads = []
         for index, item in enumerate(items):
             try:
-                data = validate_timestamped(item)
+                payloads.append(self.parse(item))
             except ValidationError as exc:
                 rejected.append(self._rejection(index, exc, item))
                 continue
             indexes.append(index)
-            payloads.append(
-                TimestampedPayload(
-                    data["ep"],
-                    data["val"],
-                    Source(data.get("source", Source.DEVICE)),
-                    data["transport_security"],
-                )
-            )
-        for position, exc in self._store(payloads).items():
+        for position, exc in (self.store(payloads) if payloads else {}).items():
             index = indexes[position]
             rejected.append(self._rejection(index, exc, items[index]))
         rejected.sort(key=lambda item: item["index"])
         return Response({"accepted": len(items) - len(rejected), "rejected": rejected})
 
-    def _store(self, payloads: list[TimestampedPayload]) -> dict[int, Exception]:
-        if not payloads:
-            return {}
-        try:
-            with transaction.atomic():
-                return dict(ingest_timestamped_batch(payloads))
-        except OperationalError:
-            raise
-        except Exception:
-            log.error(
-                "ingest.batch_failed",
-                f"Storing a batch of {len(payloads)} failed, storing its items one by one",
-                exc_info=True,
-            )
-        errors: dict[int, Exception] = {}
-        for position, payload in enumerate(payloads):
-            try:
-                with transaction.atomic():
-                    if failed := ingest_timestamped_batch([payload]):
-                        errors[position] = failed[0]
-            except OperationalError as exc:
-                errors.update(dict.fromkeys(range(position, len(payloads)), exc))
-                break
-            except Exception as exc:
-                errors[position] = exc
-        return errors
+    def log_batch_failed(self, payloads: list) -> None:
+        log.error(
+            "ingest.batch_failed",
+            f"Storing a batch of {len(payloads)} failed, storing its items one by one",
+            endpoint_view=self.endpoint_view,
+            exc_info=True,
+        )
 
     def _rejection(self, index: int, exc: Exception, item) -> dict:
         if isinstance(exc, TransportDowngradeError):
@@ -272,6 +250,97 @@ class PostTimestampedBatchView(IngestView):
             "status": status.HTTP_500_INTERNAL_SERVER_ERROR,
             "detail": "Internal error.",
         }
+
+
+class PostTimestampedBatchView(IngestBatchView):
+    """API View for many timestamped payloads; a rejected item does not affect the others."""
+
+    serializer_class = TimestampedBatchSerializer
+    endpoint_view = "timestamped_batch"
+    log_message = "Invalid timestamped resource payload"
+
+    @extend_schema(
+        operation_id="ingest_resource_timestamped_batch",
+        responses={200: BatchResultSerializer},
+    )
+    def post(self, request):
+        return super().post(request)
+
+    def parse(self, item) -> TimestampedPayload:
+        data = validate_timestamped(item)
+        return TimestampedPayload(
+            data["ep"],
+            data["val"],
+            Source(data.get("source", Source.DEVICE)),
+            data["transport_security"],
+        )
+
+    def store(self, payloads: list[TimestampedPayload]) -> dict[int, Exception]:
+        try:
+            with transaction.atomic():
+                return dict(ingest_timestamped_batch(payloads))
+        except OperationalError:
+            raise
+        except Exception:
+            self.log_batch_failed(payloads)
+        errors: dict[int, Exception] = {}
+        for position, payload in enumerate(payloads):
+            try:
+                with transaction.atomic():
+                    if failed := ingest_timestamped_batch([payload]):
+                        errors[position] = failed[0]
+            except OperationalError as exc:
+                errors.update(dict.fromkeys(range(position, len(payloads)), exc))
+                break
+            except Exception as exc:
+                errors[position] = exc
+        return errors
+
+
+class PostRegistrationBatchView(IngestBatchView):
+    """API View for many registration events, applied in order; see PostTimestampedBatchView."""
+
+    serializer_class = RegistrationBatchSerializer
+    endpoint_view = "registration_batch"
+    log_message = "Invalid registration event payload"
+
+    @extend_schema(
+        operation_id="ingest_registration_batch",
+        responses={200: BatchResultSerializer},
+    )
+    def post(self, request):
+        return super().post(request)
+
+    def parse(self, item) -> RegistrationPayload:
+        return RegistrationPayload(**validate_registration(item))
+
+    def store(self, payloads: list[RegistrationPayload]) -> dict[int, Exception]:
+        errors: dict[int, Exception] = {}
+        failed_endpoints: dict[str, Exception] = {}
+        with transaction.atomic():
+            try:
+                with transaction.atomic():
+                    return dict(record_registration_batch(payloads))
+            except OperationalError:
+                raise
+            except Exception:
+                self.log_batch_failed(payloads)
+            lock_endpoints(payload.ep for payload in payloads)
+            # By name, so that concurrent batches create new endpoints in the same order
+            for position, payload in sorted(enumerate(payloads), key=lambda p: (p[1].ep, p[0])):
+                # A later event would make the retry of the failed one stale
+                if payload.ep in failed_endpoints:
+                    errors[position] = failed_endpoints[payload.ep]
+                    continue
+                try:
+                    with transaction.atomic():
+                        if failed := record_registration_batch([payload]):
+                            errors[position] = failed[0]
+                except OperationalError:
+                    raise
+                except Exception as exc:
+                    errors[position] = failed_endpoints[payload.ep] = exc
+        return errors
 
 
 class EndpointListView(APIView):

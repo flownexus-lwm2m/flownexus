@@ -92,16 +92,16 @@ Golden file:
      - Django Action
    * - ``registered``
      - LwM2M Register; registration time
-     - Marks the endpoint registered, reads ``/3`` via ``read_device_object``,
-       reads ``/5`` via ``read_firmware_object`` for active non-``PENDING``
-       FOTA updates, sets all observations to ``PENDING``, and dispatches
-       pending operations and observations.
+     - Marks the endpoint registered, reads ``/3`` via ``read_device_object``
+       if a read is due (see :ref:`ref-device-object-read`), reads ``/5`` via
+       ``read_firmware_object`` for active non-``PENDING`` FOTA updates, sets
+       all observations to ``PENDING``, and dispatches pending operations and
+       observations.
    * - ``updated``
      - LwM2M Update; time of the update
-     - Reads ``/5`` for active non-``PENDING`` FOTA updates, retries ``/3``
-       while ``UPDATING``, ``VERIFYING``, or ``DOWNLOADED`` with an
-       ``AMBIGUOUS`` execute, and dispatches pending operations and
-       observations.
+     - Reads ``/3`` if a read is due (see :ref:`ref-device-object-read`), reads
+       ``/5`` for active non-``PENDING`` FOTA updates, and dispatches pending
+       operations and observations.
    * - ``unregistered``
      - LwM2M De-register or expired registration; Leshan time of the event.
        Includes ``"expired": true`` on lifetime expiry and ``"expired": false``
@@ -120,10 +120,74 @@ re-triggering side effects. An event older than the endpoint's newest stored
 registration event, such as a late retry, is stored without changing the
 registration state.
 
-After a ``registered`` event, the Celery task ``read_device_object`` reads
-``/3`` through the command API and stores the content with the composite
-resource serializer. Django, not Leshan, decides which objects to read after a
-registration.
+.. _ref-device-object-read:
+
+Device Object Read
+..................
+
+The Celery task ``read_device_object`` reads ``/3`` through the command API and
+stores the content with the composite resource serializer. Django, not Leshan,
+decides which objects to read after a registration. Django enqueues the task in
+these cases:
+
+- **Version check:** On each ``registered`` or ``updated`` event while a FOTA
+  update is ``UPDATING``, ``VERIFYING``, or ``DOWNLOADED`` with an
+  ``AMBIGUOUS`` execute, and on a ``registered`` event while it is
+  ``DOWNLOADED`` with a ``SENDING`` execute. Also when the device reports the
+  update result ``1`` (success) in Object 5 before Django has verified the new
+  version. No other rule of this section suppresses these reads.
+- **Missing or old metadata:** On a ``registered`` event if no read of ``/3``
+  succeeded in the last 24 h, and on an ``updated`` event if none succeeded in the
+  last 24–30 h. The exact limit is fixed for each endpoint and spreads the reads
+  of a fleet. After a failed read, an ``updated`` event does not cause a new one
+  for 1 h. A ``registered`` event ignores this wait.
+- **Deferred read:** At the next contact of the device (``registered`` or
+  ``updated`` event, or Send or notification of a Queue Mode device), without the
+  1 h wait.
+
+Except for a version check, Django does not enqueue a second task for an endpoint
+while one waits for a worker. This limit ends when the task starts, or 5 min
+after the task was enqueued, so a lost task blocks later reads only for this
+time. While a deferred read waits for its answer (15 s at most), only a
+``registered`` event or a version check enqueues another one.
+
+Django defers the read if a Queue Mode device already sleeps when the task starts
+(no request to Leshan) or if Leshan answers ``503`` or ``504`` for a Queue Mode
+device. It logs ``device.read_object3_deferred`` at ``INFO``. The read stays
+deferred until a read succeeds or the device answers with an error or invalid
+content. Django logs a failed read at ``ERROR`` as ``device.read_object3_failed``,
+or as ``device.read_object3_invalid`` for invalid content.
+
+Registration Batches
+....................
+
+Leshan collects registration events of all devices and posts them to
+``/flownexus/ingest/registration/batch`` with the body
+``{"items": [<body>, ...]}``. Each item is the body of a request to
+``/flownexus/ingest/registration``. Django accepts 1 to 500 items and answers
+any other number with ``400``. ``INGEST_BATCH_MAX_SIZE`` and
+``INGEST_BATCH_FLUSH_MS`` apply as for :ref:`ref-telemetry-batches`. A single
+collected event goes to ``/flownexus/ingest/registration``.
+
+Leshan holds back an event of a device that still has a request in flight. The
+event joins a later batch, so the order per device is kept and one slow request
+does not stall other devices.
+
+Django applies the items in array order, and a device can appear more than once.
+The answer and its handling in Leshan are the same as for a telemetry batch,
+including the item status ``500`` and the ``transport_downgrade`` rule. If Django
+answers the whole batch with a 4xx status, Leshan posts its items as single
+requests. This also covers a Django version without this endpoint.
+
+If an item gets the status ``500``, Django does not apply the later items of the
+same endpoint and reports ``500`` for them too. Leshan can deliver these single
+requests in another order. Django then stores a late ``registered`` event as older
+than the last event and does not set the observations to ``PENDING``, but the
+``updated`` event still reads ``/3`` if due and restores missing observations.
+
+Django enqueues each Celery task at most once per endpoint and batch, and only if
+the endpoint is registered after the last item. It publishes one endpoint event
+per site.
 
 LwM2M Send
 ..........
@@ -195,6 +259,8 @@ Leshan does not forward an error notification. It drops the observation, and
 Django observes the path again at the next contact with the endpoint. Golden
 files: ``notify_resource.json`` and ``notify_object_instance.json``.
 
+.. _ref-telemetry-batches:
+
 Telemetry Batches
 .................
 
@@ -207,15 +273,18 @@ answers any other number with ``400``.
 Leshan posts the collected items when one of these conditions is met:
 
 - The batch contains ``INGEST_BATCH_MAX_SIZE`` (default ``50``) items.
-- The oldest item has waited ``INGEST_BATCH_FLUSH_MS`` (default ``100``)
-  milliseconds.
-- Leshan posts a registration event or a Firmware Update report of a device
-  that has an item in the batch.
+- ``INGEST_BATCH_FLUSH_MS`` (default ``100``) milliseconds have passed since the
+  first item. If ``INGEST_MAX_CONCURRENCY`` requests are in flight at that time,
+  the batch continues to grow until it is full or a request ends.
+- Leshan posts a Firmware Update report of a device that has an item in the
+  batch.
 - Leshan shuts down.
 
 A single collected item goes to ``/flownexus/ingest/resource/timestamped``.
-Registration events, and Sends and notifications that contain a resource of
-the Firmware Update object (``5``), are never batched.
+Sends and notifications that contain a resource of the Firmware Update object
+(``5``) are never batched, because Django compares them with values of earlier
+requests. Registration events have their own batches (see
+`Registration Batches`_).
 
 Django stores all valid items in one transaction and answers ``200`` with
 ``{"accepted": <count>, "rejected": [{"index", "status", "detail", "code"}]}``.
@@ -289,9 +358,16 @@ request can arrive after them.
 
 Each ingest request runs inside a single database transaction and schedules
 Celery tasks with ``transaction.on_commit``, so an HTTP ``500`` rolls back
-without partial writes before Leshan retries. The exception is a batch that
-fails with an unexpected error: Django then stores each item in its own
-transaction.
+without partial writes before Leshan retries. The exception is a telemetry batch
+that fails with an unexpected error: Django then stores each item in its own
+transaction. A registration batch stays in one transaction, with a savepoint for
+each item after such an error.
+
+If the Celery broker refuses a task after the commit, Django logs
+``ingest.enqueue_failed`` and still answers with success, because a retry of the
+stored request would not enqueue the task. After failed attempts of 2 s in total,
+it skips the remaining tasks of the request. A later event of the device enqueues
+the work again.
 
 Each Django process caches ``ResourceType`` rows for 60 s, so a changed data
 type affects ingest after this time at the latest. A new row takes effect

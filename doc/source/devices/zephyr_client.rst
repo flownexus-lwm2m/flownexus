@@ -82,10 +82,10 @@ must expose LwM2M Object 5 in Pull mode over HTTP or HTTPS:
   verification failure (see :ref:`ref-lwm2m-obj5`). Co-reporting ``5/0/5=0``
   (``DEFAULT``) alongside ``5/0/3`` is safe.
 - **Completion reporting:** Expose the new version string in ``3/0/3`` (Device
-  Firmware Version) after applying the update, and set and send ``5/0/3=0``
-  (``IDLE``) with ``5/0/5=1`` (``SUCCESS``) once the image is confirmed (for
-  example after ``boot_write_img_confirmed()``). See
-  :ref:`lwm2m-fota-lifecycle` and :doc:`../reference/firmware_compatibility`.
+  Firmware Version) after applying the update and send it after each boot (see
+  :ref:`lwm2m-registration`). Set and send ``5/0/3=0`` (``IDLE``) with
+  ``5/0/5=1`` (``SUCCESS``) once the image is confirmed (for example after
+  ``boot_write_img_confirmed()``). See :ref:`lwm2m-fota-lifecycle` and :doc:`../reference/firmware_compatibility`.
 
 Reference ``native_sim`` Client
 -------------------------------

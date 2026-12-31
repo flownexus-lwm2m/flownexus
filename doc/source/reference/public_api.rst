@@ -178,11 +178,11 @@ are rejected with ``400``.
 
 ``values/`` and ``history/`` contain only data that the device reported: with
 LwM2M Send, in a notification or the first answer of an observation, or in the
-answer to a Read (a ``read`` operation, ``/3`` after registration, or ``/5``
-during a FOTA update). A confirmed write does not change them. ``values/`` shows
-the previous value until the device reports the resource again. To get the new
-value after a write, queue a read (see :ref:`ref-public-api-read`), observe the
-resource (see :ref:`lwm2m-observe`), or let the firmware send it.
+answer to a Read (a ``read`` operation, ``/3`` after a Register or Update, or
+``/5`` during a FOTA update). A confirmed write does not change them. ``values/``
+shows the previous value until the device reports the resource again. To get the
+new value after a write, queue a read (see :ref:`ref-public-api-read`), observe
+the resource (see :ref:`lwm2m-observe`), or let the firmware send it.
 
 ``values/`` and ``history/`` also include internal registration lifecycle
 records under object ``10240`` (``/10240/0/0`` ``ep_registered``,
@@ -223,7 +223,8 @@ Endpoint List
   changes.
 
 Each endpoint has ``firmware_version``: the newest reported ``3/0/3``, or an
-empty string.
+empty string. After a firmware change outside a flownexus update, it can be out
+of date until the next report or read (see :ref:`lwm2m-registration`).
 
 .. _ref-public-api-reachability:
 
