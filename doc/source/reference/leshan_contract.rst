@@ -407,6 +407,8 @@ The response body is JSON. When the device answers, the body contains ``status``
      - Read of ``/3``, ``200``
    * - ``read_firmware_object.json``
      - Read of ``/5`` for Firmware Over-the-Air (FOTA) reconciliation, ``200``
+   * - ``read_object_instance.json``, ``read_resource.json``
+     - Read of ``3303/0`` and of ``3303/0/5700``, ``200``
    * - ``write_resource.json``
      - Accepted write, ``200``
    * - ``write_package_uri.json``
@@ -444,9 +446,11 @@ Django Operation Mapping
 The Celery task ``send_operation`` atomically claims a ``QUEUED``
 :term:`EndpointOperation` as ``SENDING`` and sends it to
 ``{object}/{instance_id}/{resource}`` (``instance_id`` defaults to ``0``).
-Django sends resources of data type ``NONE`` as execute without a body, and all
-other resources as write with ``format=CBOR``. The task writes the outcome only
-if the operation is still ``SENDING`` (preserving mid-flight cancellations):
+Django sends an operation of type ``read`` as read without ``format``, to
+``{object}/{instance_id}`` if it has no resource. It sends resources of data type
+``NONE`` as execute without a body, and all other resources as write with
+``format=CBOR``. The task writes the outcome only if the operation is still
+``SENDING`` (preserving mid-flight cancellations):
 
 .. list-table:: Command Response to EndpointOperation Status Mapping
    :header-rows: 1
@@ -458,7 +462,12 @@ if the operation is still ``SENDING`` (preserving mid-flight cancellations):
    * - HTTP ``2xx``
      - ``CONFIRMED``
      - Increments ``transmit_counter`` and advances active FOTA state if linked
-       to ``5/0/1`` or ``5/0/2``.
+       to ``5/0/1`` or ``5/0/2``. For a read, Django stores ``content`` in the
+       same transaction.
+   * - HTTP ``2xx`` for a read, but ``content`` is missing or invalid
+     - ``FAILED``
+     - Fails at once without retry and stores no values; increments
+       ``transmit_counter``.
    * - HTTP ``502`` with CoAP ``code``
      - ``FAILED``
      - Fails at once without retry; increments ``transmit_counter``.
@@ -487,8 +496,14 @@ if the operation is still ``SENDING`` (preserving mid-flight cancellations):
 Operations stuck in ``SENDING`` longer than ``STALE_SENDING_SECONDS`` (35 s,
 ``DEVICE_TIMEOUT + 30``) after a worker crash are recovered on the next
 ``process_pending_operations`` run using the same rules: ``AMBIGUOUS`` for
-execute or a non-empty ``5/0/1``, ``FAILED`` at 3 attempts, or ``QUEUED``
-otherwise.
+execute or a non-empty ``5/0/1`` write, ``FAILED`` at 3 attempts, or ``QUEUED``
+otherwise. A read is never ``AMBIGUOUS``.
+
+A read stays ``QUEUED`` while an earlier write or execute of the endpoint is
+``QUEUED`` or ``SENDING``. Django dispatches the waiting reads when that operation
+gets its final status. The answer to a read does not advance or fail a FOTA
+update, because it can be older than the update; only the reads that Django
+starts itself (``/3`` and ``/5``) do.
 
 .. _ref-observe-reconcile:
 

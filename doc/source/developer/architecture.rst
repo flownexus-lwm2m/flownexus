@@ -121,7 +121,7 @@ Downlink Dispatch and Operation Lifecycle
 -----------------------------------------
 
 Leshan does not queue commands for sleeping Queue Mode devices. Django stores
-every pending Write or Execute in :term:`EndpointOperation` and triggers
+every pending Read, Write, or Execute in :term:`EndpointOperation` and triggers
 ``process_pending_operations`` immediately on commit when an operation is
 created, and again whenever Leshan forwards a ``registered`` or ``updated``
 event.
@@ -139,7 +139,8 @@ which makes Leshan observe the wanted paths (see :ref:`ref-observe-reconcile`).
 If a worker crashes mid-request, ``process_pending_operations`` recovers rows
 stuck in ``SENDING`` longer than ``STALE_SENDING_SECONDS`` (35 s) using the
 same rules: ``AMBIGUOUS`` for execute commands and non-empty Firmware
-Over-the-Air (FOTA) ``5/0/1`` writes, ``FAILED`` at 3 attempts, or ``QUEUED`` otherwise.
+Over-the-Air (FOTA) ``5/0/1`` writes, ``FAILED`` at 3 attempts, or ``QUEUED``
+otherwise.
 
 .. _dev-live-updates:
 

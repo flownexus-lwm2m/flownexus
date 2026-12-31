@@ -30,11 +30,12 @@ LwM2M Protocol and Devices
 - **No CoAP block-wise firmware downloads:** FOTA uses HTTP or HTTPS Pull over
   Object 5 (``5/0/1`` Package URI); CoAP block-wise downloads are not supported
   (see :ref:`lwm2m-matrix`).
-- **No arbitrary operator Read:** Django reads ``/3`` after registration and
-  ``/5`` during FOTA reconciliation; on-demand operator reads are not exposed
-  (see :ref:`lwm2m-matrix`). A confirmed write does not change the stored value
-  either: ``values/`` and the UI show the last value that the device reported
-  (see :doc:`public_api`).
+- **Read of one object instance or resource only:** An on-demand read covers one
+  object instance or one resource. A whole object, a resource instance, and
+  Composite Read are not supported (see :ref:`ref-public-api-read`).
+- **No stored value from a write:** A confirmed write does not change the stored
+  value: ``values/`` and the UI show the last value that the device reported.
+  To update it, read the resource (see :doc:`public_api`).
 - **No eDRX downlink dispatch:** Sleeping devices use LwM2M Queue Mode and
   receive queued downlinks on Register, Update, Send, or Notify (see
   :ref:`lwm2m-queue-mode`).

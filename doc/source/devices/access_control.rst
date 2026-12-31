@@ -38,7 +38,7 @@ Sites.
      - Yes
      - Yes
      - Yes
-   * - Perform Operations (Write/Execute), observe, and start firmware updates
+   * - Perform Operations (Read/Write/Execute), observe, and start firmware updates
      - No
      - Yes
      - Yes

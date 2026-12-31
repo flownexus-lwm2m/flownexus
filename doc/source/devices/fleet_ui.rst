@@ -13,16 +13,16 @@ Fleet UI
 
 The fleet UI at ``/fleet/`` shows the endpoints of your sites and queues
 operations and firmware updates for them. What you can change depends on your
-role in the site: Viewer reads and exports CSV, Operator also writes, executes,
-reboots, observes, and starts and cancels firmware updates, Admin also manages
-members and API tokens (see :doc:`access_control`).
+role in the site: Viewer views the data and exports CSV, Operator also reads
+from the device, writes, executes, reboots, observes, and starts and cancels
+firmware updates, Admin also manages members and API tokens (see :doc:`access_control`).
 
 Sites and Navigation
 --------------------
 
 - **Site switcher (top bar):** Selects the site that all pages show. Users with
   more than one site also get **All sites**, which is read-only: switch to a
-  single site to write, execute, reboot, observe, or start updates.
+  single site to read, write, execute, reboot, observe, or start updates.
 - **Soon:** Pages and tabs with this label (Issues, Logs & Metrics, Rollouts,
   and the endpoint tabs Config, Logs & Metrics, Coredumps) are not available
   yet.
@@ -108,7 +108,8 @@ The tabs are:
   latest values of the application objects.
 - **Firmware:** The reported version and the firmware updates of this
   endpoint.
-- **Operations:** The writes and executes of this endpoint with their status.
+- **Operations:** The reads, writes, and executes of this endpoint with their
+  status.
 - **LwM2M:** All resources of the endpoint. **Current** shows the last value of
   each resource, **History** every reported value. If the path filter names
   one integer, float, or boolean resource, **History** also shows a chart of
@@ -125,19 +126,21 @@ The tabs are:
    LwM2M tab, current values
 
 In the LwM2M tab, **Write** and **Execute** open a dialog and queue an
-operation; they do not wait for the endpoint. The history icon opens the
-reported values of the resource. Until the endpoint confirms, the row shows the status of
-the operation. For a sleeping endpoint the operation waits for the next
-wake-up, for an offline endpoint for the next registration (see
-:ref:`dev-downlink`). The firmware object (``/5``) is not writable here; use
-firmware updates instead.
+operation. **Read** on an object instance and the read icon on a resource queue
+a read without a dialog; **Read path…** also reads a path that the endpoint has
+not reported yet. No action waits for the endpoint. The history icon opens the
+reported values of the resource. Until the endpoint confirms, the row shows the
+status of the operation. For a sleeping endpoint the operation waits for the
+next wake-up, for an offline endpoint for the next registration (see
+:ref:`dev-downlink`). When a read is confirmed, the table shows the new values.
+The firmware object (``/5``) is not writable here; use firmware updates instead.
 
 Operations
 ----------
 
-The Operations page lists the writes and executes of all endpoints in the site,
-newest first, with status, actor, and confirmation time. It also lists reboots
-and the package URI writes (``/5/0/1``) of firmware updates.
+The Operations page lists the reads, writes, and executes of all endpoints in
+the site, newest first, with status, actor, and confirmation time. It also lists
+reboots and the package URI writes (``/5/0/1``) of firmware updates.
 
 Firmware
 --------
@@ -196,7 +199,7 @@ Status Reference
    * - Never registered
      - Known to flownexus, but never registered.
 
-.. list-table:: Operation status (Write, Execute)
+.. list-table:: Operation status (Read, Write, Execute)
    :header-rows: 1
    :widths: 25 75
 

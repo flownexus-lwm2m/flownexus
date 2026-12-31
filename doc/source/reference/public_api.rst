@@ -8,8 +8,8 @@ Public Device API
 
 .. meta::
    :description: Use the flownexus public device API at /api/v1/ to read
-      endpoint data, history, and values, to send LwM2M write and execute
-      operations, and to observe resources.
+      endpoint data, history, and values, to send LwM2M read, write, and
+      execute operations, and to observe resources.
 
 The public device API at ``/api/v1/`` lets customer integrations, scripts,
 and AI agents read endpoint data and send Lightweight M2M (LwM2M) operations.
@@ -41,9 +41,10 @@ and agents conventionally read the token from ``FLOWNEXUS_API_TOKEN``:
   :ref:`access-control`). To inspect a new device via the API, use a token for
   ``Default`` or transfer the device to the token's site first.
 - The scope ``read`` allows all ``GET`` routes. The scope ``read+write`` also
-  allows ``write``, ``execute``, creating or cancelling observations, and
-  starting or cancelling single-device Firmware Over-the-Air (FOTA) updates;
-  with ``read`` they return ``403``. The scope ``read+write+firmware``
+  allows ``write``, ``execute``, ``read`` (it sends a request to the device),
+  creating or cancelling observations, and starting or cancelling
+  single-device Firmware Over-the-Air (FOTA) updates; with ``read`` they
+  return ``403``. The scope ``read+write+firmware``
   (superusers only) also allows uploading and deleting global firmware images.
 - Django stores only the SHA-256 hash and the first 12 characters (prefix) of a
   token. A missing, unknown, revoked, or expired token, or a token of an
@@ -123,6 +124,9 @@ optional.
      - Queue a write: ``{"path": "/3/0/14", "value": "+02:00"}``.
    * - ``POST /api/v1/endpoints/{name}/execute/``
      - Queue an execute: ``{"path": "/3/0/4"}``.
+   * - ``POST /api/v1/endpoints/{name}/read/``
+     - Queue a read of an object instance or a resource:
+       ``{"path": "/3303/0"}`` (see :ref:`ref-public-api-read`).
    * - ``GET /api/v1/endpoints/{name}/operations/``
      - Operations, newest first, including FOTA operations. Optional
        ``status``.
@@ -174,10 +178,11 @@ are rejected with ``400``.
 
 ``values/`` and ``history/`` contain only data that the device reported: with
 LwM2M Send, in a notification or the first answer of an observation, or in the
-answer to a server Read (``/3`` after registration, ``/5`` during a FOTA update).
-A confirmed write does not change them. ``values/`` shows the previous value
-until the device reports the resource again. To get the new value after a write,
-observe the resource (see :ref:`lwm2m-observe`) or let the firmware send it.
+answer to a Read (a ``read`` operation, ``/3`` after registration, or ``/5``
+during a FOTA update). A confirmed write does not change them. ``values/`` shows
+the previous value until the device reports the resource again. To get the new
+value after a write, queue a read (see :ref:`ref-public-api-read`), observe the
+resource (see :ref:`lwm2m-observe`), or let the firmware send it.
 
 ``values/`` and ``history/`` also include internal registration lifecycle
 records under object ``10240`` (``/10240/0/0`` ``ep_registered``,
@@ -252,17 +257,20 @@ reading in ``values/`` or ``history/``.
 Operations
 ----------
 
-``write`` and ``execute`` return ``202`` with the queued operation. Django
-sends it at once to a registered endpoint. A sleeping endpoint gets it on its
-next registration, registration update, or LwM2M Send (see
+``write``, ``execute``, and ``read`` return ``202`` with the queued operation.
+Django sends it at once to a registered endpoint. A sleeping endpoint gets it on
+its next registration, registration update, or LwM2M Send (see
 :ref:`ref-leshan-contract`). Poll ``operations/{id}/`` for ``status``:
 
 - ``queued``: waits for delivery.
 - ``sending``: Leshan sends it now.
 - ``confirmed``: the device accepted it. For a write, this status is the only
-  record of the new value; ``values/`` does not change.
-- ``failed``: the device rejected it, or all attempts failed.
-- ``ambiguous``: a timeout left the result unknown.
+  record of the new value; ``values/`` does not change. For a read, the values
+  in the answer are stored.
+- ``failed``: the device rejected it, all attempts failed, or the answer to a
+  read cannot be stored.
+- ``ambiguous``: a timeout left the result unknown. A read never gets this
+  status, because Django can repeat it.
 - ``cancelled``: Django cancelled it, for example with a firmware update.
 
 ``actor`` names who queued the operation: ``user:<name>``, ``token:<prefix>``,
@@ -278,6 +286,30 @@ not succeed (empty otherwise). ``coap_code`` holds the Constrained Application
 Protocol (CoAP) response code returned by the device (for example ``2.04`` or
 ``4.05``; empty if none). ``duration_ms`` is the round-trip duration of the
 last transmission attempt in milliseconds, or ``null`` before any attempt.
+
+.. _ref-public-api-read:
+
+Read
+....
+
+A read asks the device for its current values. ``path`` is an object instance
+(``/3303/0``) or a resource (``/3303/0/5700``). A whole object, a resource
+instance, or several paths in one request are not supported. An unknown path or
+a resource that is not readable returns ``400``.
+
+- **Result:** The operation does not contain the values: ``value`` is ``null``.
+  When ``status`` is ``confirmed``, the values are in ``values/`` and
+  ``history/`` with the time of the answer. Resources that the object model does
+  not contain are skipped, so a read can be ``confirmed`` without a new value.
+  ``values/`` shows the newest timestamp: if the device sent a value with a
+  timestamp in the future, the answer is only in ``history/``.
+- **Order:** A read waits until all earlier writes and executes of the endpoint
+  have ended, so a read after a write returns the written value if the device
+  applied it. Reads do not delay other operations.
+- **Firmware updates:** A read of ``/5/0`` or ``/3/0`` stores the values but does
+  not advance or fail a FOTA update.
+- **Polling:** To follow a value, observe the resource instead of repeating
+  reads.
 
 Observations
 ------------

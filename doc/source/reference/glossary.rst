@@ -26,9 +26,10 @@ terms referenced across the documentation with the ``:term:`` role.
 
    EndpointOperation
      Queued or executed downlink command targeted at an :term:`Endpoint`,
-     storing ``endpoint``, ``resource_type``, ``instance_id``, its typed value,
-     ``operation_type``, ``status``, ``transmit_counter``, and timestamps
-     directly without referencing :term:`Resource`.
+     storing ``endpoint``, ``resource_type`` (or ``object_id`` for a read of an
+     object instance), ``instance_id``, its typed value, ``operation_type``,
+     ``status``, ``transmit_counter``, and timestamps directly without
+     referencing :term:`Resource`.
 
    Event
      Collection of associated :term:`Resource` values reported together by an

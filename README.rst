@@ -16,8 +16,8 @@ updates and device operations, and serves a fleet UI and a REST API.
   cloud or SaaS dependency.
 - **Extensible:** own Django apps mount at ``/apps/<slug>/`` without changes
   to flownexus; site-scoped REST API at ``/api/v1/``.
-- **Device features:** LwM2M Send, Observe, Write, Execute, Queue Mode, and
-  firmware updates through MCUboot.
+- **Device features:** LwM2M Send, Observe, Read, Write, Execute, Queue Mode,
+  and firmware updates through MCUboot.
 
 Quickstart
 ----------

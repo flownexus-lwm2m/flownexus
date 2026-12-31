@@ -53,10 +53,11 @@ Supported Operations and Limits
        ``gt``, ``lt``, and ``st``. See :ref:`lwm2m-observe` and
        :ref:`ref-limitations`.
    * - Read (Downlink)
-     - Partial
-     - Django reads ``/3`` after registration and ``/5`` when reconciling
-       ``AMBIGUOUS`` Firmware Over-the-Air (FOTA) commands. Arbitrary operator
-       reads are not exposed.
+     - Supported
+     - Users and API tokens can read an object instance or a resource (see
+       :ref:`ref-public-api-read`). Django also reads ``/3`` after registration
+       and ``/5`` when reconciling ``AMBIGUOUS`` Firmware Over-the-Air (FOTA)
+       commands. Composite Read is not supported.
    * - Write (Downlink)
      - Supported
      - Dispatched asynchronously via Celery with ``format=CBOR`` for single
@@ -137,8 +138,8 @@ or Narrowband Internet of Things (NB-IoT) use UDP and LwM2M Queue Mode so the
 device can sleep between transmissions without rebuilding a TCP session.
 
 Because Leshan does not queue downlink commands while a device sleeps, Django
-queues pending writes and executes and dispatches them when Leshan reports a
-Register or Update event (see :ref:`dev-downlink` and
+queues pending reads, writes, and executes and dispatches them when Leshan
+reports a Register or Update event (see :ref:`dev-downlink` and
 :ref:`ref-command-mapping`).
 
 eDRX

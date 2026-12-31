@@ -95,6 +95,9 @@ the Leshan API:
   value)`` checks the ``OPERATE`` capability, validates the value against
   the object model, and queues the operation. Sleeping devices get it at the
   next registration.
+- **Reads:** ``services.queue_read(principal, endpoint_name, "/o/i")`` queues a
+  read of an object instance or a resource. The values arrive as device data
+  when the operation is confirmed.
 - **Errors:** ``sensordata.errors.PermissionDenied``, ``NotFound``, and
   ``InvalidRequest`` (with a field-to-message ``errors`` dict).
 - **Views:** ``ui.access.site_member_required`` admits members of an active

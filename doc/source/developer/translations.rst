@@ -72,7 +72,8 @@ Terminology
   example: "The endpoint is offline. The write is sent when it registers."
 - Keep LwM2M terms from the specification in English: Bootstrap,
   Registration, Lifetime, Binding, Queue Mode, Observe, Send, Object,
-  Resource, Instance, Endpoint, Write, Execute, Package URI.
+  Resource, Instance, Endpoint, Read (as an operation), Write, Execute,
+  Package URI.
 - Keep technical terms that are common in English: Firmware, Image, Update,
   Rollout, Dashboard, Token, Log, Coredump, Superuser, Admin, Operation
   (plural *Operations*).
