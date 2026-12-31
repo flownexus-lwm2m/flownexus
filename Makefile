@@ -90,7 +90,7 @@ test-db-up:
 test-db-down:
 	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" devtools/test-db down
 
-DJANGO_TESTS := sensordata/tests/ fleet/ ui/tests/ api/tests.py
+DJANGO_TESTS := core/ sensordata/tests/ fleet/ ui/tests/ api/tests.py
 
 # Without POSTGRES_HOST (as CI's service sets it), the Django tests start and
 # use the local tmpfs DB. Shared as a prerequisite, it starts once under make -j.

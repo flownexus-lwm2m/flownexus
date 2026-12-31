@@ -10,10 +10,14 @@
 #   worker              Run the Celery worker
 #   beat                Run the Celery beat scheduler
 #   healthcheck         Check the local ASGI /healthz endpoint
-#   worker-healthcheck  Ping the local Celery worker
+#   worker-healthcheck  Check the age of the Celery worker's heartbeat file
 # Commands run in order; the last one replaces the shell.
 
 set -eu
+
+# Same path as core/worker_heartbeat.py
+worker_heartbeat="${TMPDIR:-/tmp}/flownexus-celery-heartbeat"
+worker_heartbeat_max_age=120
 
 wait_for_db() {
     python -c '
@@ -64,6 +68,7 @@ run() {
                 --log-config core/uvicorn_log_config.json
             ;;
         worker)
+            rm -f "$worker_heartbeat"
             wait_for_db
             # gevent keeps memory low; the worker mostly waits for HTTP responses.
             exec celery -A core -q worker -P gevent -c 100
@@ -72,7 +77,13 @@ run() {
             exec python -c "import sys, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5); sys.exit(0 if r.status == 200 else 1)"
             ;;
         worker-healthcheck)
-            exec celery -A core inspect ping -d "celery@$(uname -n)" --timeout=5
+            modified=$(stat -c %Y "$worker_heartbeat") || exit 1
+            age=$(($(date +%s) - modified))
+            if [ "$age" -gt "$worker_heartbeat_max_age" ]; then
+                echo "Celery heartbeat is ${age}s old (limit ${worker_heartbeat_max_age}s)" >&2
+                exit 1
+            fi
+            exit 0
             ;;
         beat)
             wait_for_db

@@ -29,6 +29,7 @@ from core.logging import (
     set_service_name,
     validate_request_id,
 )
+from core.worker_heartbeat import HeartbeatFile
 
 # Set the default Django settings module for the 'celery' program.
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "core.settings")
@@ -46,6 +47,8 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 
 # Load task modules from all registered Django apps.
 app.autodiscover_tasks()
+
+app.steps["worker"].add(HeartbeatFile)
 
 log = get_logger("core.celery")
 _task_state: dict[str, tuple[float, Token[str | None] | None]] = {}

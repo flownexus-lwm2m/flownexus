@@ -91,8 +91,9 @@ scope:
 Healthchecks and Redaction
 --------------------------
 
-Container healthchecks query ``/healthz``, which returns ``200 OK`` with body
-``ok`` and skips ``INFO`` request logs.
+The Django container healthcheck queries ``/healthz``, which returns ``200 OK``
+with body ``ok`` and skips ``INFO`` request logs. The Celery worker healthcheck
+reads only the age of a heartbeat file (see :ref:`dev-valkey`).
 
 Never log passwords, session cookies, Cross-Site Request Forgery (CSRF) or API
 tokens, ``Authorization`` headers, ``DJANGO_SECRET_KEY``, TLS private keys,

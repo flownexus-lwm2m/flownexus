@@ -213,7 +213,18 @@ printf '%s\n' "Checking container healthcheck commands..."
 "$runtime" exec "$leshan" curl -fsS http://127.0.0.1:8080/health > /dev/null
 "$runtime" logs "$leshan" 2>&1 | grep '"event":"leshan.started"' | grep -q '"plaintext_coap":false'
 "$runtime" exec "$django" /django/django_start.sh healthcheck
-"$runtime" exec "$celery" /django/django_start.sh worker-healthcheck > /dev/null
+"$runtime" exec "$celery" /django/django_start.sh worker-healthcheck
+"$runtime" exec "$celery" sh -c 'mkdir /tmp/smoke-missing /tmp/smoke-stale && touch -d @0 /tmp/smoke-stale/flownexus-celery-heartbeat'
+for state in missing stale; do
+    if "$runtime" exec -e TMPDIR="/tmp/smoke-$state" "$celery" /django/django_start.sh worker-healthcheck 2> /dev/null; then
+        printf '%s\n' "Celery healthcheck passed with a $state heartbeat file" >&2
+        exit 1
+    fi
+done
+if "$runtime" exec "$django" test -e /tmp/flownexus-celery-heartbeat; then
+    printf '%s\n' "The web container wrote the Celery heartbeat file" >&2
+    exit 1
+fi
 
 printf '%s\n' "Checking unauthenticated internal API rejection..."
 expect_status POST http://127.0.0.1:8000/flownexus/ingest/registration 403

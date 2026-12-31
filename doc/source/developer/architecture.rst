@@ -100,6 +100,13 @@ database connections back to the pool (``core.db.release_db_connections``,
 outside ``transaction.atomic()``) before each Leshan call, and close pools on
 ``worker_shutdown``.
 
+The worker touches ``/tmp/flownexus-celery-heartbeat`` every 10 s from its
+event loop. The container healthcheck (``django_start.sh worker-healthcheck``)
+fails when this file is missing or older than 120 s. In the Ansible deployment,
+Podman kills the container after three consecutive failures and systemd restarts
+it. The check detects a blocked event loop, but not a lost broker connection or
+a worker that no longer consumes tasks.
+
 Valkey has two roles:
 
 - **Celery broker and result backend:** ``CELERY_BROKER_URL`` and
