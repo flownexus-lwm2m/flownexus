@@ -94,6 +94,9 @@ larger host or higher device count:
 - **Larger fleets:** Plan for at least 4 GB RAM once larger fleets or device
   observability logs and metrics are enabled.
 
+See :doc:`sizing` for measured DTLS connection capacity, telemetry throughput,
+reconnect storms, and concurrent FOTA wave limits on a 1 vCPU, 2 GB RAM host.
+
 .. _admin-server-setup:
 
 Initial Server Setup

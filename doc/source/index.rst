@@ -31,7 +31,8 @@ Choose the section that matches your role:
   in :doc:`devices/fota`, and manage Sites and roles in
   :doc:`devices/access_control`.
 - **Operate a production server:** Deploy with Ansible and systemd Quadlets in
-  :doc:`admin/deployment` and inspect logs in :doc:`admin/observability`.
+  :doc:`admin/deployment`, review measured single-host limits in
+  :doc:`admin/sizing`, and inspect logs in :doc:`admin/observability`.
 - **Secure your deployment:** Review the trust model in
   :doc:`security/overview`, device Public Key Infrastructure (PKI) and DTLS in
   :doc:`security/device_security`, firmware signing and mTLS delivery in
@@ -66,6 +67,7 @@ Choose the section that matches your role:
    :caption: Server Administration
 
    admin/deployment
+   admin/sizing
    admin/observability
 
 .. toctree::
