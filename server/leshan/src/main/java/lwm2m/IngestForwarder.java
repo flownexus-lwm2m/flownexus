@@ -193,7 +193,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
                 registration.getRegistrationDate().toInstant());
         putReachability(node, registration);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
-        ingest.post(IngestClient.REGISTRATION, node, endpoint, evictOnDowngrade(registration));
+        ingest.postRegistration(node, endpoint, evictOnDowngrade(registration));
     }
 
     @Override
@@ -215,7 +215,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
         ObjectNode node = registrationEvent(endpoint, "updated", updatedReg.getLastUpdate().toInstant());
         putReachability(node, updatedReg);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(updatedReg));
-        ingest.post(IngestClient.REGISTRATION, node, endpoint, evictOnDowngrade(updatedReg));
+        ingest.postRegistration(node, endpoint, evictOnDowngrade(updatedReg));
     }
 
     @Override
@@ -236,7 +236,7 @@ public class IngestForwarder implements RegistrationListener, SendListener, Obse
         ObjectNode node = registrationEvent(endpoint, "unregistered", Instant.now());
         node.put("expired", expired);
         node.put("transport_security", EndpointAuthorizer.transportSecurity(registration));
-        ingest.post(IngestClient.REGISTRATION, node, endpoint);
+        ingest.postRegistration(node, endpoint, null);
     }
 
     @Override

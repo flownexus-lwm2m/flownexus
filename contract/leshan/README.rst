@@ -42,8 +42,9 @@ Each file holds one scenario:
 ``steps``
   A list of steps. ``device`` lists the commands of the step, and
   ``requests`` lists the Hypertext Transfer Protocol (HTTP) requests
-  (``method``, ``path``, ``body``) Leshan sent after them, in order. A
-  command is a device shell command, ``sleep <seconds>`` on the host, or
+  (``method``, ``path``, ``body``) Leshan sent after them, in order. A batch
+  is recorded as the matching single requests. A command is a device shell
+  command, ``sleep <seconds>`` on the host, or
   ``http <METHOD> <path> [json]`` against the Leshan command API.
   ``responses`` lists the ``status`` and ``body`` of each ``http`` command.
 

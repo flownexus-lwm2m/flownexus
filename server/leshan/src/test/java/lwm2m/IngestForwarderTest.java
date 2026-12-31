@@ -16,6 +16,9 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import org.eclipse.californium.core.coap.CoAP;
 import org.eclipse.californium.core.coap.Request;
@@ -44,6 +47,7 @@ import org.slf4j.event.KeyValuePair;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -78,6 +82,49 @@ class IngestForwarderTest {
                 IngestForwarder.notifiedNodes(new LwM2mPath("/5/0/3"), state)));
         assertFalse(IngestForwarder.reportsFirmwareUpdate(
                 IngestForwarder.notifiedNodes(new LwM2mPath("/3303/0/5700"), value)));
+    }
+
+    private static TimestampedLwM2mNodes sent(String path, LwM2mSingleResource resource) {
+        return TimestampedLwM2mNodes.builder().put(null, new LwM2mPath(path), resource).build();
+    }
+
+    @Test
+    void postsFirmwareReportsAloneWhileTelemetryIsBuffered() throws Exception {
+        BlockingQueue<String> requests = new LinkedBlockingQueue<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(Inet4Address.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            JsonNode body = mapper.readTree(exchange.getRequestBody().readAllBytes());
+            requests.add(exchange.getRequestURI().getPath() + " "
+                    + body.at("/val/0").elements().next().path("nodes").fieldNames().next());
+            exchange.sendResponseHeaders(201, -1);
+            exchange.close();
+        });
+        server.start();
+        IngestClient ingest = new IngestClient("http://127.0.0.1:" + server.getAddress().getPort(), mapper,
+                "tok", 10, 4, 10, 50, 60_000);
+        try {
+            IngestForwarder forwarder = new IngestForwarder(ingest, mapper);
+            Registration other = new Registration.Builder("id-other", "ep-other",
+                    new IpPeer(new InetSocketAddress(Inet4Address.getLoopbackAddress(), 5684)),
+                    new EndpointUri("coap", "localhost", 5683)).build();
+            forwarder.dataReceived(other, sent("/3303/0/5700", LwM2mSingleResource.newFloatResource(5700, 1.0)), null);
+
+            forwarder.dataReceived(registration().build(),
+                    sent("/5/0/3", LwM2mSingleResource.newIntegerResource(3, 1)), null);
+            assertEquals(IngestClient.TIMESTAMPED + " /5/0/3", requests.poll(5, TimeUnit.SECONDS));
+
+            SingleObservation observation = new SingleObservation(
+                    new ObservationIdentifier(new EndpointUri("coap", "localhost", 5683), new byte[] {1}),
+                    "id", new LwM2mPath("/5/0/5"), ContentFormat.CBOR, Map.of(), Map.of());
+            forwarder.onResponse(observation, registration().build(),
+                    ObserveResponse.success(LwM2mSingleResource.newIntegerResource(5, 1)));
+            assertEquals(IngestClient.TIMESTAMPED + " /5/0/5", requests.poll(5, TimeUnit.SECONDS));
+            assertTrue(requests.isEmpty());
+        } finally {
+            ingest.stop();
+            server.stop(0);
+        }
+        assertEquals(IngestClient.TIMESTAMPED + " /3303/0/5700", requests.poll());
     }
 
     private static Map<String, Object> kvpMap(ILoggingEvent event) {

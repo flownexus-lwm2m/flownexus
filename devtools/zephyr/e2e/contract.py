@@ -21,6 +21,7 @@ from pathlib import Path
 ENDPOINT = "<endpoint>"
 TIME = "<time>"
 TIMESTAMP = "<timestamp>"
+BATCH_SUFFIX = "/batch"
 
 _ISO_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$")
 
@@ -57,6 +58,9 @@ class Recorded:
 class RecordingSink:
     """HTTP server that stands in for Django and records each request.
 
+    A batch is recorded as the matching single requests, but keeps its path if it
+    contains a Firmware Update report. An empty batch is refused.
+
     ``status`` is the response code for every request, so a test can also
     simulate a failing Django.
     """
@@ -76,12 +80,27 @@ class RecordingSink:
                 raw = self.rfile.read(length).decode() if length else ""
                 body = json.loads(raw) if raw else None
                 status = sink.status
+                path, items, answer = self.path, [body], b""
+                if path.endswith(BATCH_SUFFIX):
+                    if batch := body.get("items"):
+                        items = batch
+                        # Reports must be sent alone, so keep a path no golden file has
+                        if not any('"/5/' in json.dumps(item) for item in items):
+                            path = path.removesuffix(BATCH_SUFFIX)
+                        if status < 300:
+                            status = 200
+                            answer = json.dumps({"accepted": len(items), "rejected": []}).encode()
+                    else:
+                        status = 400
                 with sink._changed:
-                    sink.requests.append(Recorded(self.command, self.path, body, status))
+                    sink.requests.extend(Recorded(self.command, path, i, status) for i in items)
                     sink._changed.notify_all()
                 self.send_response(status)
-                self.send_header("Content-Length", "0")
+                if answer:
+                    self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(answer)))
                 self.end_headers()
+                self.wfile.write(answer)
 
             do_POST = do_PUT = _record
 

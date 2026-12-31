@@ -77,7 +77,9 @@ class DtlsRegistrationTest {
                     StandardCharsets.UTF_8));
             int status = 201;
             String answer = "{}";
-            if (exchange.getRequestURI().getPath().equals(IngestClient.REGISTRATION)) {
+            if (exchange.getRequestURI().getPath().endsWith("/batch")) {
+                status = 404;
+            } else if (exchange.getRequestURI().getPath().equals(IngestClient.REGISTRATION)) {
                 registrations.add(body);
                 String ep = body.path("ep").asText();
                 if ("forbidden-plain".equals(ep)) {

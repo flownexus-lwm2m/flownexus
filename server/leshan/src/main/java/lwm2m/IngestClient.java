@@ -15,19 +15,17 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -47,14 +45,25 @@ import org.slf4j.spi.LoggingEventBuilder;
  * Posts events to the Django ingest API, one request at a time per device.
  *
  * At most INGEST_MAX_CONCURRENCY (default 32) HTTP requests are in flight at
- * once across all devices; additional requests (including per-device chains)
- * are bounded by DEFAULT_MAX_QUEUED_WAITERS (10000). REGISTRATION events take
- * priority over telemetry and can evict the oldest queued telemetry when full.
+ * once across all devices. At most DEFAULT_MAX_QUEUED_WAITERS (10000) more
+ * events may wait, whether buffered, held or queued for a request. When this
+ * limit is reached, new telemetry is dropped, and a registration event evicts
+ * the oldest waiting telemetry. Registration requests are sent before queued
+ * telemetry.
  *
- * postTelemetry() collects events for INGEST_BATCH_FLUSH_MS (default 100) or up
- * to INGEST_BATCH_MAX_SIZE (default 50) events and posts them as one request. A
- * later event of the same device waits for that request. An event that Django
- * rejects does not affect the rest of its batch.
+ * postRegistration() and postTelemetry() collect events and post them as one
+ * request, separately for registration events and telemetry. A batch is posted
+ * when it has INGEST_BATCH_MAX_SIZE (default 50) events, or when its first event
+ * is INGEST_BATCH_FLUSH_MS (default 100) old and fewer than
+ * INGEST_MAX_CONCURRENCY requests are in flight. Until then it continues to
+ * grow. Two smaller registration batches in a row do not go ahead of waiting
+ * telemetry. post() skips the delay and always sends a request of its own. An
+ * event that Django rejects does not affect the rest of its batch. If Django
+ * refuses a whole batch with a 4xx status, its events are posted one by one.
+ *
+ * Events of a device with an unfinished request, or with buffered events of the
+ * other kind, are held back in order and join a later batch. A batch therefore
+ * never waits for an earlier request of one of its devices.
  *
  * A request that fails with a connection error or a 5xx status is retried
  * with exponential backoff, ATTEMPTS times in total, and then dropped. A 4xx
@@ -65,7 +74,9 @@ import org.slf4j.spi.LoggingEventBuilder;
 public class IngestClient {
     public static final String REGISTRATION = "/flownexus/ingest/registration";
     public static final String TIMESTAMPED = "/flownexus/ingest/resource/timestamped";
-    public static final String TIMESTAMPED_BATCH = TIMESTAMPED + "/batch";
+    static final String BATCH_SUFFIX = "/batch";
+    public static final String REGISTRATION_BATCH = REGISTRATION + BATCH_SUFFIX;
+    public static final String TIMESTAMPED_BATCH = TIMESTAMPED + BATCH_SUFFIX;
     public static final String LESHAN_TOKEN_HEADER = "X-Flownexus-Token";
 
     static final int ATTEMPTS = 6;
@@ -89,7 +100,8 @@ public class IngestClient {
     private final long firstRetryMs;
     private final int maxInFlight;
     private final int maxQueuedWaiters;
-    private final Object permitLock = new Object();
+    /** Guards all mutable state below; requests, futures and callbacks run after releasing it. */
+    private final Object lock = new Object();
 
     /** weight: the events it holds of pendingAccepted, 0 for a retry. */
     private record PermitWaiter(Call call, int weight, CompletableFuture<Boolean> future) {}
@@ -99,15 +111,23 @@ public class IngestClient {
     private int waitingEvents = 0;
     private final Map<String, Integer> pendingRegistrationsByDevice = new HashMap<>();
     private final Deque<PermitWaiter> priorityWaiters = new ArrayDeque<>();
-    private final Deque<PermitWaiter> permitWaiters = new ArrayDeque<>();
+    private final Map<Call, PermitWaiter> telemetryWaiters = new LinkedHashMap<>();
+    /** The entries of telemetryWaiters that are not retries. */
+    private final Map<Call, PermitWaiter> evictableWaiters = new LinkedHashMap<>();
+    private boolean lastBatchWasRegistrations = false;
+    /** The last telemetry request was a due batch that went ahead of telemetryWaiters. */
+    private boolean lastTelemetryPassedQueue = false;
     private final AtomicInteger pendingRetries = new AtomicInteger();
-    private final Map<String, CompletableFuture<Void>> lastByDevice = new ConcurrentHashMap<>();
     private final int batchMaxSize;
     private final long batchFlushMs;
-    /** Guards the batch buffer and the order in which calls enter lastByDevice. */
-    private final Object orderLock = new Object();
-    private List<Event> buffer = new ArrayList<>();
-    private ScheduledFuture<?> flushTask;
+    private final Buffer registrations = new Buffer();
+    private final Buffer telemetry = new Buffer();
+    /** Devices with buffered or held events or an unfinished request. */
+    private final Map<String, Device> devices = new HashMap<>();
+    /** Buffered and held telemetry by sequence number, oldest first. */
+    private final Map<Long, Event> waitingTelemetry = new LinkedHashMap<>();
+    private long nextSequence = 0;
+    private int unfinishedCalls = 0;
     private boolean stopped = false;
     private final HttpClient client = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
@@ -154,7 +174,7 @@ public class IngestClient {
         this.firstRetryMs = firstRetryMs;
         this.maxInFlight = maxInFlight;
         this.maxQueuedWaiters = maxQueuedWaiters;
-        this.batchMaxSize = batchMaxSize;
+        this.batchMaxSize = Math.max(1, batchMaxSize);
         this.batchFlushMs = batchFlushMs;
     }
 
@@ -174,77 +194,166 @@ public class IngestClient {
         }
     }
 
-    /** One accepted event and its serialized body. */
-    private record Event(String path, String json, String deviceId, BiConsumer<Integer, String> onRejected) {}
+    /** One accepted event and its serialized body; urgent: it skips the batch delay. */
+    private record Event(long sequence, String path, String json, String deviceId,
+                         BiConsumer<Integer, String> onRejected, boolean urgent) {
+        boolean isRegistration() {
+            return REGISTRATION.equals(path);
+        }
+    }
+
+    /** Events of one kind that wait for a shared request. */
+    private static final class Buffer {
+        private List<Event> events = new ArrayList<>();
+        private ScheduledFuture<?> flushTask;
+        /** The batch delay is over, but all permits are taken. */
+        private boolean due = false;
+        /** A registration event is held behind one of these events. */
+        private boolean blocksRegistration = false;
+
+        private void reset() {
+            if (flushTask != null) {
+                flushTask.cancel(false);
+                flushTask = null;
+            }
+            due = false;
+            blocksRegistration = false;
+        }
+
+        private List<Event> take() {
+            reset();
+            List<Event> taken = events;
+            events = new ArrayList<>();
+            return taken;
+        }
+    }
+
+    private static final class Device {
+        /** The unfinished request, or null. */
+        private Call call;
+        /** The last request of this device that had to wait for a permit. */
+        private Call waiting;
+        /** Holds the buffered events of this device if buffered is above 0. */
+        private Buffer buffer;
+        private int buffered = 0;
+        private final Deque<Event> held = new ArrayDeque<>();
+        private int heldUrgent = 0;
+
+        private void hold(Event event) {
+            held.addLast(event);
+            heldUrgent += event.urgent() ? 1 : 0;
+        }
+
+        private Event pollHeld() {
+            Event event = held.pollFirst();
+            heldUrgent -= event.urgent() ? 1 : 0;
+            return event;
+        }
+    }
 
     /** One HTTP request for one event or a batch; admitted: its events count in pendingAccepted. */
     private record Call(HttpRequest request, Trace trace, List<Event> events, boolean admitted) {
         boolean isBatch() {
-            return TIMESTAMPED_BATCH.equals(trace.path());
+            return events.size() > 1;
         }
 
         boolean isRegistration() {
-            return REGISTRATION.equals(trace.path());
+            return events.get(0).isRegistration();
         }
 
         Set<String> devices() {
             return events.stream().map(Event::deviceId).filter(Objects::nonNull).collect(Collectors.toSet());
         }
 
-        boolean concerns(String deviceId) {
-            return events.stream().anyMatch(event -> deviceId.equals(event.deviceId()));
+        @Override
+        public boolean equals(Object other) {
+            return this == other;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(this);
         }
     }
 
-    private boolean admitEvent(Event event) {
-        boolean isRegistration = REGISTRATION.equals(event.path());
-        String deviceId = event.deviceId();
-        PermitWaiter evicted = null;
-        synchronized (permitLock) {
-            int maxPending = maxInFlight + maxQueuedWaiters;
-            if (pendingAccepted >= maxPending) {
-                if (!isRegistration) {
-                    return false;
-                }
-                evicted = pollWaiter(permitWaiters);
-                if (evicted != null) {
-                    pendingAccepted = Math.max(0, pendingAccepted - evicted.weight());
-                }
+    /** Counts a new event, or returns false if the queue is full; call with lock held. */
+    private boolean admit(boolean isRegistration, String deviceId, List<Runnable> actions) {
+        if (pendingAccepted >= maxInFlight + maxQueuedWaiters) {
+            if (!isRegistration) {
+                return false;
             }
-            pendingAccepted++;
-            if (isRegistration && deviceId != null) {
-                pendingRegistrationsByDevice.merge(deviceId, 1, Integer::sum);
-                // Promote any already-queued telemetry for this device so the registration
-                // does not stall behind other devices' telemetry.
-                var it = permitWaiters.iterator();
-                while (it.hasNext()) {
-                    PermitWaiter w = it.next();
-                    if (w.call().concerns(deviceId)) {
-                        it.remove();
-                        priorityWaiters.addLast(w);
-                    }
-                }
-            }
+            evictOldestTelemetry(actions);
         }
-        if (evicted != null) {
-            evicted.future().complete(false);
+        pendingAccepted++;
+        if (isRegistration && deviceId != null) {
+            pendingRegistrationsByDevice.merge(deviceId, 1, Integer::sum);
+            // Promote already-queued telemetry of this device so the registration
+            // does not stall behind other devices' telemetry.
+            Device device = devices.get(deviceId);
+            PermitWaiter waiter = device == null ? null : removeTelemetryWaiter(device.waiting);
+            if (waiter != null) {
+                priorityWaiters.addLast(waiter);
+            }
         }
         return true;
     }
 
+    /** Call with lock held. */
+    private PermitWaiter removeTelemetryWaiter(Call call) {
+        evictableWaiters.remove(call);
+        return telemetryWaiters.remove(call);
+    }
+
+    /** Call with lock held. */
+    private void evictOldestTelemetry(List<Runnable> actions) {
+        PermitWaiter waiter = evictableWaiters.isEmpty() ? null : evictableWaiters.values().iterator().next();
+        Event event = waitingTelemetry.isEmpty() ? null : waitingTelemetry.values().iterator().next();
+        if (event != null && (waiter == null || event.sequence() < waiter.call().events().get(0).sequence())) {
+            evictWaiting(event, actions);
+        } else if (waiter != null) {
+            removeTelemetryWaiter(waiter.call());
+            waitingEvents -= waiter.call().events().size();
+            pendingAccepted -= waiter.weight();
+            actions.add(() -> waiter.future().complete(false));
+        }
+    }
+
+    /** Call with lock held. */
+    private void evictWaiting(Event event, List<Runnable> actions) {
+        waitingTelemetry.remove(event.sequence());
+        pendingAccepted--;
+        Device device = event.deviceId() == null ? null : devices.get(event.deviceId());
+        if (telemetry.events.remove(event)) {
+            if (telemetry.events.isEmpty()) {
+                telemetry.reset();
+            }
+            if (device != null) {
+                device.buffered--;
+            }
+        } else if (device != null && device.held.remove(event)) {
+            device.heldUrgent -= event.urgent() ? 1 : 0;
+        }
+        if (device != null) {
+            advance(event.deviceId(), device, actions);
+        }
+        actions.add(() -> new Trace(null, event.deviceId(), event.path()).at(log.atError(), "ingest.dropped")
+                .addKeyValue("attempt", 1)
+                .log("Dropping request to {}: evicted from full ingest queue", event.path()));
+    }
+
     private void finishAccepted(Call call) {
-        synchronized (permitLock) {
-            pendingAccepted = Math.max(0, pendingAccepted - call.events().size());
-            if (call.isRegistration()) {
-                for (String deviceId : call.devices()) {
-                    pendingRegistrationsByDevice.computeIfPresent(deviceId, (k, v) -> v > 1 ? v - 1 : null);
+        synchronized (lock) {
+            pendingAccepted -= call.events().size();
+            for (Event event : call.events()) {
+                if (event.isRegistration() && event.deviceId() != null) {
+                    pendingRegistrationsByDevice.computeIfPresent(event.deviceId(), (k, v) -> v > 1 ? v - 1 : null);
                 }
             }
         }
     }
 
     private CompletableFuture<Boolean> acquirePermit(Call call, boolean isFirstAttempt) {
-        synchronized (permitLock) {
+        synchronized (lock) {
             if (inFlight < maxInFlight) {
                 inFlight++;
                 return CompletableFuture.completedFuture(true);
@@ -260,36 +369,53 @@ public class IngestClient {
             if (priority) {
                 priorityWaiters.addLast(waiter);
             } else {
-                permitWaiters.addLast(waiter);
+                telemetryWaiters.put(call, waiter);
+                if (isFirstAttempt) {
+                    evictableWaiters.put(call, waiter);
+                    call.devices().forEach(deviceId -> devices.get(deviceId).waiting = call);
+                }
             }
             waitingEvents += size;
             return future;
         }
     }
 
-    /** Call with permitLock held. */
-    private PermitWaiter pollWaiter(Deque<PermitWaiter> waiters) {
-        PermitWaiter waiter = waiters.pollFirst();
-        if (waiter != null) {
-            waitingEvents -= waiter.call().events().size();
+    private void releasePermit() {
+        List<Runnable> actions = new ArrayList<>();
+        synchronized (lock) {
+            passPermitOn(actions);
         }
-        return waiter;
+        actions.forEach(Runnable::run);
     }
 
-    private void releasePermit() {
-        PermitWaiter next = null;
-        synchronized (permitLock) {
-            next = pollWaiter(priorityWaiters);
-            if (next == null) {
-                next = pollWaiter(permitWaiters);
+    /** Gives the permit to the next request, or frees it; call with lock held. */
+    private void passPermitOn(List<Runnable> actions) {
+        PermitWaiter waiter = priorityWaiters.pollFirst();
+        if (waiter == null) {
+            boolean telemetryWaits = telemetry.due || !telemetryWaiters.isEmpty();
+            // Small registration batches alternate with telemetry, which they could otherwise starve
+            if (registrations.due && !(lastBatchWasRegistrations && telemetryWaits)) {
+                lastBatchWasRegistrations = true;
+                startCall(registrations.take(), true, actions);
+                return;
             }
-            if (next == null) {
-                inFlight = Math.max(0, inFlight - 1);
+            lastBatchWasRegistrations = false;
+            boolean mayPassQueue = telemetry.blocksRegistration && !lastTelemetryPassedQueue;
+            if (telemetry.due && (mayPassQueue || telemetryWaiters.isEmpty())) {
+                lastTelemetryPassedQueue = !telemetryWaiters.isEmpty();
+                startCall(telemetry.take(), true, actions);
+                return;
             }
+            if (telemetryWaiters.isEmpty()) {
+                inFlight--;
+                return;
+            }
+            lastTelemetryPassedQueue = false;
+            waiter = removeTelemetryWaiter(telemetryWaiters.keySet().iterator().next());
         }
-        if (next != null) {
-            next.future().complete(true);
-        }
+        waitingEvents -= waiter.call().events().size();
+        CompletableFuture<Boolean> future = waiter.future();
+        actions.add(() -> future.complete(true));
     }
 
     public void post(String path, Object body) {
@@ -302,102 +428,184 @@ public class IngestClient {
 
     /** Like post; onRejected receives status and body of a 4xx answer, which is not retried. */
     public void post(String path, Object body, String deviceId, BiConsumer<Integer, String> onRejected) {
-        Event event = accept(path, body, deviceId, onRejected);
-        if (event == null) {
-            return;
-        }
-        Runnable telemetry = null;
-        Runnable send;
-        synchronized (orderLock) {
-            if (deviceId != null && buffer.stream().anyMatch(other -> deviceId.equals(other.deviceId()))) {
-                telemetry = drainBuffer();
-            }
-            send = enqueue(singleCall(event, true));
-        }
-        if (telemetry != null) {
-            telemetry.run();
-        }
-        send.run();
+        accept(path, body, deviceId, onRejected, true);
     }
 
-    /** Like post to TIMESTAMPED, but may wait up to batchFlushMs to share a request with other events. */
+    /** Like post to REGISTRATION, but may wait to share a request with other events. */
+    public void postRegistration(Object body, String deviceId, BiConsumer<Integer, String> onRejected) {
+        accept(REGISTRATION, body, deviceId, onRejected, batchMaxSize == 1);
+    }
+
+    /** Like post to TIMESTAMPED, but may wait to share a request with other events. */
     public void postTelemetry(Object body, String deviceId, BiConsumer<Integer, String> onRejected) {
-        if (batchMaxSize <= 1) {
-            post(TIMESTAMPED, body, deviceId, onRejected);
-            return;
-        }
-        Event event = accept(TIMESTAMPED, body, deviceId, onRejected);
-        if (event == null) {
-            return;
-        }
-        Runnable batch = null;
-        synchronized (orderLock) {
-            buffer.add(event);
-            if (buffer.size() >= batchMaxSize || stopped) {
-                batch = drainBuffer();
-            } else if (flushTask == null) {
-                flushTask = retries.schedule(this::flush, batchFlushMs, TimeUnit.MILLISECONDS);
-            }
-        }
-        if (batch != null) {
-            batch.run();
-        }
+        accept(TIMESTAMPED, body, deviceId, onRejected, batchMaxSize == 1);
     }
 
-    private void flush() {
-        Runnable batch;
-        synchronized (orderLock) {
-            batch = drainBuffer();
-        }
-        batch.run();
-    }
-
-    /** Serialize and admit an event; null if it is dropped. */
-    private Event accept(String path, Object body, String deviceId, BiConsumer<Integer, String> onRejected) {
-        Event event;
+    private void accept(String path, Object body, String deviceId, BiConsumer<Integer, String> onRejected,
+                        boolean urgent) {
+        String json;
         try {
-            event = new Event(path, mapper.writeValueAsString(body), deviceId, onRejected);
+            json = mapper.writeValueAsString(body);
         } catch (JsonProcessingException e) {
             new Trace(null, deviceId, path).at(log.atError(), "ingest.serialize_failed").setCause(e)
                     .log("Cannot serialize request to {}", path);
-            return null;
+            return;
         }
-        if (!admitEvent(event)) {
+        List<Runnable> actions = new ArrayList<>();
+        boolean admitted;
+        synchronized (lock) {
+            admitted = admit(REGISTRATION.equals(path), deviceId, actions);
+            if (admitted) {
+                place(new Event(nextSequence++, path, json, deviceId, onRejected, urgent), actions);
+            }
+        }
+        if (!admitted) {
             new Trace(null, deviceId, path).at(log.atError(), "ingest.dropped")
                     .addKeyValue("attempt", 1)
                     .log("Dropping request to {}: ingest queue full", path);
-            return null;
         }
-        return event;
+        actions.forEach(Runnable::run);
     }
 
-    /** Call with orderLock held and run the result after releasing it. */
-    private Runnable drainBuffer() {
-        if (flushTask != null) {
-            flushTask.cancel(false);
-            flushTask = null;
+    /** Call with lock held and run the actions after releasing it. */
+    private void place(Event event, List<Runnable> actions) {
+        if (event.deviceId() == null) {
+            if (event.urgent()) {
+                startCall(List.of(event), false, actions);
+            } else {
+                addToBuffer(event, actions);
+            }
+        } else {
+            Device device = devices.computeIfAbsent(event.deviceId(), id -> new Device());
+            device.hold(event);
+            if (!event.isRegistration()) {
+                waitingTelemetry.put(event.sequence(), event);
+            }
+            advance(event.deviceId(), device, actions);
         }
-        List<Event> events = buffer;
-        if (events.isEmpty()) {
-            return () -> { };
-        }
-        buffer = new ArrayList<>();
-        return enqueue(events.size() == 1 ? singleCall(events.get(0), true) : batchCall(events));
+        drainIfStopped(actions);
     }
 
-    /** Order a call after earlier ones of its devices; call with orderLock held, run after releasing it. */
-    private Runnable enqueue(Call call) {
-        Set<String> devices = call.devices();
-        CompletableFuture<?>[] previous = devices.stream()
-                .map(lastByDevice::get).filter(Objects::nonNull).toArray(CompletableFuture[]::new);
-        CompletableFuture<Void> done = new CompletableFuture<>();
-        devices.forEach(deviceId -> lastByDevice.put(deviceId, done));
-        return () -> CompletableFuture.allOf(previous)
-                .thenCompose(ready -> send(call, 1))
-                .whenComplete((sent, error) -> {
-                    devices.forEach(deviceId -> lastByDevice.remove(deviceId, done));
-                    done.complete(null);
-                });
+    /** Moves held events on as far as their order allows; call with lock held. */
+    private void advance(String deviceId, Device device, List<Runnable> actions) {
+        while (device.call == null && !device.held.isEmpty()) {
+            if (device.heldUrgent > 0) {
+                if (device.buffered > 0) {
+                    drain(device.buffer, actions);
+                } else {
+                    startCall(pollHeldBatch(device), false, actions);
+                }
+                continue;
+            }
+            Buffer target = bufferFor(device.held.peekFirst());
+            if (device.buffered > 0 && device.buffer != target) {
+                device.buffer.blocksRegistration |= target == registrations;
+                return;
+            }
+            device.buffer = target;
+            device.buffered++;
+            addToBuffer(device.pollHeld(), actions);
+        }
+        if (device.call == null && device.buffered == 0) {
+            devices.remove(deviceId);
+        }
+    }
+
+    /** Polls an urgent event alone, or the events of one kind before it. */
+    private List<Event> pollHeldBatch(Device device) {
+        Event first = device.pollHeld();
+        List<Event> events = new ArrayList<>(List.of(first));
+        while (!first.urgent() && events.size() < batchMaxSize && !device.held.isEmpty()
+                && !device.held.peekFirst().urgent() && first.path().equals(device.held.peekFirst().path())) {
+            events.add(device.pollHeld());
+        }
+        return events;
+    }
+
+    private Buffer bufferFor(Event event) {
+        return event.isRegistration() ? registrations : telemetry;
+    }
+
+    /** Call with lock held. */
+    private void addToBuffer(Event event, List<Runnable> actions) {
+        Buffer buffer = bufferFor(event);
+        buffer.events.add(event);
+        if (!event.isRegistration()) {
+            waitingTelemetry.putIfAbsent(event.sequence(), event);
+        }
+        if (buffer.events.size() >= batchMaxSize) {
+            drain(buffer, actions);
+        } else if (buffer.flushTask == null && !buffer.due && !stopped) {
+            buffer.flushTask = retries.schedule(() -> flush(buffer), batchFlushMs, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void flush(Buffer buffer) {
+        List<Runnable> actions = new ArrayList<>();
+        synchronized (lock) {
+            buffer.flushTask = null;
+            if (buffer.events.isEmpty()) {
+                return;
+            }
+            if (inFlight < maxInFlight) {
+                inFlight++;
+                startCall(buffer.take(), true, actions);
+            } else {
+                buffer.due = true;
+            }
+        }
+        actions.forEach(Runnable::run);
+    }
+
+    /** Call with lock held. */
+    private void drain(Buffer buffer, List<Runnable> actions) {
+        if (!buffer.events.isEmpty()) {
+            startCall(buffer.take(), false, actions);
+        }
+    }
+
+    /** Call with lock held. */
+    private void drainIfStopped(List<Runnable> actions) {
+        if (stopped) {
+            drain(registrations, actions);
+            drain(telemetry, actions);
+        }
+    }
+
+    /** Marks the devices of the events as busy; call with lock held. */
+    private void startCall(List<Event> events, boolean hasPermit, List<Runnable> actions) {
+        Call call = events.size() == 1 ? singleCall(events.get(0), true) : batchCall(events);
+        for (Event event : events) {
+            waitingTelemetry.remove(event.sequence());
+            if (event.deviceId() != null) {
+                Device device = devices.get(event.deviceId());
+                device.call = call;
+                device.buffered = 0;
+            }
+        }
+        unfinishedCalls++;
+        actions.add(() -> (hasPermit ? transmit(call, 1) : send(call, 1))
+                .whenComplete((sent, error) -> finish(call)));
+    }
+
+    private void finish(Call call) {
+        List<Runnable> actions = new ArrayList<>();
+        synchronized (lock) {
+            call.devices().forEach(deviceId -> finishDevice(call, deviceId, actions));
+            drainIfStopped(actions);
+            unfinishedCalls--;
+            lock.notifyAll();
+        }
+        actions.forEach(Runnable::run);
+    }
+
+    /** Does nothing if the call no longer occupies the device; call with lock held. */
+    private void finishDevice(Call call, String deviceId, List<Runnable> actions) {
+        Device device = devices.get(deviceId);
+        if (device != null && device.call == call) {
+            device.call = null;
+            advance(deviceId, device, actions);
+        }
     }
 
     private Call singleCall(Event event, boolean admitted) {
@@ -406,7 +614,7 @@ public class IngestClient {
 
     private Call batchCall(List<Event> events) {
         String json = events.stream().map(Event::json).collect(Collectors.joining(",", "{\"items\":[", "]}"));
-        return call(TIMESTAMPED_BATCH, json, null, Collections.unmodifiableList(events), true);
+        return call(events.get(0).path() + BATCH_SUFFIX, json, null, Collections.unmodifiableList(events), true);
     }
 
     private Call call(String path, String json, String deviceId, List<Event> events, boolean admitted) {
@@ -437,28 +645,42 @@ public class IngestClient {
 
     /** Completes after this attempt, whether it succeeded or not. */
     private CompletableFuture<Void> send(Call call, int attempt) {
-        boolean isFirstAttempt = attempt == 1 && call.admitted();
-        return acquirePermit(call, isFirstAttempt).thenCompose(acquired -> {
+        return acquirePermit(call, isAdmitted(call, attempt)).thenCompose(acquired -> {
             if (!acquired) {
                 logDropped(call, attempt, "evicted from full ingest queue");
                 return CompletableFuture.<Void>completedFuture(null);
             }
-            long startNs = System.nanoTime();
-            return client.sendAsync(call.request(), HttpResponse.BodyHandlers.ofString())
-                    .handle((response, error) -> {
-                        if (isFirstAttempt) {
-                            finishAccepted(call);
-                        }
-                        releasePermit();
-                        double durationMs = Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
-                        return settle(call, attempt, response, error, durationMs);
-                    })
-                    .thenCompose(Function.identity());
-        }).exceptionally(error -> {
-            call.trace().at(log.atError(), "ingest.failed").setCause(error)
-                    .log("Handling the answer to {} failed", call.request().uri());
-            return null;
+            return transmit(call, attempt);
         });
+    }
+
+    private static boolean isAdmitted(Call call, int attempt) {
+        return attempt == 1 && call.admitted();
+    }
+
+    /** Like send, for a caller that holds a permit. */
+    private CompletableFuture<Void> transmit(Call call, int attempt) {
+        long startNs = System.nanoTime();
+        return client.sendAsync(call.request(), HttpResponse.BodyHandlers.ofString())
+                .handle((response, error) -> {
+                    // The events of a refused batch stay admitted until they are posted one by one
+                    if (isAdmitted(call, attempt) && !isRefusedBatch(call, response)) {
+                        finishAccepted(call);
+                    }
+                    releasePermit();
+                    double durationMs = Math.round((System.nanoTime() - startNs) / 10_000.0) / 100.0;
+                    return settle(call, attempt, response, error, durationMs);
+                })
+                .thenCompose(Function.identity())
+                .exceptionally(error -> {
+                    call.trace().at(log.atError(), "ingest.failed").setCause(error)
+                            .log("Handling the answer to {} failed", call.request().uri());
+                    return null;
+                });
+    }
+
+    private static boolean isRefusedBatch(Call call, HttpResponse<String> response) {
+        return call.isBatch() && response != null && response.statusCode() >= 300 && response.statusCode() < 500;
     }
 
     private CompletableFuture<Void> settle(Call call, int attempt, HttpResponse<String> response, Throwable error,
@@ -490,13 +712,22 @@ public class IngestClient {
                 .addKeyValue("duration_ms", durationMs)
                 .log("{} rejected with {}: {}", uri, statusCode, response.body());
         if (call.isBatch()) {
-            return sendOneByOne(call.events());
+            return sendOneByOne(call, isAdmitted(call, attempt));
         }
-        BiConsumer<Integer, String> onRejected = call.events().get(0).onRejected();
-        if (onRejected != null) {
-            onRejected.accept(statusCode, response.body());
-        }
+        notifyRejected(call.events().get(0), statusCode, response.body());
         return settled;
+    }
+
+    private static void notifyRejected(Event event, int statusCode, String body) {
+        if (event.onRejected() == null) {
+            return;
+        }
+        try {
+            event.onRejected().accept(statusCode, body);
+        } catch (RuntimeException e) {
+            new Trace(null, event.deviceId(), event.path()).at(log.atError(), "ingest.failed").setCause(e)
+                    .log("Handling the rejection of a request to {} failed", event.path());
+        }
     }
 
     /** Handles each rejected item like the answer to a request of its own. */
@@ -525,20 +756,26 @@ public class IngestClient {
             new Trace(call.trace().requestId(), event.deviceId(), event.path()).at(log.atWarn(), "ingest.rejected")
                     .addKeyValue("status_code", statusCode)
                     .log("{} rejected an item with {}: {}", call.request().uri(), statusCode, item);
-            if (event.onRejected() != null) {
-                event.onRejected().accept(statusCode, item.toString());
-            }
+            notifyRejected(event, statusCode, item.toString());
         }
     }
 
     /** Fallback for a batch refused as a whole, for example by an older Django without the batch route. */
-    private CompletableFuture<Void> sendOneByOne(List<Event> events) {
+    private CompletableFuture<Void> sendOneByOne(Call batch, boolean admitted) {
         Map<String, CompletableFuture<Void>> last = new HashMap<>();
-        for (Event event : events) {
-            Call call = singleCall(event, false);
+        for (Event event : batch.events()) {
+            Call call = singleCall(event, admitted);
             last.compute(event.deviceId(), (deviceId, previous) ->
                     previous == null ? send(call, 1) : previous.thenCompose(done -> send(call, 1)));
         }
+        last.replaceAll((deviceId, sent) -> sent.whenComplete((done, error) -> {
+            List<Runnable> actions = new ArrayList<>();
+            synchronized (lock) {
+                finishDevice(batch, deviceId, actions);
+                drainIfStopped(actions);
+            }
+            actions.forEach(Runnable::run);
+        }));
         return CompletableFuture.allOf(last.values().toArray(CompletableFuture[]::new));
     }
 
@@ -580,27 +817,50 @@ public class IngestClient {
                 .log("Dropping request to {} of {}: {}", call.request().uri(), call.devices(), reason);
     }
 
-    /** Sends buffered telemetry and waits up to STOP_TIMEOUT_MS for queued requests; drops pending retries. */
-    public void stop() {
-        Runnable batch;
-        synchronized (orderLock) {
-            stopped = true;
-            batch = drainBuffer();
+    /** Whether no event waits and no request is unfinished, except for retries. */
+    boolean isIdle() {
+        synchronized (lock) {
+            return pendingAccepted == 0 && waitingEvents == 0 && inFlight == 0 && unfinishedCalls == 0
+                    && devices.isEmpty() && pendingRegistrationsByDevice.isEmpty() && waitingTelemetry.isEmpty()
+                    && registrations.events.isEmpty() && telemetry.events.isEmpty()
+                    && telemetryWaiters.isEmpty() && evictableWaiters.isEmpty();
         }
-        batch.run();
-        try {
-            CompletableFuture.allOf(lastByDevice.values().toArray(CompletableFuture[]::new))
-                    .get(STOP_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException | TimeoutException e) {
+    }
+
+    /** Sends buffered and held events and waits up to STOP_TIMEOUT_MS for them; drops pending retries. */
+    public void stop() {
+        List<Runnable> actions = new ArrayList<>();
+        synchronized (lock) {
+            stopped = true;
+            drainIfStopped(actions);
+        }
+        actions.forEach(Runnable::run);
+        int unanswered = awaitCalls();
+        if (unanswered > 0) {
             log.atError().addKeyValue("event", "ingest.dropped")
-                    .log("Stopping with unanswered ingest requests of {} devices", lastByDevice.size());
+                    .log("Stopping with {} unanswered ingest events", unanswered);
         }
         retries.shutdownNow();
         int lost = pendingRetries.get();
         if (lost > 0) {
             log.atError().addKeyValue("event", "ingest.dropped").log("Dropping {} pending retries on stop", lost);
+        }
+    }
+
+    /** Returns the number of events without an answer after STOP_TIMEOUT_MS. */
+    private int awaitCalls() {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STOP_TIMEOUT_MS);
+        synchronized (lock) {
+            try {
+                long left = STOP_TIMEOUT_MS;
+                while (unfinishedCalls > 0 && left > 0) {
+                    lock.wait(left);
+                    left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return pendingAccepted;
         }
     }
 }

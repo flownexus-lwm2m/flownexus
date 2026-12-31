@@ -14,19 +14,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 
@@ -38,6 +47,8 @@ class IngestClientTest {
 
     private final CountDownLatch release = new CountDownLatch(1);
     private final ExecutorService executor = Executors.newCachedThreadPool();
+    /** If set, each request waits for a permit before it is answered. */
+    private Semaphore gate;
     private HttpServer server;
     private IngestClient client;
     private final BlockingQueue<String> bodies = new LinkedBlockingQueue<>();
@@ -68,6 +79,13 @@ class IngestClientTest {
             if (HELD.equals(body)) {
                 try {
                     release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (gate != null) {
+                try {
+                    gate.tryAcquire(10, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -252,6 +270,7 @@ class IngestClientTest {
         release.countDown();
         assertEquals("{\"n\":2}", bodies.poll(5, TimeUnit.SECONDS));
         assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+        awaitIdle();
     }
 
     @Test
@@ -287,6 +306,7 @@ class IngestClientTest {
         release.countDown();
         assertEquals("{\"n\":2}", bodies.poll(5, TimeUnit.SECONDS));
         assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+        awaitIdle();
     }
 
     @Test
@@ -306,6 +326,7 @@ class IngestClientTest {
         release.countDown();
         assertEquals("{\"kind\":\"registration\"}", bodies.poll(5, TimeUnit.SECONDS));
         assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+        awaitIdle();
     }
 
     @Test
@@ -337,14 +358,42 @@ class IngestClientTest {
     }
 
     private void startBatching(List<Integer> statuses, int maxInFlight, int maxSize, long flushMs) throws IOException {
+        startBatching(statuses, maxInFlight, 10, maxSize, flushMs);
+    }
+
+    private void startBatching(List<Integer> statuses, int maxInFlight, int maxQueued, int maxSize, long flushMs)
+            throws IOException {
         start(statuses);
         client.stop();
         client = new IngestClient("http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(),
-                "test-token", 10, maxInFlight, 10, maxSize, flushMs);
+                "test-token", 10, maxInFlight, maxQueued, maxSize, flushMs);
     }
 
     private void telemetry(int n, String deviceId) {
         client.postTelemetry(Map.of("n", n), deviceId, null);
+    }
+
+    private void registration(int n, String deviceId) {
+        client.postRegistration(Map.of("n", n), deviceId, null);
+    }
+
+    private static String batch(int... numbers) {
+        return IntStream.of(numbers).mapToObj(n -> "{\"n\":" + n + "}")
+                .collect(Collectors.joining(",", "{\"items\":[", "]}"));
+    }
+
+    private void holdRequestOf(String deviceId) throws InterruptedException {
+        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), deviceId);
+        assertEquals(HELD, bodies.poll(5, TimeUnit.SECONDS));
+        paths.poll();
+    }
+
+    private void awaitIdle() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!client.isIdle() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertTrue(client.isIdle());
     }
 
     @Test
@@ -395,16 +444,25 @@ class IngestClientTest {
     }
 
     @Test
-    void batchWaitsForTheRequestInFlightOfItsDevice() throws Exception {
+    void slowRequestDelaysOnlyItsOwnDevice() throws Exception {
         startBatching(List.of(), 4, 2, 60_000);
-        client.post(IngestClient.TIMESTAMPED, Map.of("held", true), "dev-1");
-        assertEquals(HELD, bodies.poll(5, TimeUnit.SECONDS));
+        holdRequestOf("dev-1");
         telemetry(1, "dev-1");
-        telemetry(2, "dev-2");
-        assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+        registration(2, "dev-1");
+        telemetry(3, "dev-2");
+        telemetry(4, "dev-3");
+        registration(5, "dev-4");
+        registration(6, "dev-5");
 
+        assertEquals(Set.of(batch(3, 4), batch(5, 6)), Set.copyOf(received(2)));
+
+        telemetry(7, "dev-6");
         release.countDown();
-        assertEquals("{\"items\":[{\"n\":1},{\"n\":2}]}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals(batch(7, 1), bodies.poll(5, TimeUnit.SECONDS));
+        registration(8, "dev-7");
+        List<String> received = received(1);
+        assertTrue(received.equals(List.of(batch(2, 8))) || received.equals(List.of(batch(8, 2))));
+        awaitIdle();
     }
 
     @Test
@@ -480,5 +538,473 @@ class IngestClientTest {
         assertEquals(50, IngestClient.parseInt("X", "many", 50, 1, 500));
         assertEquals(1, IngestClient.parseInt("X", "0", 50, 1, 500));
         assertEquals(500, IngestClient.parseInt("X", " 9999 ", 50, 1, 500));
+    }
+
+    @Test
+    void batchesRegistrationsSeparatelyFromTelemetry() throws Exception {
+        startBatching(List.of(), 1, 2, 60_000);
+        registration(1, "dev-1");
+        telemetry(2, "dev-2");
+        registration(3, "dev-1");
+        assertEquals(batch(1, 3), bodies.poll(5, TimeUnit.SECONDS));
+        telemetry(4, "dev-3");
+
+        assertEquals(List.of(batch(2, 4)), received(1));
+        assertEquals(List.of(IngestClient.REGISTRATION_BATCH, IngestClient.TIMESTAMPED_BATCH), List.copyOf(paths));
+        awaitIdle();
+    }
+
+    @Test
+    void sendsALoneRegistrationToTheSingleEndpoint() throws Exception {
+        startBatching(List.of(), 4, 50, 20);
+        registration(1, "dev-1");
+
+        assertEquals(List.of("{\"n\":1}"), received(1));
+        assertEquals(IngestClient.REGISTRATION, paths.poll());
+    }
+
+    @Test
+    void batchSizeOfOneDisablesBatching() throws Exception {
+        startBatching(List.of(), 1, 1, 60_000);
+        registration(1, "dev-1");
+        registration(2, "dev-1");
+        telemetry(3, "dev-1");
+
+        assertEquals(List.of("{\"n\":1}", "{\"n\":2}", "{\"n\":3}"), received(3));
+        assertEquals(List.of(IngestClient.REGISTRATION, IngestClient.REGISTRATION, IngestClient.TIMESTAMPED),
+                List.copyOf(paths));
+    }
+
+    @Test
+    void keepsTheOrderOfMixedEventsOfADevice() throws Exception {
+        startBatching(List.of(), 4, 50, 50);
+        telemetry(1, "dev-1");
+        registration(2, "dev-1");
+        registration(3, "dev-1");
+        telemetry(4, "dev-1");
+
+        assertEquals(List.of("{\"n\":1}", batch(2, 3), "{\"n\":4}"), received(3));
+        awaitIdle();
+    }
+
+    @Test
+    void firmwareReportFollowsHeldEventsWithoutTheBatchDelay() throws Exception {
+        startBatching(List.of(), 4, 50, 60_000);
+        holdRequestOf("dev-1");
+        registration(1, "dev-1");
+        telemetry(2, "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 3), "dev-1");
+        telemetry(4, "dev-2");
+        assertEquals(null, bodies.poll(300, TimeUnit.MILLISECONDS));
+
+        release.countDown();
+        assertEquals(List.of("{\"n\":1}", "{\"n\":2}", "{\"n\":3}"), received(3));
+    }
+
+    @Test
+    void neverBatchesFirmwareReportsOrOtherPaths() throws Exception {
+        startBatching(List.of(), 4, 50, 60_000);
+        holdRequestOf("dev-1");
+        telemetry(1, "dev-1");
+        telemetry(2, "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 3), "dev-1");
+        telemetry(4, "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 5), "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 6), "dev-1");
+        client.post("/other", Map.of("n", 7), "dev-1");
+        client.post("/other", Map.of("n", 8), "dev-1");
+
+        release.countDown();
+        assertEquals(List.of(batch(1, 2), "{\"n\":3}", "{\"n\":4}", "{\"n\":5}", "{\"n\":6}",
+                "{\"n\":7}", "{\"n\":8}"), received(7));
+        assertEquals(List.of(IngestClient.TIMESTAMPED_BATCH, IngestClient.TIMESTAMPED, IngestClient.TIMESTAMPED,
+                IngestClient.TIMESTAMPED, IngestClient.TIMESTAMPED, "/other", "/other"), List.copyOf(paths));
+        awaitIdle();
+    }
+
+    @Test
+    void batchesGrowWhileAllPermitsAreTaken() throws Exception {
+        startBatching(List.of(), 1, 100, 6, 20);
+        holdRequestOf("dev-0");
+        for (int n = 1; n <= 4; n++) {
+            telemetry(n, "dev-" + n);
+            Thread.sleep(40);
+        }
+        for (int n = 5; n <= 12; n++) {
+            registration(n, "dev-" + n);
+            Thread.sleep(40);
+        }
+        assertEquals(null, bodies.poll());
+
+        release.countDown();
+        assertEquals(List.of(batch(5, 6, 7, 8, 9, 10), batch(11, 12), batch(1, 2, 3, 4)), received(3));
+        awaitIdle();
+    }
+
+    @Test
+    void permitReleasedDuringTheBatchDelayDoesNotStrandEvents() throws Exception {
+        startBatching(List.of(), 1, 100, 50, 300);
+        holdRequestOf("dev-0");
+        telemetry(1, "dev-1");
+        registration(2, "dev-2");
+        release.countDown();
+
+        assertEquals(Set.of("{\"n\":1}", "{\"n\":2}"), Set.of(
+                bodies.poll(5, TimeUnit.SECONDS), bodies.poll(5, TimeUnit.SECONDS)));
+        awaitIdle();
+    }
+
+    @Test
+    void newEventsAreSentAfterEvictionEmptiedADueBuffer() throws Exception {
+        startBatching(List.of(), 1, 1, 50, 20);
+        holdRequestOf("dev-0");
+        telemetry(1, "dev-1");
+        Thread.sleep(100);
+        registration(2, "dev-2");
+        release.countDown();
+        assertEquals(List.of("{\"n\":2}"), received(1));
+
+        telemetry(3, "dev-3");
+        assertEquals(List.of("{\"n\":3}"), received(1));
+        awaitIdle();
+    }
+
+    @Test
+    void registrationHeldBehindBufferedTelemetryKeepsItsPriority() throws Exception {
+        startBatching(List.of(), 1, 100, 2, 20);
+        holdRequestOf("dev-0");
+        telemetry(1, "dev-1");
+        telemetry(2, "dev-2");
+        telemetry(3, "dev-3");
+        registration(4, "dev-3");
+        Thread.sleep(100);
+
+        release.countDown();
+        assertEquals("{\"n\":3}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals(Set.of(batch(1, 2), "{\"n\":4}"), Set.copyOf(received(2)));
+        awaitIdle();
+    }
+
+    /** One request at a time; the first one is already waiting for its answer. */
+    private void startGated(List<Integer> statuses, int maxQueued) throws Exception {
+        gate = new Semaphore(0);
+        startBatching(statuses, 1, maxQueued, 50, 1);
+        firmwareReport(0, "dev-0");
+        assertEquals("{\"n\":0}", bodies.poll(5, TimeUnit.SECONDS));
+    }
+
+    private void firmwareReport(int n, String deviceId) {
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", n), deviceId);
+    }
+
+    /** Answers the current request after all batch delays are over and returns the next one. */
+    private String next() throws InterruptedException {
+        Thread.sleep(200);
+        gate.release();
+        return bodies.poll(5, TimeUnit.SECONDS);
+    }
+
+    private void finishGated() throws InterruptedException {
+        gate.release(1000);
+        awaitIdle();
+    }
+
+    @Test
+    void smallRegistrationBatchesAlternateWithQueuedTelemetry() throws Exception {
+        startGated(List.of(), 100);
+        telemetry(1, "dev-1");
+        firmwareReport(2, "dev-2");
+        firmwareReport(3, "dev-3");
+        registration(4, "dev-4");
+        assertEquals("{\"n\":4}", next());
+        registration(5, "dev-5");
+        assertEquals("{\"n\":2}", next());
+        assertEquals("{\"n\":5}", next());
+        registration(6, "dev-6");
+        assertEquals("{\"n\":3}", next());
+        assertEquals("{\"n\":6}", next());
+        assertEquals("{\"n\":1}", next());
+        finishGated();
+    }
+
+    @Test
+    void telemetryThatBlocksRegistrationsPassesTheQueueOnceInARow() throws Exception {
+        startGated(List.of(), 100);
+        firmwareReport(1, "dev-1");
+        firmwareReport(2, "dev-2");
+        telemetry(3, "dev-3");
+        registration(4, "dev-3");
+        assertEquals("{\"n\":3}", next());
+        telemetry(5, "dev-5");
+        registration(6, "dev-5");
+        assertEquals("{\"n\":1}", next());
+        assertEquals("{\"n\":4}", next());
+        assertEquals("{\"n\":5}", next());
+        telemetry(7, "dev-7");
+        registration(8, "dev-7");
+        assertEquals("{\"n\":2}", next());
+        finishGated();
+    }
+
+    @Test
+    void registrationEvictsQueuedTelemetryThatIsOlderThanBufferedTelemetry() throws Exception {
+        startGated(List.of(), 2);
+        firmwareReport(1, "dev-1");
+        telemetry(2, "dev-2");
+        registration(3, "dev-3");
+        assertEquals("{\"n\":3}", next());
+        assertEquals("{\"n\":2}", next());
+        finishGated();
+        assertEquals(null, bodies.poll());
+    }
+
+    @Test
+    void registrationEvictsBufferedTelemetryThatIsOlderThanQueuedTelemetry() throws Exception {
+        startGated(List.of(), 2);
+        telemetry(1, "dev-1");
+        firmwareReport(2, "dev-2");
+        registration(3, "dev-3");
+        assertEquals("{\"n\":3}", next());
+        assertEquals("{\"n\":2}", next());
+        finishGated();
+        assertEquals(null, bodies.poll());
+    }
+
+    @Test
+    void registrationDoesNotEvictARetry() throws Exception {
+        startGated(List.of(503), 1);
+        firmwareReport(1, "dev-1");
+        assertEquals("{\"n\":1}", next());
+        Thread.sleep(200);
+        firmwareReport(2, "dev-2");
+        registration(3, "dev-3");
+        assertEquals("{\"n\":3}", next());
+        assertEquals("{\"n\":0}", next());
+        finishGated();
+        assertEquals(null, bodies.poll());
+    }
+
+    @Test
+    void stopSendsBatchesThatWaitForAPermit() throws Exception {
+        startBatching(List.of(), 1, 100, 50, 20);
+        holdRequestOf("dev-0");
+        telemetry(1, "dev-1");
+        telemetry(2, "dev-2");
+        registration(3, "dev-3");
+        telemetry(4, "dev-3");
+        Thread.sleep(100);
+        executor.execute(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            release.countDown();
+        });
+        client.stop();
+
+        assertEquals(List.of("{\"n\":3}", batch(1, 2), "{\"n\":4}"), List.copyOf(bodies));
+        assertTrue(client.isIdle());
+    }
+
+    @Test
+    void firmwareReportFollowsBufferedRegistration() throws Exception {
+        startBatching(List.of(), 4, 50, 60_000);
+        registration(1, "dev-1");
+        client.post(IngestClient.TIMESTAMPED, Map.of("n", 2), "dev-1");
+
+        assertEquals(List.of("{\"n\":1}", "{\"n\":2}"), received(2));
+        awaitIdle();
+    }
+
+    @Test
+    void releasesHeldEventsAfterARejection() throws Exception {
+        startBatching(List.of(400), 4, 50, 20);
+        holdRequestOf("dev-1");
+        registration(1, "dev-1");
+        telemetry(2, "dev-1");
+
+        release.countDown();
+        assertEquals(List.of("{\"n\":1}", "{\"n\":2}"), received(2));
+        awaitIdle();
+    }
+
+    @Test
+    void heldEventsDoNotWaitForARetry() throws Exception {
+        start(List.of(503));
+        client.stop();
+        client = new IngestClient("http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper(),
+                "test-token", 500, 4, 10, 50, 20);
+        holdRequestOf("dev-1");
+        registration(1, "dev-1");
+        telemetry(2, "dev-1");
+
+        release.countDown();
+        assertEquals("{\"n\":1}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals("{\"n\":2}", bodies.poll(5, TimeUnit.SECONDS));
+        assertEquals(HELD, bodies.poll(5, TimeUnit.SECONDS));
+        awaitIdle();
+    }
+
+    @Test
+    void stopSendsHeldEventsInOrder() throws Exception {
+        startBatching(List.of(), 4, 50, 60_000);
+        holdRequestOf("dev-1");
+        telemetry(1, "dev-1");
+        registration(2, "dev-1");
+        telemetry(3, "dev-1");
+        registration(4, "dev-2");
+        executor.execute(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            release.countDown();
+        });
+        client.stop();
+
+        assertEquals(List.of("{\"n\":4}", "{\"n\":1}", "{\"n\":2}", "{\"n\":3}"), List.copyOf(bodies));
+        assertTrue(client.isIdle());
+    }
+
+    @Test
+    void registrationEvictsTheOldestHeldTelemetry() throws Exception {
+        startBatching(List.of(), 1, 2, 50, 200);
+        holdRequestOf("dev-1");
+        telemetry(1, "dev-1");
+        telemetry(2, "dev-1");
+        registration(3, "dev-2");
+        telemetry(4, "dev-3");
+
+        release.countDown();
+        assertEquals(Set.of("{\"n\":2}", "{\"n\":3}"), Set.copyOf(received(2)));
+        awaitIdle();
+    }
+
+    @Test
+    void evictingBufferedTelemetryReleasesTheEventsHeldBehindIt() throws Exception {
+        startBatching(List.of(), 1, 2, 2, 60_000);
+        holdRequestOf("dev-1");
+        telemetry(1, "dev-2");
+        registration(2, "dev-2");
+        registration(3, "dev-3");
+
+        release.countDown();
+        assertEquals(List.of(batch(2, 3)), received(1));
+        awaitIdle();
+    }
+
+    @Test
+    void refusedRegistrationBatchFallsBackWithoutLossWhenTheQueueIsFull() throws Exception {
+        startBatching(List.of(404), 1, 1, 4, 60_000);
+        for (int n = 1; n <= 3; n++) {
+            registration(n, "dev-" + n);
+        }
+        registration(4, "dev-1");
+
+        List<String> received = received(5);
+        assertEquals(batch(1, 2, 3, 4), received.get(0));
+        assertEquals(Set.of("{\"n\":1}", "{\"n\":2}", "{\"n\":3}", "{\"n\":4}"),
+                Set.copyOf(received.subList(1, received.size())));
+        assertTrue(received.indexOf("{\"n\":1}") < received.indexOf("{\"n\":4}"));
+        assertEquals(IngestClient.REGISTRATION_BATCH, paths.poll());
+        assertEquals(Set.of(IngestClient.REGISTRATION), Set.copyOf(paths));
+        awaitIdle();
+    }
+
+    @Test
+    void handlesEachRejectedRegistrationOfABatch() throws Exception {
+        startBatching(List.of(), 4, 3, 60_000);
+        answerBodies.add("{\"accepted\":1,\"rejected\":["
+                + "{\"index\":0,\"status\":403,\"detail\":\"no\",\"code\":\"transport_downgrade\"},"
+                + "{\"index\":1,\"status\":500,\"detail\":\"Internal error.\"}]}");
+        BlockingQueue<String> rejections = new LinkedBlockingQueue<>();
+        for (int n = 1; n <= 3; n++) {
+            int number = n;
+            client.postRegistration(Map.of("n", n), "dev-" + (n % 2), (status, body) -> {
+                rejections.add(number + " " + status + " " + body);
+                throw new IllegalStateException("callback failed");
+            });
+        }
+
+        assertEquals(List.of(batch(1, 2, 3), "{\"n\":2}"), received(2));
+        assertEquals(List.of(IngestClient.REGISTRATION_BATCH, IngestClient.REGISTRATION), List.copyOf(paths));
+        assertEquals(1, rejections.size());
+        assertTrue(rejections.poll().startsWith("1 403 "));
+        awaitIdle();
+    }
+
+    @Test
+    void losesAndReordersNothingUnderConcurrentLoad() throws Exception {
+        int threads = 8;
+        int devicesPerThread = 5;
+        int eventsPerDevice = 200;
+        ObjectMapper mapper = new ObjectMapper();
+        Map<String, List<Integer>> seen = new ConcurrentHashMap<>();
+        Set<String> active = ConcurrentHashMap.newKeySet();
+        BlockingQueue<String> problems = new LinkedBlockingQueue<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            JsonNode body = mapper.readTree(exchange.getRequestBody().readAllBytes());
+            boolean isBatch = exchange.getRequestURI().getPath().endsWith(IngestClient.BATCH_SUFFIX);
+            boolean refused = isBatch && ThreadLocalRandom.current().nextInt(10) == 0;
+            Set<String> devices = new HashSet<>();
+            for (JsonNode item : isBatch ? body.path("items") : List.of(body)) {
+                String device = item.path("ep").asText();
+                if (devices.add(device) && !active.add(device)) {
+                    problems.add("overlapping requests of " + device);
+                }
+                if (!refused) {
+                    seen.computeIfAbsent(device, key -> Collections.synchronizedList(new ArrayList<>()))
+                            .add(item.path("n").asInt());
+                }
+            }
+            try {
+                Thread.sleep(ThreadLocalRandom.current().nextInt(4));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            active.removeAll(devices);
+            exchange.sendResponseHeaders(refused ? 404 : 201, -1);
+            exchange.close();
+        });
+        server.setExecutor(executor);
+        server.start();
+        client = new IngestClient("http://127.0.0.1:" + server.getAddress().getPort(), mapper,
+                "test-token", 10, 8, 100_000, 20, 5);
+
+        CountDownLatch posted = new CountDownLatch(threads);
+        for (int thread = 0; thread < threads; thread++) {
+            int first = thread * devicesPerThread;
+            executor.execute(() -> {
+                for (int n = 0; n < eventsPerDevice; n++) {
+                    for (int device = first; device < first + devicesPerThread; device++) {
+                        String id = "dev-" + device;
+                        Map<String, Object> body = Map.of("ep", id, "n", n);
+                        int kind = ThreadLocalRandom.current().nextInt(20);
+                        if (kind == 0) {
+                            client.post(IngestClient.TIMESTAMPED, body, id);
+                        } else if (kind < 8) {
+                            client.postRegistration(body, id, null);
+                        } else {
+                            client.postTelemetry(body, id, null);
+                        }
+                    }
+                }
+                posted.countDown();
+            });
+        }
+        assertTrue(posted.await(30, TimeUnit.SECONDS));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (!client.isIdle() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+
+        assertTrue(client.isIdle());
+        assertEquals(List.of(), List.copyOf(problems));
+        assertEquals(threads * devicesPerThread, seen.size());
+        List<Integer> expected = IntStream.range(0, eventsPerDevice).boxed().toList();
+        seen.forEach((device, numbers) -> assertEquals(expected, numbers, device));
     }
 }

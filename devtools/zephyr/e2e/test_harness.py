@@ -174,6 +174,38 @@ def test_recording_sink_records_requests_per_endpoint() -> None:
         sink.close()
 
 
+def test_recording_sink_splits_a_batch_into_single_requests() -> None:
+    sink = contract.RecordingSink(host="127.0.0.1")
+    try:
+        url = f"http://127.0.0.1:{sink.port}/flownexus/ingest/registration"
+        items = [{"ep": "a", "event": "registered"}, {"ep": "b"}, {"ep": "a", "event": "updated"}]
+        response = requests.post(f"{url}/batch", json={"items": items})
+        assert response.status_code == 200
+        assert response.json() == {"accepted": 3, "rejected": []}
+
+        recorded = sink.for_endpoint("a")
+        assert [r.body["event"] for r in recorded] == ["registered", "updated"]
+        assert {r.path for r in recorded} == {"/flownexus/ingest/registration"}
+        assert len(sink.for_endpoint("b")) == 1
+    finally:
+        sink.close()
+
+
+def test_recording_sink_exposes_batched_firmware_reports_and_empty_batches() -> None:
+    sink = contract.RecordingSink(host="127.0.0.1")
+    try:
+        path = "/flownexus/ingest/resource/timestamped/batch"
+        url = f"http://127.0.0.1:{sink.port}{path}"
+        report = {"ep": "a", "val": [{"2026-10-18T17:40:24Z": {"nodes": {"/5/0/3": {}}}}]}
+        assert requests.post(url, json={"items": [report, {"ep": "b"}]}).status_code == 200
+        assert [(r.path, r.body) for r in sink.for_endpoint("a")] == [(path, report)]
+
+        assert requests.post(url, json={"items": []}).status_code == 400
+        assert (sink.requests[-1].path, sink.requests[-1].body) == (path, {"items": []})
+    finally:
+        sink.close()
+
+
 def test_every_golden_file_has_a_scenario() -> None:
     """A golden file without a producer scenario would never be checked again."""
 
